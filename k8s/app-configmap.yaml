@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: studyroom-config
+  labels:
+    app: studyroom
+data:
+  PORT: "8080"
+  DB_HOST: "studyroom-postgres"
+  DB_PORT: "5432"
+  REDIS_HOST: "studyroom-redis"
+  REDIS_PORT: "6379"
+  COOKIE_SECURE: "true"

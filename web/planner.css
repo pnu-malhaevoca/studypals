@@ -1,0 +1,59 @@
+/* 플래너 페이지: 플래너 시트(오늘 날짜 · 목표/공부한 시간 · TODO · TIMETABLE) */
+
+/* ---------- 시트 ---------- */
+.sheet { display: flex; flex-direction: column; gap: 14px; background-color: #fffefa; }
+.sheet-label { font: 0.72rem var(--font-title); letter-spacing: 2px; color: #8f87b8; }
+.hand { font-family: var(--font-hand); }
+.hand.big { font-size: 1.9rem; line-height: 1.1; color: #5b5aa6; }
+
+.sheet-top { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sheet-box {
+  display: flex; flex-direction: column; gap: 4px; padding: 10px 12px;
+  border: 2px solid var(--line); border-radius: 14px; background: rgba(255, 255, 255, 0.85);
+}
+.sheet-total .time-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.sheet-total .time-pair > div { display: flex; flex-direction: column; gap: 4px; }
+.sheet-total .goal input { width: 72px; }
+
+.sheet-body { display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 16px; align-items: start; }
+
+/* ---------- TODO ---------- */
+.contents { display: flex; flex-direction: column; gap: 10px; }
+.contents-group { display: grid; grid-template-columns: 70px 1fr; gap: 8px; align-items: start; }
+.contents-group .subject-name { font-size: 1.15rem; color: var(--c); filter: brightness(0.75); padding-top: 4px; overflow-wrap: anywhere; }
+.contents-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.contents-group li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #eee5d6; padding-bottom: 4px; }
+.todo-title { flex: 1; font-size: 1.15rem; padding: 0 4px; overflow-wrap: anywhere; }
+.contents-group li.done .todo-title { color: var(--muted); text-decoration: line-through; }
+.mark {
+  width: 28px; height: 28px; flex: none; border: 2px solid #c9bfd9; border-radius: 6px; background: #fff;
+  display: grid; place-items: center; font: 700 1rem var(--font-body); color: #fff; cursor: pointer;
+}
+.mark:disabled { cursor: default; }
+.contents-group li.done .mark { border-color: #5b5aa6; background: #5b5aa6; }
+
+/* ---------- TIMETABLE ---------- */
+.timetable { display: flex; flex-direction: column; gap: 6px; }
+.tt-palette { display: flex; flex-wrap: wrap; gap: 4px; }
+.tt-brush {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px;
+  border: 2px solid var(--line); border-radius: 999px; background: #fff; font-size: 0.78rem; cursor: pointer;
+}
+.tt-brush .dot { background: var(--c); border: 1px solid #d8cdbb; }
+.tt-brush.on { border-color: var(--ink); }
+.tt-grid { display: flex; flex-direction: column; border: 2px solid #c9bfd9; border-radius: 8px; overflow: hidden; background: #fff; user-select: none; }
+.tt-grid.editable { touch-action: none; cursor: crosshair; }
+.tt-row { display: grid; grid-template-columns: 26px repeat(6, 1fr); height: 20px; border-top: 1px solid #e6e0f0; }
+.tt-row:first-child { border-top: 0; }
+.tt-hour { font: 0.72rem var(--font-title); color: #8f87b8; display: grid; place-items: center; border-right: 1px solid #c9bfd9; }
+.tt-cell { position: relative; border-left: 1px dotted #e6e0f0; }
+.tt-cell.planned { background: color-mix(in srgb, var(--c) 55%, white); }
+.tt-cell.now { outline: 2px solid #e76f51; outline-offset: -2px; z-index: 1; }
+.tt-actual { display: block; position: absolute; left: 1px; right: 1px; bottom: 2px; height: 5px; border-radius: 3px; background: #5b5aa6; }
+
+@media (max-width: 960px) {
+  .sheet-body { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .sheet-top { grid-template-columns: 1fr; }
+}

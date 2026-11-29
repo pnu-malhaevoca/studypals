@@ -1,0 +1,179 @@
+# StudyPals - 3D 온라인 스터디윗미
+
+여러 사용자가 동물 캐릭터로 3D 도서관에 앉아 함께 공부하는 웹 서비스입니다. 웹캠으로 자리에 있는지 확인해 실제 공부시간을 기록하고, 같은 방에 있는 사용자들과 상태 및 채팅을 공유합니다.
+
+![공부방 화면](images/room.png)
+
+- **트랙:** B (중간 과제 「나만의 컨테이너 만들기」 고도화)
+- **배포 환경:** Red Hat OpenShift (ROSA)
+- **구성:** `web` (nginx) · `api` (Spring Boot, replicas 2) · `vision` (FastAPI + YuNet, HPA 1~4) · `postgres` (PostgreSQL 16) · `redis` (Redis 7)
+
+---
+
+## 1. 중간 과제 대비 변경 사항
+
+자세한 전환 설계와 기준은 [docs/STACK_MIGRATION_PLAN.md](docs/STACK_MIGRATION_PLAN.md)에 정리되어 있습니다.
+
+| 영역 | 중간 과제 | 현재 (`studypals/`) |
+|---|---|---|
+| API 서버 | Python 표준 라이브러리 단일 Pod (`replicas: 1`) | **Spring Boot 3.5 (Java 21)**, 다중 레플리카 (`replicas: 2`, `maxUnavailable: 0`, graceful shutdown) |
+| 저장소 | Redis 단일 저장소 | **PostgreSQL 16** (계정·플래너·방·확정 공부 기록, Flyway) + **Redis 7** (접속 상태·채팅·분산 락·캐시·실시간 공부시간) |
+| 자리 감지 | 브라우저 MediaPipe (클라이언트 추론) | **서버 `vision` 서비스** (FastAPI + OpenCV YuNet ONNX, CPU 기반 HPA 1~4) |
+| 방 안 소통 | 상태 공유만 지원 | 3초 하트비트 통로에 **방 안 채팅** 추가 (Redis Stream) |
+| 이미지 · 배포 | 공개 이미지 + ConfigMap 코드 마운트 (`gen_configmaps.py`) | 서비스별 **Containerfile** 빌드 (`BuildConfig` · `ImageStream`) |
+
+### 주요 기능
+
+| 기능 | 내용 |
+|---|---|
+| 가입 · 로그인 | 아이디·비밀번호 가입(bcrypt), HttpOnly 쿠키 기반 JWT 인증(30일) |
+| 공부방 | 공개방 / 비공개방(6자리 코드 입장), 정원 4·6·8명. 3D 도서관 빈 자리를 클릭해 착석 |
+| 함께 공부 & 채팅 | 3초마다 하트비트로 방 인원의 자리·상태(공부 중 · 자리 비움 · 휴식 · 대기)와 채팅 메시지를 주고받음 |
+| 자리 감지 | 켜면 1초 뒤 첫 감지, 이후 1분마다(미감지 시 10초 뒤 재확인) `/vision/detect`로 판정. 연속 2회 미감지 시 자리 비움 전환 및 타이머 정지 |
+| 공부시간 | Redis 해시에 실시간 누적 후 1분마다 PostgreSQL(`study_*`)에 반영. 하루 총합·과목별·10분 칸별 조회 |
+| 플래너 | 과목, 할 일, 데일리 플래너, 시간표, D-DAY, 최근 7일 기록 |
+| 캐릭터 · 3D 환경 | 5종 동물 캐릭터 커스터마이징, 실제 시각에 따른 창밖 낮/밤 조명, Web Audio lo-fi 합성 |
+
+> **개인정보 및 카메라 프레임 처리 안내**
+> 자리 감지를 켜면 브라우저가 320×240 저해상도 JPEG 한 장을 주기적으로 `/vision/detect`에 전송합니다. `vision` 서비스는 메모리에서 얼굴 감지(`detected`, `score`)만 수행한 뒤 프레임을 즉시 폐기하며, 디스크 저장이나 요청 본문 로깅을 하지 않습니다. 서버 판정 오류·타임아웃 시에는 직전 상태를 유지합니다.
+
+| 로그인 | 공부방 목록 | 플래너 | 캐릭터 |
+|---|---|---|---|
+| ![로그인](images/login.png) | ![공부방 목록](images/rooms.png) | ![플래너](images/planner.png) | ![캐릭터](images/character.png) |
+
+---
+
+## 2. 아키텍처
+
+```mermaid
+flowchart LR
+    U["브라우저<br/>(Three.js 3D · 카메라 캡처)"]
+    subgraph OpenShift["OpenShift / ROSA (namespace)"]
+        R["Route: studyroom<br/>edge TLS, http→https"]
+        SW["Service: studyroom-web :8080"]
+        W["Deployment: studyroom-web<br/>nginx - 정적 파일 + 프록시"]
+        SA["Service: studyroom-api :8080"]
+        A["Deployment: studyroom-api ×2<br/>Spring Boot (:8081 Actuator)"]
+        SV["Service: studyroom-vision :8000"]
+        V["Deployment: studyroom-vision (HPA 1~4)<br/>FastAPI + YuNet"]
+        SP["Service: studyroom-postgres :5432"]
+        P["Deployment: studyroom-postgres<br/>PostgreSQL 16 (PVC 1Gi)"]
+        SR["Service: studyroom-redis :6379"]
+        D["Deployment: studyroom-redis<br/>Redis 7 AOF (PVC 1Gi)"]
+    end
+    U -->|HTTPS| R --> SW --> W
+    W -->|"/api/*"| SA --> A
+    W -->|"/vision/*"| SV --> V
+    A --> SP --> P
+    A --> SR --> D
+```
+
+### 요청 및 데이터 흐름
+
+1. **외부 진입:** Route(`edge` TLS)가 HTTPS를 종료해 `studyroom-web`(nginx)으로 전달합니다.
+2. **정적 파일 · 프록시:** `web`은 3D 화면·정적 파일을 제공하고, `/api/*`는 `studyroom-api`로, `/vision/*`은 쿠키 기준 속도 제한(`limit_req`)과 64KB 본문 제한을 거쳐 `studyroom-vision`으로 프록시합니다.
+3. **하트비트 최적화:** 3초마다 오는 하트비트 경로는 PostgreSQL을 조회하지 않고 Redis(접속 상태, 분산 락, 채팅 Stream, 프로필·플래너 캐시, 실시간 공부시간)만 사용합니다.
+4. **지속성:** PostgreSQL과 Redis는 각각 1Gi RWO PVC를 사용하며, `StudyRecordFlushScheduler`가 1분마다 Redis의 공부시간을 PostgreSQL에 반영합니다.
+
+---
+
+## 3. 디렉토리 구조
+
+```
+studypals/
+├── api/            Spring Boot 3.5 (Java 21, Gradle, Flyway, Actuator/Prometheus)
+├── vision/         FastAPI + OpenCV YuNet ONNX 얼굴 감지 서비스 + pytest
+├── web/            nginx 설정(api-proxy.conf, limit-zone.conf) 및 프론트엔드 정적 파일
+├── k8s/            OpenShift 배포 매니페스트 (17개)
+├── docs/           설계 문서 (STACK_MIGRATION_PLAN.md)
+├── images/         README 스크린샷
+└── compose.yaml    로컬 개발용 PostgreSQL 16 · Redis 7
+```
+
+### `k8s/` 매니페스트 구성
+
+| 파일 | Kind | 이름 | 역할 |
+|---|---|---|---|
+| `buildconfig.yaml` | BuildConfig, ImageStream | `studypals-{api,vision,web}` | 클러스터 내 Docker 전략 바이너리 빌드 |
+| `route.yaml` | Route | `studyroom` | 외부 HTTPS 진입 (`edge` TLS, `Redirect`) |
+| `web-deployment.yaml`, `web-service.yaml` | Deployment, Service | `studyroom-web` | nginx 정적 파일 및 `/api`, `/vision` 프록시 |
+| `api-deployment.yaml`, `api-service.yaml` | Deployment, Service | `studyroom-api` | Spring Boot API (`replicas: 2`, `maxUnavailable: 0`, `preStop`, `:8081` 프로브) |
+| `vision-deployment.yaml`, `vision-service.yaml`, `vision-hpa.yaml` | Deployment, Service, HPA | `studyroom-vision` | YuNet 얼굴 감지, CPU 70% 기준 1~4 파드 오토스케일링 |
+| `postgres-deployment.yaml`, `postgres-service.yaml`, `postgres-pvc.yaml` | Deployment, Service, PVC | `studyroom-postgres` | PostgreSQL 16 (`Recreate`, 1Gi PVC) |
+| `redis-deployment.yaml`, `redis-service.yaml`, `redis-pvc.yaml` | Deployment, Service, PVC | `studyroom-redis` | Redis 7 AOF (`Recreate`, 1Gi PVC) |
+| `app-configmap.yaml`, `secret.yaml` | ConfigMap, Secret | `studyroom-config`, `studyroom-secret` | DB/Redis 접속 정보, `JWT_SECRET`, 비밀번호 분리 |
+
+---
+
+## 4. 로컬 실행 방법
+
+### 1) DB · Redis 실행
+
+```bash
+cd studypals
+docker compose up -d
+```
+
+### 2) API 서버 실행 (`:8080`, Actuator `:8081`)
+
+```bash
+cd studypals/api
+JWT_SECRET=local-dev-secret-key-at-least-32-bytes ./gradlew bootRun
+```
+
+테스트 실행(Testcontainers 사용):
+
+```bash
+cd studypals/api
+./gradlew test
+```
+
+### 3) Vision 서비스 실행 (`:8000`)
+
+```bash
+cd studypals/vision
+pip install -r requirements.txt
+JWT_SECRET=local-dev-secret-key-at-least-32-bytes uvicorn app:app --host 0.0.0.0 --port 8000
+```
+
+---
+
+## 5. OpenShift (ROSA) 빌드 및 배포
+
+`k8s/secret.yaml.example`을 `k8s/secret.yaml`로 복사하고 비밀번호·`JWT_SECRET` 값을 운영 환경에 맞게 채운 뒤 실행합니다. (`k8s/secret.yaml`은 git에 올리지 않습니다.)
+
+```bash
+cp k8s/secret.yaml.example k8s/secret.yaml
+```
+
+```bash
+cd studypals
+
+# 1. BuildConfig / ImageStream 생성 및 클러스터 내 이미지 빌드
+oc apply -f k8s/buildconfig.yaml
+oc start-build studypals-api --from-dir=api --follow
+oc start-build studypals-vision --from-dir=vision --follow
+oc start-build studypals-web --from-dir=web --follow
+
+# 2. 전체 매니페스트 배포
+oc apply -f k8s/
+oc get pods -w
+```
+
+### 동작 확인
+
+```bash
+HOST=$(oc get route studyroom -o jsonpath='{.spec.host}')
+curl -s "https://${HOST}/api/healthz"
+curl -s "https://${HOST}/vision/healthz"
+```
+
+---
+
+## 6. 다음 단계 (Sprint 2~3 예정)
+
+[docs/STACK_MIGRATION_PLAN.md](docs/STACK_MIGRATION_PLAN.md) 기준 스택 전환 이후 단계에서는 아래 DevOps 고도화를 진행합니다.
+
+- CI/CD 파이프라인 (GitHub Actions / Tekton + `quay.io`), Helm Chart, ArgoCD GitOps 및 `dev`/`prod` 분리
+- `api` HPA, Prometheus · Grafana 대시보드 및 알림, JSON 구조화 로그 · LokiStack
+- 관리자 대시보드 및 k6 부하 시나리오를 통한 Before/After (M1~M5) 측정

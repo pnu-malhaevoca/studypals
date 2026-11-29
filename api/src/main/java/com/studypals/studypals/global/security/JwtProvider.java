@@ -1,0 +1,122 @@
+package com.studypals.studypals.global.security;
+
+import com.studypals.studypals.global.util.CookieUtil;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.MalformedJwtException;
+import io.jsonwebtoken.SignatureAlgorithm;
+import io.jsonwebtoken.UnsupportedJwtException;
+import io.jsonwebtoken.security.Keys;
+import io.jsonwebtoken.security.SecurityException;
+import jakarta.annotation.PostConstruct;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import java.security.Key;
+import java.util.Base64;
+import java.util.Date;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Component;
+
+@Component
+public class JwtProvider {
+
+    private static final Logger log = LoggerFactory.getLogger(JwtProvider.class);
+    private static final String ROLES = "roles";
+    private static final String NAME = "name";
+
+    @Value("${spring.jwt.secret}")
+    private String secretKey;
+
+    @Value("${spring.jwt.expire-length}")
+    private long expireTimeMilliSecond;
+
+    private Key key;
+
+    @PostConstruct
+    protected void init() {
+        final byte[] keyBytes = Base64.getDecoder().decode(secretKey);
+        this.key = Keys.hmacShaKeyFor(keyBytes);
+    }
+
+    public String createToken(final Long memberId, final List<String> roles, final String name) {
+        final Claims claims = Jwts.claims().setSubject(String.valueOf(memberId));
+        claims.put(ROLES, roles);
+        claims.put(NAME, name);
+        final Date now = new Date();
+        final Date expiredDate = new Date(now.getTime() + expireTimeMilliSecond);
+        return Jwts.builder()
+                .setClaims(claims)
+                .setIssuedAt(now)
+                .setExpiration(expiredDate)
+                .signWith(key, SignatureAlgorithm.HS256)
+                .compact();
+    }
+
+    public Authentication getAuthentication(final String token) {
+        final Claims claims = getClaim(token);
+        final Long memberId = Long.parseLong(claims.getSubject());
+        final String name = claims.get(NAME, String.class);
+        @SuppressWarnings("unchecked")
+        final List<String> roles = claims.get(ROLES, List.class);
+        final MemberDetails memberDetails = new MemberDetails(
+                memberId,
+                name,
+                "",
+                roles != null ? roles : List.of("ROLE_USER")
+        );
+        return new UsernamePasswordAuthenticationToken(
+                memberDetails,
+                null,
+                memberDetails.getAuthorities()
+        );
+    }
+
+    public String resolveToken(final HttpServletRequest request) {
+        return CookieUtil.getCookie(request, CookieUtil.SESSION_COOKIE_NAME)
+                .map(Cookie::getValue)
+                .orElse(null);
+    }
+
+    public boolean validateToken(final String token) {
+        try {
+            Jwts.parserBuilder()
+                    .setSigningKey(key)
+                    .build()
+                    .parseClaimsJws(token);
+            return true;
+        } catch (ExpiredJwtException e) {
+            log.warn("만료된 JWT 토큰: {}", e.getMessage());
+        } catch (UnsupportedJwtException e) {
+            log.error("지원되지 않는 JWT 토큰: {}", e.getMessage());
+        } catch (MalformedJwtException e) {
+            log.error("잘못된 JWT 구조: {}", e.getMessage());
+        } catch (SecurityException e) {
+            log.error("서명 검증 실패: {}", e.getMessage());
+        } catch (IllegalArgumentException e) {
+            log.error("빈 JWT 토큰: {}", e.getMessage());
+        }
+        return false;
+    }
+
+    public long getExpireSeconds() {
+        return expireTimeMilliSecond / 1000L;
+    }
+
+    private Claims getClaim(final String token) {
+        try {
+            return Jwts.parserBuilder()
+                    .setSigningKey(key)
+                    .build()
+                    .parseClaimsJws(token)
+                    .getBody();
+        } catch (ExpiredJwtException e) {
+            return e.getClaims();
+        }
+    }
+}

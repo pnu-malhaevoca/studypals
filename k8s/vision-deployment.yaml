@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: studyroom-vision
+  labels:
+    app: studyroom
+    component: vision
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: studyroom
+      component: vision
+  template:
+    metadata:
+      labels:
+        app: studyroom
+        component: vision
+    spec:
+      containers:
+        - name: vision
+          image: studypals-vision:latest
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: studyroom-secret
+                  key: JWT_SECRET
+          startupProbe:
+            httpGet:
+              path: /vision/healthz
+              port: http
+            failureThreshold: 12
+            periodSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /vision/healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /vision/healthz
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault

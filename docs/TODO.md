@@ -1,0 +1,144 @@
+# StudyPals 고도화 TODO
+
+[PRD.md](PRD.md)를 기준으로 **이미 완료된 1단계 스택 전환 이후** 실제로 수행해야 할 작업과 세부 체크리스트를 정리한 문서입니다.
+
+> **현재 완료 상태 요약 (S2-0 · S2-3 · S3-1 완료):**
+> Spring Boot 3.5 `api` 전환, PostgreSQL 16 + Redis 7 이원화, Redis 분산 락(`LockRedisUtil`), `graceful shutdown` + `preStop` + `:8081` 프로브, `vision` 서비스(FastAPI + YuNet, `vision-hpa.yaml`), 방 안 채팅(3초 하트비트 + Redis Stream), `Containerfile` 3종, `k8s/` 매니페스트 17개 작성 완료.
+
+---
+
+## 1. 사전 확인 및 기준선(Before) 측정 (Sprint 2 최우선) — 팀원B · 팀원C
+
+### 1.1 ROSA 클러스터 환경·권한 확인 (`S2-1`) — 팀원B
+- [ ] **네임스페이스 전략 확인:** `dev` / `prod` 네임스페이스 2개 생성 가능 여부 확인 (불가 시 단일 네임스페이스 내 Helm 릴리스 분리로 결정)
+- [ ] **쿼터 및 보안 검증:** 네임스페이스 `ResourceQuota`, `LimitRange`, `restricted-v2` SCC 정합성 확인 (`api`, `vision`, `web`, `postgres`, `redis`의 `requests`/`limits` 합계가 할당량 안에 드는지 점검)
+- [ ] **클러스터 Operator 설치 여부 확인:**
+  - OpenShift GitOps (ArgoCD)
+  - OpenShift Pipelines (Tekton) — 미설치 또는 권한 부족 시 GitHub Actions로 확정
+  - User Workload Monitoring (Prometheus / Grafana) — 미설치 시 팀 네임스페이스 내 경량 Prometheus/Grafana 직접 설치
+  - LokiStack / Tempo — 미설치 시 로깅·트레이싱 범위 조정
+- [ ] **팀 역할 확정:** `PRD.md` 상단 표에 PO, 이번 주 진행자 기입
+
+### 1.2 중간 과제 기준선 측정 (`S2-2` · `B1~B4`) — 팀원C
+스택 전환 후 비교할 **Before 기준선**을 중간 과제 원본(`students/202355536/k8s/`)으로 먼저 측정한다.
+- [ ] **원본 배포:** `students/202355536/k8s/` 매니페스트 13개를 ROSA에 배포
+- [ ] **k6 부하 스크립트 작성:**
+  - 가상 학생 시나리오: 회원가입/로그인 → 방 입장 → 3초 간격 하트비트 반복
+  - 측정 항목: `http_req_failed` 비율, `http_req_duration` p95, **가상 학생별 하트비트 간격 > 15초 발생 인원 수** 커스텀 메트릭 기록
+- [ ] **B1 (수동 배포):** 코드 1줄 수정 → `gen_configmaps.py` → `oc apply` → `oc rollout restart` → 새 버전 확인까지 3회 반복 측정 (회당 소요 시간, 빠뜨린 단계·실패 횟수 기록)
+- [ ] **B2 (처리 한계):** k6 가상 학생 수를 단계적으로 늘려 p95 > 1초 또는 에러율 > 1%가 되는 동시 접속자 수 기록
+- [ ] **B3 (부하 중 배포):** B2 한계의 70% 부하를 유지하면서 `oc rollout restart` 실행 → 실패 요청 비율 및 15초 공백 인원 기록
+- [ ] **B4 (파드 장애):** B3과 같은 부하에서 `api` 파드 강제 삭제(`oc delete pod`) → 정상 응답 복구 시간 기록
+- [ ] **문서 반영:** 측정 결과를 `PRD.md` 2.4절 표에 기입
+
+---
+
+## 2. 앱 · 인프라 보완 (스택 전환 후속) — 팀원A
+
+### 2.1 버전 노출 및 관측 기반 추가 (`S2-7`, `S3-5`) — 팀원A
+- [ ] **`GET /api/version` 추가 (`S2-7`):**
+  - `api`에 이미지 태그(`APP_VERSION`)와 Git 커밋 SHA(`GIT_SHA`)를 반환하는 엔드포인트 구현 (환경변수로 주입)
+  - M1(배포 리드타임) 측정 및 관리자 대시보드 현재 버전 표시에 사용
+- [ ] **JSON 구조화 로그 적용 (`S3-5`):**
+  - `api`: Logback JSON 포맷(예: `logstash-logback-encoder`) 설정 — `timestamp`, `level`, `path`, `status`, `latency_ms`, `trace_id` 출력
+  - `vision`: FastAPI/uvicorn 로그를 동일 JSON 한 줄 포맷으로 통일 (요청 본문·이미지 바이트 로깅 금지 유지)
+
+### 2.2 피크 부하 완화 보완 — 팀원A
+- [ ] **방 목록 응답 캐시:** 5초 폴링(`GET /api/rooms`) 부하를 줄이기 위해 Redis에 짧은 TTL 캐시 적용
+- [ ] **nginx 연결 재사용:** `web/nginx/api-proxy.conf`에 `upstream` 블록과 `keepalive` 설정 추가
+- [ ] **시연용 디자인 변경 준비:** Showcase에서 "눈에 보이는 버그/UI 수정 배포"를 시연할 프론트엔드 변경사항 준비
+
+---
+
+## 3. CI/CD · Helm · ArgoCD 자동화 (Sprint 2 MVP) — 팀원B
+
+### 3.1 Helm 차트 패키징 (`S2-4`) — 팀원B
+- [ ] **`charts/studypals/` 차트 생성:** `k8s/`의 운영 매니페스트 17개(`BuildConfig` 제외)를 Helm 템플릿으로 이전
+- [ ] **`web` · `vision` 무중단 롤링 설정:** 현재 `replicas: 1`인 `studyroom-web`을 `replicas: 2`로 늘리고, `web` · `vision`에 `rollingUpdate.maxUnavailable: 0` 추가
+- [ ] **`PodDisruptionBudget` 추가:** `studyroom-api`용 PDB(`minAvailable: 1`) 추가
+- [ ] **환경 분리:** `values-dev.yaml` · `values-prod.yaml` 작성 (이미지 태그, 레플리카 수, Route 호스트, 리소스 분리; 비밀값은 Secret 외부 관리 유지)
+- [ ] **로컬·클러스터 검증:** `helm template` / `helm upgrade --install`로 `dev` 배포 성공 확인
+
+### 3.2 CI 파이프라인 구축 (`S2-5`) — 팀원B
+- [ ] **GitHub Branch Protection 설정:** `main` 머지 시 PR 리뷰 1명 이상 및 CI 상태 체크 통과 필수 설정 (DoD 준수)
+- [ ] **이미지 레지스트리 준비:** `quay.io`(또는 내부 레지스트리) 저장소 생성 및 푸시 시크릿 등록
+- [ ] **k6 이미지 미러링:** Docker Hub pull 제한 회피를 위해 k6 이미지를 팀 레지스트리로 복사
+- [ ] **PR 워크플로:** `./gradlew test`, `vision` `pytest`, `web`/`api`/`vision` Containerfile 빌드 검증
+- [ ] **`main` 머지 워크플로:**
+  - `web` · `api` · `vision` · `admin` 이미지 빌드 및 커밋 SHA 태그 푸시
+  - `values-dev.yaml`의 이미지 태그를 새 SHA로 자동 업데이트 및 커밋
+  - 머지 시각 기록 (M1 리드타임 측정용)
+
+### 3.3 ArgoCD GitOps 연동 및 승격·롤백 (`S2-6`, `S3-8`) — 팀원B
+- [ ] **ArgoCD Application 구성:**
+  - `studypals-dev`: `values-dev.yaml` 추적, 자동 동기화(`automated`, `selfHeal: true`, `prune: true`)
+  - `studypals-prod`: `values-prod.yaml` 추적 (Sprint 2는 승격 PR 머지로 반영)
+- [ ] **자동 승격 파이프라인 (`S3-8`):** `dev` 배포 후 `/api/healthz`, `/api/version` 스모크 테스트 통과 시 `values-prod.yaml` 태그를 자동 승격
+- [ ] **롤백 검증 (`M6`):** 의도적 에러 버전 배포 → `git revert` 커밋 → 3분 이내 원복 확인 (Flyway 마이그레이션 실패 시 PostgreSQL 트랜잭션 롤백 동작 포함)
+
+---
+
+## 4. 오토스케일링 · 모니터링 · 로깅 (Sprint 3) — 팀원C
+
+### 4.1 `api` HPA 및 DB 커넥션 보호 (`S3-3`) — 팀원C
+- [ ] **`api` HPA 추가:** Helm 차트에 `studyroom-api` HPA 작성 (`minReplicas: 2`, `maxReplicas: 8`, CPU 평균 사용률 기준)
+- [ ] **커넥션 한도 검증:** 최대 8파드 × HikariCP 풀 10개 = 80 커넥션으로 PostgreSQL `max_connections`(100) 이내 유지 확인
+
+### 4.2 Prometheus · Grafana 대시보드 및 알림 (`S3-4`) — 팀원C
+- [ ] **메트릭 스크래핑 설정:** `ServiceMonitor`(또는 `PodMonitor`)로 `api` `:8081/actuator/prometheus`, `vision` `:8000/metrics` 수집
+- [ ] **Grafana 대시보드 구성:**
+  - 동시 접속자 수(최근 20초 내 하트비트 기준), RPS, 하트비트 p95 지연(M5 ≤ 500ms)
+  - HTTP `5xx` 에러율(M3 < 1%), `api` / `vision` 파드 수 및 HPA 상태
+  - PostgreSQL HikariCP 활성 커넥션 수, Redis CPU·연결 수
+- [ ] **알림 설정 (`M6`):** `5xx` 에러율 임계치 초과 시 1분 이내 알림 발송 (Slack/웹훅 등) 확인
+
+### 4.3 LokiStack 로그 연동 (`S3-5`) — 팀원C
+- [ ] **로그 수집 확인:** LokiStack에서 `studyroom-api`, `studyroom-vision` JSON 로그 조회 확인
+- [ ] **필터 쿼리 저장:** `status>=500`, `latency_ms>500` 지연·에러 필터 쿼리 저장 및 Grafana 대시보드 연결
+
+---
+
+## 5. 관리자 대시보드 (`admin`) 구현 (`S2-8`, `S3-6`) — 팀원A
+
+- [ ] **`admin/` 서비스 구현 및 컨테이너화:**
+  - 프론트 + 경량 API 서버 작성, `Containerfile` 생성, Helm 차트에 포함 (`requests`/`limits` 및 `restricted-v2` SCC: `runAsNonRoot`, `drop: ["ALL"]`, `RuntimeDefault` 적용)
+  - `web/nginx/api-proxy.conf`에 `/admin/` 프록시 경로 추가 (`studyroom-admin` 연결)
+  - 일반 사용자와 분리된 관리자 인증 적용
+  - 부하·장애 버튼 활성화 플래그(환경변수)로 평소 비활성화 가능하게 구성
+- [ ] **RBAC 최소 권한 설정:** `admin` 전용 ServiceAccount에 자기 네임스페이스 내 Pod 조회·삭제, Job 생성·조회, Deployment 조회 권한만 부여
+- [ ] **대시보드 화면 구현:**
+  - 상단: 환경(`dev`/`prod`), 현재 버전(`/api/version`), 마지막 배포 시각
+  - 지표: 동시 접속자, RPS, p95, 에러율, 파드 수(`api`·`web`·`vision`)·HPA 목표치, 배포 진행 상태
+  - 하단: 이벤트 기록(누른 버튼, 시각, 실행 중 에러율·p95)
+- [ ] **Sprint 2 MVP 최소판 (`S2-8`, ~12/4):** 현재 버전·파드 수 표시 + **`[접속 폭증]`** 버튼 우선 구현
+- [ ] **5개 시연 버튼 구현 (`S3-6`):**
+  1. **`[접속 폭증]`**: k6 Job 실행 (가상 학생 수·시간 상한 적용, 공용 Router 우회해 `studyroom-web` Service 직접 요청)
+  2. **`[배포]`**: CI 파이프라인 트리거 (짧은 시연용 롤링 업데이트 재시작 모드 포함)
+  3. **`[방 죽이기]`**: `api` 파드 1개 강제 삭제
+  4. **`[비전 폭증]`**: 다수 클라이언트가 `/vision/detect`를 동시 호출하는 k6 Job 실행
+  5. **`[무작위]`**: 위 액션을 정해진 시간 동안 무작위 순서·간격으로 실행
+
+---
+
+## 6. 검증 · After 측정 · Showcase 준비 (`S3-9`, DoD) — 팀원C (공동)
+
+- [ ] **After 지표 실측 (`M1~M6`):** B1~B4와 동일한 시나리오로 고도화 환경 측정
+  - `M1` 배포 리드타임: 10분 이내, 수동 0회
+  - `M2` 배포 빈도: 부하 중 하루 10회 이상 무중단 배포 가능 검증
+  - `M3` 부하 중 배포 실패율: 1% 미만
+  - `M4` 공부시간 끊김: 15초 공백 0명
+  - `M5` 피크 p95 응답 시간: B2 한계 2배 접속자에서 500ms 이하
+  - `M6` 복구 시간(MTTR): 알림 1분 이내, `git revert` 복구 3분 이내
+- [ ] **Before / After 비교표 작성:** `PRD.md` 및 발표 자료에 실측 수치 반영
+- [ ] **DoD 최종 점검:** 모든 컨테이너 `requests`/`limits`, `restricted-v2` SCC, ConfigMap/Secret 분리, `README.md`·`PRD.md` 최신화 확인
+- [ ] **Showcase 시연 리허설:** `PRD.md` 11장의 "기말 전날 밤 11시" 7단계 시나리오 리허설
+
+---
+
+## 7. 여유 시 확장 항목 (`P3`) — 팀원A · 팀원B · 팀원C
+
+- [ ] **트레이싱 (`09`):** `api`에 `Micrometer Tracing → OTLP → Tempo` 연동 (`web → api → postgres/redis` 구간 추적)
+- [ ] **네트워크 격리 (`10`):** `NetworkPolicy` 적용 (`web → api:8080`, `web → vision:8000`, `api → postgres:5432`, `api → redis:6379`만 허용)
+- [ ] **백업 (`11`):** PostgreSQL `pg_dump` · Redis AOF 백업 `CronJob` 구성
+- [ ] **졸음(`DROWSY`) 감지:** 눈 감김 점수 기반 모델(MediaPipe Face Landmarker 등) 전환 및 1~2초 주기 부하 대응
+- [ ] **정적 파일 해시 캐시 · WebRTC P2P 캠:** 정적 에셋 해시 캐시 및 WebSocket 기반 실시간 시그널링·채팅 이관

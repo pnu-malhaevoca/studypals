@@ -1,0 +1,4 @@
+spring:
+  jwt:
+    secret: c3R1ZHlwYWxzLWRldi1vbmx5LWp3dC1zZWNyZXQta2V5LTI1Ni1iaXRzLWxvbmc=
+    expire-length: 2592000000

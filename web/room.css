@@ -1,0 +1,186 @@
+/* 공부방: 밤 공부방 테마 (어두운 유리 패널 + 따뜻한 크림색 글자) */
+.room-screen {
+  --glass: rgba(24, 17, 13, 0.72);
+  --glass-line: rgba(255, 220, 170, 0.14);
+  --cream: #f6e7cf;
+  --cream-dim: #bda98e;
+  --amber: #f0a64a;
+  position: fixed; inset: 0; overflow: hidden;
+  background: #120d0a;
+  color: var(--cream);
+}
+.room-screen small { color: var(--cream-dim); }
+.room-screen .card {
+  background: var(--glass);
+  border: 1px solid var(--glass-line);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(8px);
+}
+.room-screen .btn { background: rgba(255, 230, 190, 0.12); color: var(--cream); box-shadow: none; border: 1px solid var(--glass-line); }
+.room-screen .btn.primary { background: var(--amber); color: #2a1a0e; border-color: var(--amber); }
+.room-screen .btn.ghost { background: transparent; }
+.room-screen .seg { background: transparent; border: 1px solid var(--glass-line); color: var(--cream); }
+.room-screen .seg.on { background: var(--amber); border-color: var(--amber); color: #2a1a0e; }
+.room-screen input, .room-screen select { background: rgba(255, 240, 220, 0.08); border: 1px solid var(--glass-line); color: var(--cream); }
+.room-screen option, .room-screen optgroup { color: #2a1a0e; }
+/* 기본 화살표는 브라우저마다 칸 밖으로 밀려나므로 직접 그려 안쪽에 고정한다 */
+.room-screen select {
+  appearance: none; padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23f6e7cf' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center; background-size: 12px 8px;
+}
+.room-screen .badge, .room-screen .chip { background: rgba(255, 230, 190, 0.14); color: var(--cream); }
+.room-screen .badge.private { background: rgba(240, 166, 74, 0.25); }
+
+.stage { position: absolute; inset: 0; }
+.stage canvas { display: block; }
+.label-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.name-tag {
+  position: absolute; left: 0; top: 0; white-space: nowrap;
+  padding: 2px 10px; border-radius: 999px;
+  background: rgba(20, 14, 10, 0.72); border: 1px solid var(--glass-line);
+  font: 12px var(--font-title); color: var(--cream);
+}
+.name-tag.me { border: 2px solid var(--amber); }
+.name-tag { display: flex; flex-direction: column; align-items: center; line-height: 1.25; }
+.name-tag .plan {
+  display: flex; align-items: center; gap: 4px; max-width: 180px; overflow: hidden; text-overflow: ellipsis;
+  font: 11px var(--font-body); color: var(--cream);
+}
+.name-tag .plan .dot { width: 7px; height: 7px; }
+.name-tag .studied { margin-left: 6px; font: 600 11px var(--font-body); color: var(--amber); font-variant-numeric: tabular-nums; }
+.name-tag.AWAY { color: #ffb4a0; }
+
+.room-top {
+  position: absolute; top: 14px; left: 16px; right: 16px;
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  pointer-events: none;
+}
+.room-top > * { pointer-events: auto; }
+.room-title { display: flex; align-items: center; gap: 10px; font-family: var(--font-title); font-size: 1.2rem; text-shadow: 0 2px 8px #000; }
+.room-tools { gap: 6px; }
+.room-tools .btn { width: 96px; text-align: center; }
+/* 밝은 벽 위에서도 보이도록 상단 버튼에는 유리 배경을 깐다 */
+.room-top .btn.ghost { background: var(--glass); backdrop-filter: blur(6px); }
+.room-tools .btn[aria-pressed='true'] { background: rgba(240, 166, 74, 0.25); border-color: var(--amber); }
+
+/* 길어지면 패널 안에서 스크롤 (아래쪽 시간 묶음·도크와 겹치지 않는 높이까지) */
+.panel {
+  position: absolute; top: 64px; width: 290px; max-height: calc(100% - 64px - 240px); overflow-y: auto; padding: 14px;
+  overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(246, 231, 207, 0.3) transparent;
+}
+.panel.left { left: 16px; }
+.panel.right { right: 16px; }
+.panel.hidden { display: none; }
+.room-screen .task { background: rgba(255, 240, 220, 0.06); }
+.room-screen .day-groups { display: flex; flex-direction: column; gap: 12px; }
+.room-screen .day-group { display: flex; flex-direction: column; gap: 4px; }
+.room-screen .day-subject { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--cream-dim); }
+.room-screen .day-group.now .day-subject { color: var(--cream); font-weight: 600; }
+.room-screen .day-group.now .task, .room-screen .task.picked { background: rgba(240, 166, 74, 0.16); box-shadow: inset 3px 0 0 var(--amber); }
+.room-screen .subject-time { margin-left: 2px; font-variant-numeric: tabular-nums; color: var(--cream-dim); font-weight: 400; }
+.room-screen .pick-hint { font-size: 0.75rem; }
+/* 할 일 제목을 누르면 '지금 하는 일'로 고른다 */
+.task-pick {
+  display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none;
+  font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.task-pick:hover { text-decoration: underline; text-underline-offset: 3px; }
+.now-badge { margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: var(--amber); color: #2a1a0e; font-size: 0.7rem; font-weight: 700; }
+
+.members { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.members li { display: flex; align-items: center; gap: 10px; }
+.members li.me strong { color: var(--amber); }
+.members li div { flex: 1; display: flex; flex-direction: column; }
+.avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--c); display: grid; place-items: center; font-size: 1.2rem; }
+.dot-status { width: 10px; height: 10px; border-radius: 50%; background: #6d6157; }
+.dot-status.STUDYING { background: #8fd16a; box-shadow: 0 0 8px #8fd16a; }
+.dot-status.AWAY { background: #ff7b5c; }
+.dot-status.BREAK { background: #f0c75e; }
+
+/* 자리에 앉기 전 안내: 화면 정중앙 (클릭은 뒤의 3D 장면으로 통과) */
+.seat-hint {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none;
+  padding: 10px 22px; border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-line);
+  font: 1.15rem var(--font-title); color: var(--cream); white-space: nowrap; backdrop-filter: blur(6px);
+}
+.seat-hint[hidden] { display: none; }
+
+/* 하단 줄: 왼쪽 아래 시간 묶음 · 오른쪽 아래 도크 (좁으면 도크가 아랫줄로) */
+.room-bottom {
+  position: absolute; left: 28px; right: 16px; bottom: 16px;
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px;
+  pointer-events: none;
+}
+.room-bottom > .dock { pointer-events: auto; margin-left: auto; }
+
+/* 지금 시간 · 오늘의 공부를 같은 크기로 위아래 */
+.session { display: flex; flex-direction: column; gap: 14px; padding-bottom: 6px; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.7); }
+.session-label { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-bottom: 4px; font-size: 1.05rem; letter-spacing: 2px; opacity: 0.9; }
+.timer { font-family: var(--font-title); font-size: 3.2rem; line-height: 1; letter-spacing: 2px; font-variant-numeric: tabular-nums; color: #fff8ec; }
+
+.status-pill { font-family: var(--font-title); font-size: 0.8rem; letter-spacing: 0; padding: 2px 10px; border-radius: 999px; background: rgba(255, 240, 220, 0.14); }
+.status-pill.STUDYING { background: rgba(143, 209, 106, 0.25); color: #c9f0ad; }
+.status-pill.AWAY { background: rgba(255, 123, 92, 0.25); color: #ffc2b0; }
+.status-pill.BREAK { background: rgba(240, 199, 94, 0.25); color: #ffe39a; }
+
+/* 도크: 감지 모드 · 시작/휴식 · 카메라 */
+.dock { display: flex; align-items: center; justify-content: center; gap: 20px; padding: 12px 18px; }
+.controls { display: flex; flex-direction: column; gap: 8px; width: 220px; }
+.controls .mode { display: grid; grid-template-columns: 1fr 1fr; }
+.controls .mode .seg { padding: 6px 0; font-size: 0.85rem; border-radius: 0; }
+.controls .mode .seg:first-child { border-radius: 999px 0 0 999px; }
+.controls .mode .seg:last-child { border-radius: 0 999px 999px 0; border-left: 0; }
+.controls .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.controls .btn { width: 100%; }
+.camera { position: relative; display: flex; align-items: center; }
+.camera video { width: 112px; height: 84px; object-fit: cover; border-radius: 12px; transform: scaleX(-1); border: 2px solid var(--glass-line); }
+.camera .led { position: absolute; top: 6px; right: 6px; width: 12px; height: 12px; border-radius: 50%; background: #6d6157; border: 2px solid #fff; }
+.camera.detected .led { background: #4caf50; }
+.camera { flex-direction: column; gap: 4px; }
+.camera:empty { display: none; }   /* 자리 감지를 켜기 전에는 도크에 빈 간격을 남기지 않는다 */
+.camera-note { font-size: 0.72rem; white-space: nowrap; }
+.camera-privacy { font-size: 0.65rem; opacity: 0.8; white-space: nowrap; }
+.camera.detected .camera-note { color: #c9f0ad; }
+.camera.pending .camera-note { color: #ffe39a; }
+.camera.detected video { border-color: #8fd16a; }
+
+/* 방 채팅 패널 */
+.chat-panel { display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+.chat-panel.hidden { display: none; }
+.chat-list {
+  flex: 1; list-style: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; gap: 8px;
+  min-height: 120px; overflow-y: auto;
+  scrollbar-width: thin; scrollbar-color: rgba(246, 231, 207, 0.3) transparent;
+}
+.chat-item { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px; background: rgba(255, 240, 220, 0.06); }
+.chat-item.me { background: rgba(240, 166, 74, 0.14); }
+.chat-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 0.78rem; }
+.chat-item.me .chat-meta strong { color: var(--amber); }
+.chat-text { margin: 0; font-size: 0.86rem; line-height: 1.35; word-break: break-word; white-space: pre-wrap; }
+.chat-form { display: flex; gap: 6px; }
+.chat-form input { flex: 1; min-width: 0; padding: 6px 10px; border-radius: 8px; font-size: 0.85rem; }
+.chat-form .btn { width: auto; padding: 6px 12px; white-space: nowrap; }
+
+/* 좁은 화면도 같은 배치를 쓰고 크기만 줄인다 */
+@media (max-width: 860px) {
+  .room-top { top: 10px; left: 12px; right: 12px; }
+  .room-tools .btn { width: 84px; }
+  .seat-hint { font-size: 0.95rem; }
+  .name-tag { font-size: 10px; padding: 1px 7px; }
+  .panel { width: min(290px, calc(100% - 24px)); max-height: calc(100% - 300px); }
+  .panel.left { left: 12px; }
+  .panel.right { right: 12px; }
+  .room-bottom { left: 16px; right: 12px; bottom: 12px; gap: 12px; }
+  .session { gap: 8px; padding-bottom: 0; }
+  .session-label { font-size: 0.9rem; }
+  .timer { font-size: 2.2rem; }
+}
+@media (max-width: 560px) {
+  /* 상단 버튼은 항상 둘째 줄에 두고, 패널은 그 아래에서 시작해 버튼을 가리지 않는다 */
+  .room-tools { flex-basis: 100%; }
+  .panel { top: 108px; max-height: calc(100% - 108px - 270px); }
+  .room-bottom > .dock { flex: 1 1 100%; }
+  .controls { width: 100%; }
+}

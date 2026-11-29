@@ -1,0 +1,26 @@
+package com.studypals.studypals.modules.study.domain.dao;
+
+import com.studypals.studypals.modules.study.domain.StudySlot;
+import java.time.LocalDate;
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface StudySlotRepository extends JpaRepository<StudySlot, Long> {
+
+    List<StudySlot> findAllByMemberIdAndStudyDate(final Long memberId, final LocalDate studyDate);
+
+    @Modifying
+    @Query(value = """
+            INSERT INTO study_slot (member_id, study_date, slot, ms, created_at, updated_at)
+            VALUES (:memberId, :studyDate, :slot, :ms, NOW(), NOW())
+            ON CONFLICT (member_id, study_date, slot)
+            DO UPDATE SET ms = EXCLUDED.ms, updated_at = NOW()
+            """, nativeQuery = true)
+    void upsert(@Param("memberId") final Long memberId,
+                @Param("studyDate") final LocalDate studyDate,
+                @Param("slot") final int slot,
+                @Param("ms") final long ms);
+}
