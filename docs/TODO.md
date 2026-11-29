@@ -13,8 +13,8 @@
 - [ ] **네임스페이스 전략 확인:** `dev` / `prod` 네임스페이스 2개 생성 가능 여부 확인 (불가 시 단일 네임스페이스 내 Helm 릴리스 분리로 결정)
 - [ ] **쿼터 및 보안 검증:** 네임스페이스 `ResourceQuota`, `LimitRange`, `restricted-v2` SCC 정합성 확인 (`api`, `vision`, `web`, `postgres`, `redis`의 `requests`/`limits` 합계가 할당량 안에 드는지 점검)
 - [ ] **클러스터 Operator 설치 여부 확인:**
-  - OpenShift GitOps (ArgoCD)
-  - OpenShift Pipelines (Tekton) — 미설치 또는 권한 부족 시 GitHub Actions로 확정
+  - OpenShift GitOps (ArgoCD) — **과제 필수 요건(공지)**. 팀 네임스페이스를 대상으로 Application을 만들고 동기화할 권한이 있는지 가장 먼저 확인
+  - OpenShift Pipelines (Tekton) — 공지로 ROSA 제공 확인됨. 네임스페이스에서 `Pipeline` · `PipelineRun` · `EventListener`를 만들 권한만 확인 (CI는 가산점)
   - User Workload Monitoring (Prometheus / Grafana) — 미설치 시 팀 네임스페이스 내 경량 Prometheus/Grafana 직접 설치
   - LokiStack / Tempo — 미설치 시 로깅·트레이싱 범위 조정
 - [ ] **팀 역할 확정:** `PRD.md` 상단 표에 PO, 이번 주 진행자 기입
@@ -50,7 +50,10 @@
 
 ---
 
-## 3. CI/CD · Helm · ArgoCD 자동화 (Sprint 2 MVP) — 팀원B
+## 3. ArgoCD(CD) · Helm · CI 자동화 (Sprint 2 MVP) — 팀원B
+
+> **공지 반영 (2026-11-30):** CD는 트랙 A/B 모두 **ArgoCD 기반 GitOps 필수**, CI 파이프라인은 **선택(가산점)**이다. ROSA에서는 Tekton 기반 OpenShift Pipelines를 쓸 수 있고 Jenkins 등도 허용된다.
+> 진행 순서: **3.1 Helm → 3.2 ArgoCD(필수) → 3.3 CI(가산점)**. ArgoCD는 CI 없이도 배포되게 먼저 완성한다.
 
 ### 3.1 Helm 차트 패키징 (`S2-4`) — 팀원B
 - [ ] **`charts/studypals/` 차트 생성:** `k8s/`의 운영 매니페스트 17개(`BuildConfig` 제외)를 Helm 템플릿으로 이전
@@ -59,22 +62,27 @@
 - [ ] **환경 분리:** `values-dev.yaml` · `values-prod.yaml` 작성 (이미지 태그, 레플리카 수, Route 호스트, 리소스 분리; 비밀값은 Secret 외부 관리 유지)
 - [ ] **로컬·클러스터 검증:** `helm template` / `helm upgrade --install`로 `dev` 배포 성공 확인
 
-### 3.2 CI 파이프라인 구축 (`S2-5`) — 팀원B
-- [ ] **GitHub Branch Protection 설정:** `main` 머지 시 PR 리뷰 1명 이상 및 CI 상태 체크 통과 필수 설정 (DoD 준수)
-- [ ] **이미지 레지스트리 준비:** `quay.io`(또는 내부 레지스트리) 저장소 생성 및 푸시 시크릿 등록
-- [ ] **k6 이미지 미러링:** Docker Hub pull 제한 회피를 위해 k6 이미지를 팀 레지스트리로 복사
-- [ ] **PR 워크플로:** `./gradlew test`, `vision` `pytest`, `web`/`api`/`vision` Containerfile 빌드 검증
-- [ ] **`main` 머지 워크플로:**
-  - `web` · `api` · `vision` · `admin` 이미지 빌드 및 커밋 SHA 태그 푸시
-  - `values-dev.yaml`의 이미지 태그를 새 SHA로 자동 업데이트 및 커밋
-  - 머지 시각 기록 (M1 리드타임 측정용)
-
-### 3.3 ArgoCD GitOps 연동 및 승격·롤백 (`S2-6`, `S3-8`) — 팀원B
+### 3.2 ArgoCD GitOps 연동 및 승격·롤백 (`S2-6`, `S3-8`) — 팀원B · **필수**
 - [ ] **ArgoCD Application 구성:**
   - `studypals-dev`: `values-dev.yaml` 추적, 자동 동기화(`automated`, `selfHeal: true`, `prune: true`)
   - `studypals-prod`: `values-prod.yaml` 추적 (Sprint 2는 승격 PR 머지로 반영)
+  - Application 매니페스트도 저장소에 커밋해 GitOps 구성 자체를 Git으로 관리
+- [ ] **CI 없이 동작 확인:** BuildConfig(`oc start-build`)로 이미지를 빌드하고 `values-dev.yaml` 태그를 직접 커밋 → ArgoCD가 `dev`에 자동 반영되는지 확인 (필수 요건 단독 충족)
 - [ ] **자동 승격 파이프라인 (`S3-8`):** `dev` 배포 후 `/api/healthz`, `/api/version` 스모크 테스트 통과 시 `values-prod.yaml` 태그를 자동 승격
 - [ ] **롤백 검증 (`M6`):** 의도적 에러 버전 배포 → `git revert` 커밋 → 3분 이내 원복 확인 (Flyway 마이그레이션 실패 시 PostgreSQL 트랜잭션 롤백 동작 포함)
+
+### 3.3 CI 파이프라인 구축 (`S2-5`) — 팀원B · 가산점
+도구는 Tekton 기반 OpenShift Pipelines를 제안한다 (클러스터 안에서 빌드하므로 arm64 맥 → amd64 노드 문제와 외부 레지스트리 시크릿이 없다). 확정은 `PRD.md` 13장.
+- [ ] **GitHub Branch Protection 설정:** `main` 머지 시 PR 리뷰 1명 이상 필수. 파이프라인 결과를 GitHub 상태 체크로 보고할 수 있으면 CI 통과도 필수로 설정 (DoD 준수)
+- [ ] **트리거 연결:** GitHub 웹훅 → Tekton Triggers(`EventListener` + Route) 또는 Pipelines as Code로 PR · `main` 푸시 이벤트 수신
+- [ ] **이미지 레지스트리 준비:** 내부 레지스트리(ImageStream) 사용. `dev` / `prod` 네임스페이스가 나뉘면 `prod`에 `system:image-puller` 권한 부여
+- [ ] **Git 쓰기 권한:** `values-dev.yaml` 태그 커밋용 GitHub 토큰(또는 Deploy key)을 Secret으로 등록
+- [ ] **k6 이미지 미러링:** Docker Hub pull 제한 회피를 위해 k6 이미지를 팀 레지스트리로 복사
+- [ ] **PR 파이프라인:** `./gradlew test`, `vision` `pytest`, `web`/`api`/`vision` Containerfile 빌드 검증
+- [ ] **`main` 머지 파이프라인:**
+  - `web` · `api` · `vision` · `admin` 이미지 빌드 및 커밋 SHA 태그 푸시
+  - `values-dev.yaml`의 이미지 태그를 새 SHA로 자동 업데이트 및 커밋
+  - 머지 시각 기록 (M1 리드타임 측정용)
 
 ---
 
@@ -105,7 +113,7 @@
   - `web/nginx/api-proxy.conf`에 `/admin/` 프록시 경로 추가 (`studyroom-admin` 연결)
   - 일반 사용자와 분리된 관리자 인증 적용
   - 부하·장애 버튼 활성화 플래그(환경변수)로 평소 비활성화 가능하게 구성
-- [ ] **RBAC 최소 권한 설정:** `admin` 전용 ServiceAccount에 자기 네임스페이스 내 Pod 조회·삭제, Job 생성·조회, Deployment 조회 권한만 부여
+- [ ] **RBAC 최소 권한 설정:** `admin` 전용 ServiceAccount에 자기 네임스페이스 내 Pod 조회·삭제, Job 생성·조회, Deployment 조회, (CI 구축 시) `PipelineRun` 생성 권한만 부여
 - [ ] **대시보드 화면 구현:**
   - 상단: 환경(`dev`/`prod`), 현재 버전(`/api/version`), 마지막 배포 시각
   - 지표: 동시 접속자, RPS, p95, 에러율, 파드 수(`api`·`web`·`vision`)·HPA 목표치, 배포 진행 상태
@@ -113,7 +121,7 @@
 - [ ] **Sprint 2 MVP 최소판 (`S2-8`, ~12/4):** 현재 버전·파드 수 표시 + **`[접속 폭증]`** 버튼 우선 구현
 - [ ] **5개 시연 버튼 구현 (`S3-6`):**
   1. **`[접속 폭증]`**: k6 Job 실행 (가상 학생 수·시간 상한 적용, 공용 Router 우회해 `studyroom-web` Service 직접 요청)
-  2. **`[배포]`**: CI 파이프라인 트리거 (짧은 시연용 롤링 업데이트 재시작 모드 포함)
+  2. **`[배포]`**: Tekton `PipelineRun` 트리거 (짧은 시연용 롤링 업데이트 재시작 모드 포함. CI 미구축 시 재시작 모드만 사용)
   3. **`[방 죽이기]`**: `api` 파드 1개 강제 삭제
   4. **`[비전 폭증]`**: 다수 클라이언트가 `/vision/detect`를 동시 호출하는 k6 Job 실행
   5. **`[무작위]`**: 위 액션을 정해진 시간 동안 무작위 순서·간격으로 실행

@@ -24,7 +24,7 @@ CI/CD, Helm, ArgoCD, api HPA, 모니터링·로깅은 이 계획 다음 단계�
 | web | nginx 유지. 프론트는 `vision.js` 수정과 채팅 패널 추가만 |
 | 방 안 소통 | 영상 대신 상태 공유 + 채팅. 기존 하트비트(3초)로 전달하고 WebSocket·WebRTC는 쓰지 않는다 |
 | 기존 데이터 | 옮기지 않는다. ROSA에 새로 배포하고 빈 DB로 시작한다 |
-| 이미지 빌드 | 지금은 OpenShift BuildConfig로 클러스터 안에서 빌드, CI 단계에서 GitHub Actions + quay.io로 전환 |
+| 이미지 빌드 | 지금은 OpenShift BuildConfig로 클러스터 안에서 빌드, CI 단계에서 Tekton(OpenShift Pipelines)으로 전환 (CI는 가산점 항목, 기획 명세서 13장) |
 
 ## 2. 바꾸는 이유
 
@@ -332,7 +332,7 @@ studypals/
 
 **이미지 빌드**
 
-개발 맥은 arm64, ROSA 노드는 amd64다. 로컬에서 에뮬레이션으로 Gradle을 빌드하면 느리므로, 지금은 BuildConfig(`oc start-build --from-dir`)로 클러스터 안에서 빌드한다. CI 단계에서 GitHub Actions + quay.io로 옮긴다.
+개발 맥은 arm64, ROSA 노드는 amd64다. 로컬에서 에뮬레이션으로 Gradle을 빌드하면 느리므로, 지금은 BuildConfig(`oc start-build --from-dir`)로 클러스터 안에서 빌드한다. CI 단계에서 Tekton(OpenShift Pipelines)으로 옮긴다. 이것도 클러스터 안에서 빌드하므로 아키텍처 차이 문제가 없다.
 
 **매니페스트 변경**
 
@@ -367,7 +367,7 @@ studypals/
 다음 단계(기획 명세서 Sprint 2~3)에서 다룬다.
 
 - 졸음 판정 (11장 '이후 단계'), 캠과 WebSocket (11장 '여유 시')
-- CI (GitHub Actions + quay.io), Helm Chart, ArgoCD, `dev`/`prod` 분리
+- ArgoCD GitOps 배포(필수), Helm Chart, `dev`/`prod` 분리, CI(Tekton, 가산점)
 - api HPA, Prometheus/Grafana, JSON 로그 + LokiStack
 - 관리자 대시보드와 k6 부하 시나리오
 - REST Docs API 문서

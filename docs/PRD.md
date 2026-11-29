@@ -8,7 +8,7 @@
 | 트랙 | B — 중간고사 앱에 DevOps 붙이기 |
 | 대상 앱 | StudyPals (중간 과제 「나만의 컨테이너 만들기」 결과물) |
 | 팀 · 역할 | 팀명: 말해보카 / PO: (기입) / 이번 주 진행자: (기입) |
-| 작성 · 갱신 | 2026-11-27 Sprint 1 초안 v1 · 2026-11-30 스택 전환 반영 v2 |
+| 작성 · 갱신 | 2026-11-27 Sprint 1 초안 v1 · 2026-11-30 스택 전환 반영 v2 · 2026-11-30 CI/CD 공지 반영 v3 |
 
 이 문서는 Sprint 1 과제 정의서를 겸한다. 1단계 스택 전환 상세 설계는 [STACK_MIGRATION_PLAN.md](STACK_MIGRATION_PLAN.md)에 있으며, 내용이 바뀌면 갱신하고 Showcase에서 무엇이 왜 바뀌었는지 설명한다.
 
@@ -20,7 +20,7 @@
 - **왜**: 중간 과제 버전은 배포가 개인 환경의 수작업이고 API가 Python 단일 파드(`replicas: 1`)·Redis 단독 구조였다. 배포하는 순간 모든 사용자의 요청이 실패하고, 부하 상태도 보이지 않는다.
 - **어떻게**:
   1. **스택 전환 (완료)**: API를 Spring Boot 3.5(Java 21)로 재작성하고, 저장소를 PostgreSQL 16 + Redis 7로 분리했으며, 자리 감지를 `vision` 서비스(FastAPI + YuNet)로 분리하고 방 안 채팅을 추가했다.
-  2. **DevOps 고도화 (진행)**: CI(GitHub Actions/Tekton) → Helm + ArgoCD(GitOps)로 배포를 자동화하고, `api` HPA·Prometheus/Grafana·LokiStack·관리자 대시보드로 부하와 배포를 관측·검증한다.
+  2. **DevOps 고도화 (진행)**: Helm + ArgoCD(GitOps, **필수**)로 배포하고, CI(Tekton 기반 OpenShift Pipelines, **가산점**)로 테스트·이미지 빌드를 자동화한다. `api` HPA·Prometheus/Grafana·LokiStack·관리자 대시보드로 부하와 배포를 관측·검증한다.
 - **어떻게 보여주나**: 관리자 대시보드의 [접속 폭증] · [배포] · [방 죽이기] · [비전 폭증] · [무작위] 버튼으로 "기말 전날 밤 11시"를 재현하고, 같은 시나리오를 중간 과제 기준선(Before)과 고도화 후(After)로 비교한다.
 - **목표 수치**: 배포 리드타임 10분 이내, **하루 10회 이상 무중단 배포**, 부하 중 배포 실패율 1% 미만, 공부시간 끊김 0명.
 
@@ -81,7 +81,7 @@ oc rollout restart deploy/studyroom-web deploy/studyroom-api
 
 | 영역 | 중간 과제 기준 (Before) | 시험 기간에 생기는 일 | 현재 현황 (`studypals/`) |
 | --- | --- | --- | --- |
-| 배포 | ConfigMap 코드 주입 + 수동 `oc apply` · `restart` | 개인 환경 의존, 단계 누락 시 옛 코드 실행, ConfigMap 1MiB 제한 | **전환 완료**: `Containerfile` 3종 + `BuildConfig` (CI/Helm/ArgoCD 전환 예정) |
+| 배포 | ConfigMap 코드 주입 + 수동 `oc apply` · `restart` | 개인 환경 의존, 단계 누락 시 옛 코드 실행, ConfigMap 1MiB 제한 | **전환 완료**: `Containerfile` 3종 + `BuildConfig` (ArgoCD GitOps · Helm · Tekton CI 전환 예정) |
 | API 확장 | Python `replicas: 1`, 프로세스 전역 `threading.Lock` | 파드를 늘리면 좌석 중복 배정, 모든 방 하트비트가 Lock 1개에 대기 | **전환 완료**: Spring Boot `replicas: 2` + Redis 방 단위 분산 락(`LockRedisUtil`) |
 | 배포 중 가용성 | `api` 파드 1개, `SIGTERM` 즉시 종료 | 재시작 중 요청 실패, 15초 이상 공백 시 공부시간 유실 · 20초 이상 시 좌석 해제 | **전환 완료**: `maxUnavailable: 0`, `preStop`, `graceful shutdown`, `:8081` 프로브 |
 | 저장소 · 쓰기 | Redis 단독 + 플래너 JSON 통째 저장 (`planner.lock`) | 단일 장애점, 파드 확장 시 플래너 동시 수정 락 불가 | **전환 완료**: PostgreSQL 16(영구·트랜잭션) + Redis 7(실시간) + 1분 Flush |
@@ -143,7 +143,8 @@ oc rollout restart deploy/studyroom-web deploy/studyroom-api
 **다루는 것 (In)**
 
 - `web` · `api` · `vision` Containerfile 이미지화(완료) 및 `admin` 대시보드 컨테이너 추가
-- CI(테스트 · 빌드 · 푸시) + Helm 차트(`k8s/` 17개 패키징) + ArgoCD GitOps 배포, `dev` / `prod` 분리
+- ArgoCD GitOps 배포(**필수**) + Helm 차트(`k8s/` 17개 패키징), `dev` / `prod` 분리
+- CI 파이프라인(테스트 · 빌드 · 푸시, Tekton 기반 OpenShift Pipelines, **가산점**)
 - Spring Boot 무상태 API(좌석 처리 Redis 분산 락, PostgreSQL 16 + Redis 7 분리, 다중 레플리카, 무중단 롤링 업데이트, 완료) + `api` HPA
 - 메트릭(`api` `/actuator/prometheus`, `vision` `/metrics`) · Grafana 대시보드 · 알림, JSON 구조화 로그 · LokiStack
 - 관리자 대시보드: 부하 · 배포 · 장애 버튼과 지표 표시
@@ -180,7 +181,8 @@ oc rollout restart deploy/studyroom-web deploy/studyroom-api
 
 **MVP — Sprint 2가 끝나는 12/4까지 ROSA에서 동작할 범위**
 
-- UC1: main 머지 → CI 이미지 빌드 → ArgoCD가 ROSA dev에 자동 배포 (prod는 승격 PR 머지로 반영)
+- UC1: main 머지 → CI(Tekton) 이미지 빌드 → ArgoCD가 ROSA dev에 자동 배포 (prod는 승격 PR 머지로 반영)
+  - ArgoCD 배포는 필수 요건이므로 먼저 완성한다. CI가 늦어지면 BuildConfig로 빌드하고 이미지 태그를 직접 커밋하는 방식으로도 GitOps 배포가 성립하게 한다.
 - 관리자 대시보드 최소판: 현재 버전과 파드 수 표시, [접속 폭증] 버튼
 - 중간 과제 기준선 B1~B4 측정 완료
 
@@ -215,10 +217,10 @@ oc rollout restart deploy/studyroom-web deploy/studyroom-api
 ```mermaid
 flowchart LR
     DEV["개발자"] -->|"main 머지"| GIT["Git 저장소<br/>studypals (앱 · Helm 차트)"]
-    GIT --> CI["CI<br/>테스트 · 이미지 빌드"]
-    CI -->|"이미지 push"| REG[("quay.io / 레지스트리")]
+    GIT -->|"웹훅"| CI["CI (가산점)<br/>Tekton · OpenShift Pipelines<br/>테스트 · 이미지 빌드"]
+    CI -->|"이미지 push"| REG[("내부 레지스트리<br/>(ImageStream)")]
     CI -->|"이미지 태그 커밋"| GIT
-    GIT -->|"변경 감지"| ARGO["ArgoCD"]
+    GIT -->|"변경 감지"| ARGO["CD (필수)<br/>ArgoCD · OpenShift GitOps"]
     subgraph NS["ROSA 네임스페이스 (dev · prod)"]
         RT["Route<br/>edge TLS"] --> WEB["web: nginx ×2"]
         WEB -->|"/api"| API["api: Spring Boot ×2~8<br/>HPA · :8081 Actuator"]
@@ -238,9 +240,11 @@ flowchart LR
 
 ### 7.2 배포 흐름
 
-1. PR을 열면 CI가 테스트(Gradle/pytest)와 이미지 빌드만 확인한다.
-2. main에 머지하면 CI가 `web` · `api` · `vision` · `admin` 이미지를 빌드해 커밋 SHA 태그로 푸시한다.
-3. CI가 `values-dev.yaml`의 이미지 태그를 새 SHA로 바꿔 커밋한다.
+1~3은 CI(가산점), 4~6은 CD(필수)다. CD는 CI 없이도 동작해야 한다.
+
+1. PR을 열면 GitHub 웹훅으로 Tekton 파이프라인이 실행되어 테스트(Gradle/pytest)와 이미지 빌드만 확인한다.
+2. main에 머지하면 Tekton 파이프라인이 `web` · `api` · `vision` · `admin` 이미지를 빌드해 커밋 SHA 태그로 내부 레지스트리에 푸시한다.
+3. 파이프라인이 `values-dev.yaml`의 이미지 태그를 새 SHA로 바꿔 커밋한다. (CI 구축 전에는 BuildConfig로 빌드한 뒤 이 커밋을 사람이 한다.)
 4. ArgoCD가 변경을 감지해 dev를 동기화한다. 롤링 업데이트(`maxUnavailable: 0`)는 새 파드가 Ready가 된 뒤 옛 파드를 내린다.
 5. dev 스모크 테스트(`/api/healthz`, `/api/version`)를 통과하면 `values-prod.yaml` 태그를 승격하고 prod가 동기화된다. Sprint 2에는 승격 PR을 사람이 머지하고, Sprint 3에 자동화한다.
 6. 롤백은 태그 커밋을 `git revert`하는 것이다. ArgoCD가 이전 버전으로 되돌린다. (PostgreSQL Flyway 마이그레이션은 트랜잭션 롤백이 지원돼 실패 시 스키마가 반쯤 남지 않는다.)
@@ -273,7 +277,7 @@ flowchart LR
 | 버튼 | 하는 일 | 재현하는 상황 | 기대하는 동작 | 볼 지표 |
 | --- | --- | --- | --- | --- |
 | 접속 폭증 | k6 Job 실행. 가상 학생 N명이 1분 안에 로그인 → 입실 → 3초 하트비트 | 정각 동시 입실 | 최소 레플리카가 첫 충격을 받고 HPA가 `api`를 늘린다 (최대 8파드) | p95, 에러율, 파드 수, DB 커넥션 |
-| 배포 | CI 파이프라인을 실행해 실제 배포 경로를 그대로 탄다. 시연 시간이 짧으면 롤링 업데이트만 바로 일으키는 '재시작' 모드를 쓴다 | 피크 중 긴급 핫픽스 | 무중단 롤링 업데이트 | 배포 중 실패율, 15초 공백 인원, 리드타임 |
+| 배포 | Tekton 파이프라인(PipelineRun)을 실행해 실제 배포 경로를 그대로 탄다. 시연 시간이 짧으면 롤링 업데이트만 바로 일으키는 '재시작' 모드를 쓴다 | 피크 중 긴급 핫픽스 | 무중단 롤링 업데이트 | 배포 중 실패율, 15초 공백 인원, 리드타임 |
 | 방 죽이기 | `api` 파드 하나를 골라 강제 삭제 | 그 방 사람들의 요청을 처리하던 서버가 갑자기 죽음 | 다른 파드가 이어받고(상태가 PostgreSQL/Redis에 있음) 새 파드가 뜬다 | 복구 시간, 에러율 |
 | 비전 폭증 | 가상 학생들이 자리 감지 프레임을 한꺼번에 보낸다 | 입실 직후 다 같이 카메라를 켬 | `vision` HPA(1~4), 로딩 전 파드에는 트래픽이 가지 않음 | vision p95, 메모리, 파드 수 |
 | 무작위 | 위 버튼들을 무작위 순서와 간격으로 정해진 시간 동안 실행 | 실제 시험 기간처럼 여러 일이 겹침 | 겹쳐도 지표가 목표 안에 있다 | 전체 에러율 |
@@ -297,14 +301,18 @@ flowchart LR
 
 우선순위: P1 = Sprint 2 (MVP), P2 = Sprint 3, P3 = 여유가 있을 때
 
+> **공지 반영 (2026-11-30)**
+> - CD(GitOps)는 **필수**다. 트랙 A/B 모두 ArgoCD 기반 GitOps로 애플리케이션을 배포한다.
+> - CI 파이프라인은 **선택(가산점)**이다. 소스 빌드나 컨테이너 이미지 생성에 CI 파이프라인을 쓰면 가산점을 받는다. ROSA에서는 Tekton 기반 OpenShift Pipelines를 쓸 수 있고, Jenkins 등 다른 CI 도구도 허용된다.
+
 | 번호 | 항목 | 구분 | StudyPals 적용 내용 | 연결 지표 | 우선순위 |
 | --- | --- | --- | --- | --- | --- |
 | 01 | 컨테이너 & 도커 | 필수 | `web`(nginx) · `api`(ubi9/openjdk-21) · `vision`(python-312) Containerfile **완료**, `admin` 추가 예정. 비루트 · 임의 UID 동작 | M1 · M2 | P1 |
 | 02 | 오픈시프트 클러스터 | 선택 | ROSA `dev`/`prod` 네임스페이스 구성, `ResourceQuota` · `LimitRange` · `restricted-v2` SCC 정합성 검증 | — | P1 |
 | 03 | 파드 배포 & 구성 | 필수 | `api` · `vision` · `web` · `postgres` · `redis` 매니페스트 17개(프로브·`preStop`·`maxUnavailable: 0`) **완료**, `PodDisruptionBudget` 추가 | M3 · M4 | P1 |
-| 04 | CI/CD | 필수 | PR마다 테스트·빌드, main 머지 시 이미지 빌드·푸시와 태그 커밋 (GitHub Actions 또는 Tekton) | M1 · M2 | P1 |
+| 04 | CI/CD | CD 필수 · CI 가산점 | CD는 06(ArgoCD)으로 충족. CI는 Tekton(OpenShift Pipelines)으로 PR마다 테스트·빌드, main 머지 시 이미지 빌드·푸시와 태그 커밋 | M1 · M2 | P1 (06 다음) |
 | 05 | Operator / Helm | 선택 | `k8s/` 매니페스트 17개를 Helm 차트로 묶고 `values-dev.yaml` · `values-prod.yaml`로 환경 분리 | M1 | P1 |
-| 06 | GitOps (ArgoCD) | 필수 | 차트와 이미지 태그 변경을 감지해 자동 동기화(`selfHeal`). 롤백은 `git revert` | M1 · M2 · M6 | P1 |
+| 06 | GitOps (ArgoCD) | **필수 (공지)** | 차트와 이미지 태그 변경을 감지해 자동 동기화(`selfHeal`). 롤백은 `git revert`. CI 없이도 동작해야 한다 | M1 · M2 · M6 | P1 (최우선) |
 | 07 | 모니터링 | 선택 | `/actuator/prometheus` · `/metrics` **완료**, Prometheus 수집, Grafana 대시보드(RPS·p95·에러율·HPA·DB 커넥션), 에러율 알림 | M3 · M5 · M6 | P2 |
 | 08 | 로깅 | 선택 | JSON 한 줄 로그(경로·상태·`latency_ms`·trace id), LokiStack에서 에러·느린 요청 필터 | M6 | P2 |
 | 09 | 트레이싱 | 선택 | 요청별 `traceparent`(Micrometer Tracing → OTLP), Tempo로 `web → api → postgres/redis` 구간별 시간 | M5 | P3 |
@@ -329,8 +337,8 @@ flowchart LR
 | S2-2 | 중간 과제 기준선 측정 | 예정 | 중간 과제(`students/202355536/k8s/`)를 ROSA에 배포, k6 시나리오 작성, B1~B4 결과 기입 | 측정 | 2 |
 | S2-3 | Containerfile (`web` · `api` · `vision`) | **완료** | 임의 UID(`1000680000:0`)에서 빌드·실행 확인, ConfigMap 코드 주입 제거 | 01 | 2 |
 | S2-4 | Helm 차트 | 예정 | `k8s/` 17개를 차트로 패키징해 dev 배포 성공, 환경별 `values` 분리 | 05 | 2 |
-| S2-5 | CI 파이프라인 | 예정 | main 머지 시 테스트·이미지 푸시와 dev 태그 커밋이 자동으로 이어진다 | 04 | 2 |
-| S2-6 | ArgoCD 연결 | 예정 | 태그 커밋 후 사람 손 없이 dev에 반영. Git과 클러스터가 다르면 자동으로 맞춘다 | 06 | 2 |
+| S2-5 | CI 파이프라인 (Tekton, 가산점) | 예정 | main 머지 시 테스트·이미지 푸시와 dev 태그 커밋이 자동으로 이어진다. S2-6 이후 진행 | 04 | 2 |
+| S2-6 | ArgoCD 연결 (필수) | 예정 | 태그 커밋 후 사람 손 없이 dev에 반영. Git과 클러스터가 다르면 자동으로 맞춘다. CI 없이 수동 태그 커밋으로도 동작 | 06 | 2 |
 | S2-7 | `/api/version` | 예정 | 응답에 이미지 태그와 커밋이 있고, CI가 머지 시각과 반영 시각을 기록한다 | M1 | 2 |
 | S2-8 | 관리자 대시보드 최소판 | 예정 | 버전 · 파드 수 표시. [접속 폭증]이 k6 Job을 실행하고 상한을 지킨다 | 대시보드 | 2 |
 | S3-1 | 좌석 처리 Redis 분산 락 · 무상태 API | **완료** | 전역 Lock 제거. 동시 입실 테스트에서 중복 좌석 0건, `api` 2개 이상으로 동작 | 11 · 12 | 3 |
@@ -351,8 +359,8 @@ flowchart LR
 백로그 항목 하나가 "완료"가 되려면 아래를 모두 만족해야 한다.
 
 - [ ]  main에 머지됐다 (PR 리뷰 1명 이상)
-- [ ]  CI가 통과했다 (빌드 · 테스트)
-- [ ]  수동 `oc` 명령 없이 GitOps로 ROSA dev에 배포되어 동작을 확인했다
+- [ ]  CI가 통과했다 (빌드 · 테스트). CI 구축 전에는 로컬 `./gradlew test` · `pytest` 통과로 대신한다
+- [ ]  수동 `oc` 명령 없이 ArgoCD GitOps로 ROSA dev에 배포되어 동작을 확인했다 (필수 요건)
 - [ ]  설정과 비밀값이 이미지에 들어가지 않았다 (ConfigMap · Secret으로 분리)
 - [ ]  모든 컨테이너에 requests · limits와 restricted-v2 SCC에 맞는 securityContext가 있다
 - [ ]  관련 지표가 대시보드에 보이거나 측정 결과가 기록됐다
@@ -364,7 +372,7 @@ flowchart LR
 
 1. **평소**: 대시보드에 `api` 파드 2개, `vision` 파드 1개, 접속자 몇 명. 현재 버전 v1.
 2. **23:00 [접속 폭증]**: 1분 안에 가상 학생들이 입실한다. p95가 오르고 HPA가 `api` 파드를 늘린다.
-3. **버그 제보**: 이름표 공부시간 표시나 UI 디자인을 고쳐 main에 머지한다. 부하가 계속되는 중에 파이프라인 → ArgoCD → 롤링 업데이트가 진행된다. 대시보드에서 버전이 v2로 바뀌는 동안 에러율 1% 미만, 공부시간 끊김 0명을 확인한다.
+3. **버그 제보**: 이름표 공부시간 표시나 UI 디자인을 고쳐 main에 머지한다. 부하가 계속되는 중에 Tekton 파이프라인 → ArgoCD → 롤링 업데이트가 진행된다. 대시보드에서 버전이 v2로 바뀌는 동안 에러율 1% 미만, 공부시간 끊김 0명을 확인한다.
 4. **[방 죽이기]**: `api` 파드 하나를 지운다. 학생 화면은 끊기지 않고 새 파드가 뜬다.
 5. **[비전 폭증]**: `vision` 파드가 따로 늘어난다(1~4). 로딩 중인 파드에는 트래픽이 가지 않는다.
 6. **잘못된 배포**: 에러를 내는 버전을 배포한다. 1분 안에 알림이 오고, revert로 3분 안에 되돌린다. (Flyway 마이그레이션 실패 시 PostgreSQL 트랜잭션 롤백 포함)
@@ -376,7 +384,9 @@ flowchart LR
 
 | 위험 | 영향 | 대응 |
 | --- | --- | --- |
-| ROSA에 ArgoCD · 모니터링 · LokiStack Operator가 없거나 권한이 부족 | 06 · 07 · 08 지연 | S2-1에서 먼저 확인. 없으면 팀 네임스페이스 안에 경량 Prometheus/Grafana를 직접 설치하고, 08 · 09는 빼는 것을 검토 |
+| ArgoCD(OpenShift GitOps) 권한이 부족 | 필수 요건 06 미충족 | S2-1에서 가장 먼저 확인하고, 막히면 바로 수업 운영진에 문의 |
+| ROSA에 모니터링 · LokiStack Operator가 없거나 권한이 부족 | 07 · 08 지연 | S2-1에서 먼저 확인. 없으면 팀 네임스페이스 안에 경량 Prometheus/Grafana를 직접 설치하고, 08 · 09는 빼는 것을 검토 |
+| CI(Tekton) 구축 지연 | 가산점 · M1 자동화 지연 | CD(ArgoCD)를 CI와 따로 먼저 완성. BuildConfig로 빌드하고 `values` 태그를 직접 커밋해도 GitOps 배포는 성립 |
 | dev / prod 네임스페이스를 따로 만들 수 없음 | 환경 분리 불가 | 한 네임스페이스에 Helm 릴리스 이름으로 나누거나 dev만 운영 |
 | `api` HPA 확장 시 PostgreSQL 커넥션 고갈 | 확장했는데 오히려 DB 장애 | HikariCP 풀 10개 × 최대 8파드 = 80개로 기본 `max_connections`(100) 이내 유지 |
 | 공유 클러스터 할당량 | 부하 테스트 · HPA 확장 제한 | `ResourceQuota` 확인, 부하 상한, 시연 시간 조율 |
@@ -393,6 +403,7 @@ flowchart LR
 | 항목 | 상태 | 결정 / 선택지 | 비고 |
 | --- | --- | --- | --- |
 | 팀명 · PO · 진행자 | 일부 확정 | 팀명: 말해보카 / PO · 진행자 기입 필요 | — |
-| CI 도구 · 레지스트리 | 결정 중 | GitHub Actions + `quay.io`(제안) / Tekton + 내부 레지스트리 | S2-1 결과 후 최종 확정 |
+| CD 방식 | **확정** | ArgoCD(OpenShift GitOps) 기반 GitOps | 과제 필수 요건 (2026-11-30 공지) |
+| CI 도구 · 레지스트리 | 결정 중 | **Tekton(OpenShift Pipelines) + 내부 레지스트리(제안)** / GitHub Actions + `quay.io` / Jenkins | 공지로 ROSA에서 OpenShift Pipelines를 쓸 수 있음이 확인됨. 클러스터 안에서 빌드하므로 arm64 맥 → amd64 노드 문제와 외부 레지스트리 시크릿이 없다. S2-1에서 네임스페이스 권한 확인 후 확정 |
 | prod 반영 방식 | 결정 중 | Sprint 2는 승격 PR, Sprint 3에 스모크 테스트 통과 시 자동 | Sprint 3 시작 |
 | P3 확장 (졸음 · WebRTC) | 보류 | Sprint 3 핵심(M1~M6) 완료 후 여유가 있으면 진행 | Sprint 3 중간 |

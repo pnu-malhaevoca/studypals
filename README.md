@@ -174,6 +174,7 @@ curl -s "https://${HOST}/vision/healthz"
 
 [docs/STACK_MIGRATION_PLAN.md](docs/STACK_MIGRATION_PLAN.md) 기준 스택 전환 이후 단계에서는 아래 DevOps 고도화를 진행합니다.
 
-- CI/CD 파이프라인 (GitHub Actions / Tekton + `quay.io`), Helm Chart, ArgoCD GitOps 및 `dev`/`prod` 분리
+- ArgoCD 기반 GitOps 배포(**필수**), Helm Chart, `dev`/`prod` 분리
+- Tekton 기반 OpenShift Pipelines CI 파이프라인(테스트 · 이미지 빌드, **가산점**)
 - `api` HPA, Prometheus · Grafana 대시보드 및 알림, JSON 구조화 로그 · LokiStack
 - 관리자 대시보드 및 k6 부하 시나리오를 통한 Before/After (M1~M5) 측정
