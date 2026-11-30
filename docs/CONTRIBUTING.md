@@ -1,0 +1,132 @@
+# Git 전략
+
+StudyPals 팀 브랜치 · 커밋 · PR · 배포 규칙. GitOps 배포 환경에 맞춰 다음과 같이 운영한다.
+
+- `develop` 없이 `main` 원브랜치로 간다 (1장)
+- 이미지 태그 변경용 `deploy` 커밋 타입 추가 (2장, 4장)
+
+## 0. 요약
+
+```bash
+# 클론 후 최초 1회: 커밋 훅 활성화
+git config core.hooksPath .githooks
+
+# 이슈 #12(Feature) 생성 후
+git switch main && git pull
+git switch -c "Feature/#12_버전-API-추가"
+git commit -m "feat : /api/version 엔드포인트 추가"
+git push -u origin "Feature/#12_버전-API-추가"
+
+# PR 제목: Feature/#12 /api/version 엔드포인트 추가
+# 리뷰어 1명 approve → 작성자가 직접 머지 (merge commit 또는 rebase)
+```
+
+브랜치 이름에 `#`이 들어가서 zsh 등에선 따옴표로 감싸야 안 씹힌다.
+
+## 1. 브랜치
+
+| 브랜치 | 용도 |
+|---|---|
+| `main` | 기본 브랜치. ArgoCD가 여기 있는 `values-dev.yaml` · `values-prod.yaml` 보고 배포함 |
+| `타입/#이슈번호_설명` | 작업 브랜치. `main`에서 따서 PR 머지 후 삭제 |
+| `Release/{dev\|prod}-<SHA 7자리>` | 이미지 태그만 바꾸는 수동 배포 · 승격 · 롤백용 PR (4장) |
+
+- 타입은 이슈 템플릿과 맞춰 `Feature` · `Bug` · `Refactor` (첫 글자 대문자)
+- `#이슈번호_` 뒤에 설명 붙이고 띄어쓰기는 `-`로 쓴다
+- 예: `Feature/#12_버전-API-추가`, `Bug/#20_하트비트-15초-공백-수정`, `Refactor/#31_방-목록-캐시-분리`
+
+**`develop` 안 쓰는 이유:** dev/prod 분리는 브랜치가 아니라 `values-dev.yaml` · `values-prod.yaml` 파일로 한다([PRD.md 7.2](PRD.md#72-배포-흐름)). `main` 머지 = dev 자동 배포라 `develop`을 두면 배포 단계만 늘어나고 하루 10회 배포 목표(M2)에도 안 맞는다.
+
+## 2. 커밋 메시지
+
+```
+타입 : 설명
+```
+
+콜론(`:`) 앞뒤로 공백 한 칸씩 둔다.
+
+| 타입 | 언제 쓰나 |
+|---|---|
+| `feat` | 새 기능 (매니페스트 · Helm 템플릿 · 파이프라인 추가 포함) |
+| `fix` | 버그 수정 |
+| `refactor` | 동작 변화 없는 코드/구조 정리 |
+| `test` | 테스트 추가 · 수정 |
+| `docs` | 문서 (README, `docs/`) |
+| `style` | 포맷팅, 정렬 등 의미 변화 없는 수정 |
+| `perf` | 성능 개선 |
+| `chore` | 빌드 설정, 의존성, 템플릿 등 기타 잡무 |
+| `deploy` | `values-*.yaml` 이미지 태그 변경 (4장) |
+
+- 설명은 한국어 명사형("~ 추가", "~ 수정")으로 끝내고 마침표는 안 찍는다.
+- 커밋 하나에 작업 하나만 담는다. 기능 · 테스트 · 문서는 각각 쪼개서 커밋.
+- `git merge` · `git revert` 자동 메시지(`Merge ...`, `Revert "..."`)는 손대지 않고 그대로 둔다.
+
+```
+feat : /api/version 엔드포인트 추가
+test : /api/version 응답 테스트 추가
+fix : 방 정원 초과 시 좌석 중복 배정 수정
+deploy : dev 이미지 태그 a1b2c3d
+```
+
+### Co-authored-by 금지
+
+커밋 메시지에 `Co-authored-by:` 줄을 넣지 않는다. Claude Code, Copilot 등 AI 도구가 자동으로 붙이는 것도 설정에서 끄거나 커밋 전에 지워야 한다. 로컬 훅이랑 PR 검사에서 다 걸린다.
+
+## 3. PR · 리뷰
+
+- **PR 제목:** `타입/#이슈번호 설명` (예: `Feature/#12 /api/version 엔드포인트 추가`)
+- 본문은 PR 템플릿 양식대로 채우고 `close: #이슈번호`로 이슈 연결한다.
+- **리뷰어 1명 이상 approve 후 작성자가 직접 머지한다.**
+- approve 받은 뒤 추가 커밋을 올려도 재승인 없이 머지할 수 있다. 다만 리뷰 반영 수준을 넘어가는 큰 수정이면 다시 봐달라고 요청한다.
+- **머지 방식은 Merge commit 또는 Rebase and merge만 쓴다.** Squash merge는 GitHub가 다른 사람 계정을 `Co-authored-by`로 박아버리고 커밋 기록도 뭉개져서 꺼뒀다. 커밋 여러 개를 통째로 되돌릴 일 있으면 Merge commit이 편하다 (`git revert -m 1 <머지 커밋>`).
+- `main`이랑 충돌 나면 작업 브랜치로 `main`을 merge해서 푼다. 머지 커밋이 생기면 GitHub에서 Rebase merge가 막히니 그때는 Merge commit으로 합친다.
+- PR 화면의 "Commit suggestion" 버튼은 쓰지 않는다. 누르면 `Update 파일명` 제목에 제안자 `Co-authored-by`가 붙어서 PR 검사에 바로 걸린다. 로컬에서 고쳐서 커밋한다.
+- 커밋 메시지 고치느라 히스토리 바꿨으면 자기 작업 브랜치에서만 `git push --force-with-lease` 쓴다. `main`은 force push 막혀 있다.
+- 머지 끝난 브랜치는 자동 삭제된다.
+
+## 4. CI/CD 흐름
+
+```mermaid
+flowchart LR
+    I["이슈"] --> B["작업 브랜치"]
+    B --> PR["PR<br/>규칙 검사 · 테스트<br/>approve 1명"]
+    PR -->|"머지"| M["main"]
+    M -->|"이미지 빌드<br/>SHA 태그"| D["deploy 커밋<br/>values-dev.yaml"]
+    D -->|"ArgoCD 자동 동기화"| DEV["ROSA dev"]
+    DEV -->|"스모크 테스트 통과"| P["deploy 커밋<br/>values-prod.yaml"]
+    P -->|"ArgoCD"| PROD["ROSA prod"]
+```
+
+1. **PR 오픈 시** GitHub Actions `PR 규칙 검사`가 브랜치명, PR 제목, 커밋 메시지, Co-authored-by를 확인한다. Tekton CI 붙으면 `./gradlew test`, `pytest`, Containerfile 빌드 체크도 같이 돈다.
+2. **`main` 머지 시** Tekton이 `main` 최신 SHA 태그로 이미지를 빌드·푸시하고, `values-dev.yaml` 태그를 바꾸는 `deploy : dev 이미지 태그 <SHA>` 커밋을 `main`에 바로 올린다. ArgoCD가 이걸 보고 dev를 맞춘다.
+   - `deploy` 커밋은 코드 변경이 아니므로 CI 트리거에서 제외해 무한 빌드를 막는다.
+   - CI는 `main` 보호 규칙을 우회해 push해야 하므로 **GitHub App 토큰**이나 **Bypass 권한이 있는 머신 계정(Team/Role)**을 쓴다 (5장 참고). 머지가 겹쳐 push 거절당하면 `git pull --rebase` 후 다시 올리고 `--force`는 안 쓴다.
+   - CI 구축 전에는 `oc start-build`로 빌드한 뒤 같은 `deploy` 커밋을 `Release/dev-<SHA>` 브랜치 PR로 올린다.
+3. **prod 승격:** Sprint 2에는 `Release/prod-<SHA>` 브랜치에서 `deploy : prod 이미지 태그 <SHA>` 커밋을 PR로 올려 approve 받아 머지한다. Sprint 3부터는 dev 스모크 테스트(`/api/healthz`, `/api/version`) 통과 시 CI가 자동으로 올린다.
+4. **롤백:** 문제 된 `deploy` 커밋을 `git revert`해서 `Release/{dev|prod}-<돌아갈 SHA>` 브랜치로 PR 올린다. ArgoCD가 이전 태그로 되돌린다.
+   - ArgoCD 기본 Git 폴링 주기가 3분이라 M6(3분 내 복구) 맞추려면 GitHub webhook을 ArgoCD에 연결해 머지 즉시 동기화되게 해야 한다.
+   - **한계:** `main` 보호 규칙상 롤백용 `Release/` PR도 `PR 규칙 검사` 액션 실행과 리뷰어 1명 approve를 거쳐야 머지된다. 시연 때는 리뷰어가 바로 대기해서 3분 안에 맞출 수 있지만, GitHub Actions 큐 지연이나 리뷰어 부재가 겹치면 3분을 넘길 수 있는 어쩔 수 없는 한계가 있다.
+
+## 5. 규칙 강제 장치
+
+| 장치 | 막는 것 | 설정 |
+|---|---|---|
+| 로컬 훅 `.githooks/commit-msg` | 커밋 형식 위반, Co-authored-by | 클론 후 `git config core.hooksPath .githooks` |
+| `PR 규칙 검사` (`.github/workflows/pr-rules.yml`) | 브랜치명, PR 제목, 커밋 메시지, Co-authored-by | 자동 (`main` 대상 PR) |
+| `main` 브랜치 보호 | 직접 push, approve 없는 머지, 체크 실패 PR 머지 | 아래 표 |
+
+`main` 브랜치 보호 (Settings → Rules → Rulesets)
+
+| 항목 | 값 |
+|---|---|
+| Require a pull request before merging | 켜기, Required approvals **1**, Allowed merge methods: Merge · Rebase. Dismiss stale approvals는 끄기 (approve 후 추가 커밋 시 재승인 불필요) |
+| Require status checks to pass | `rules` (PR 규칙 검사). Tekton CI 추가 시 같이 넣음 |
+| Block force pushes, Restrict deletions | 켜기 |
+| Bypass list | CI가 `deploy` 커밋을 올릴 때 쓸 **GitHub App** 또는 **Bypass 권한이 있는 Team/Role(머신 계정)**. 일반 Deploy key는 Rulesets Bypass 목록에 직접 넣을 수 없음 |
+
+저장소 설정 (Settings → General → Pull Requests)
+
+- Allow merge commits · Allow rebase merging 켜고, Allow squash merging 끄기
+- Automatically delete head branches 켜기
+
+2026-11-30 기준 Ruleset(`main 보호`) 적용 상태. 관리자도 우회 불가로 잠가둬서 본인 PR도 팀원 1명 approve 받아야 머지된다.
