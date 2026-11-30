@@ -83,6 +83,8 @@ public class JwtProvider {
                 .orElse(null);
     }
 
+    // 실패 원인은 모두 클라이언트가 보낸 토큰 문제라 WARN으로 남긴다. ERROR는 서버 오류만 쓰여야
+    // LokiStack에서 level=ERROR로 걸렀을 때 잘못된 쿠키 요청이 섞이지 않는다.
     public boolean validateToken(final String token) {
         try {
             Jwts.parserBuilder()
@@ -93,13 +95,13 @@ public class JwtProvider {
         } catch (ExpiredJwtException e) {
             log.warn("만료된 JWT 토큰: {}", e.getMessage());
         } catch (UnsupportedJwtException e) {
-            log.error("지원되지 않는 JWT 토큰: {}", e.getMessage());
+            log.warn("지원되지 않는 JWT 토큰: {}", e.getMessage());
         } catch (MalformedJwtException e) {
-            log.error("잘못된 JWT 구조: {}", e.getMessage());
+            log.warn("잘못된 JWT 구조: {}", e.getMessage());
         } catch (SecurityException e) {
-            log.error("서명 검증 실패: {}", e.getMessage());
+            log.warn("서명 검증 실패: {}", e.getMessage());
         } catch (IllegalArgumentException e) {
-            log.error("빈 JWT 토큰: {}", e.getMessage());
+            log.warn("빈 JWT 토큰: {}", e.getMessage());
         }
         return false;
     }
