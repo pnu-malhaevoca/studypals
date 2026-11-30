@@ -36,9 +36,14 @@
 ## 2. 앱 · 인프라 보완 (스택 전환 후속) — 팀원A
 
 ### 2.1 버전 노출 및 관측 기반 추가 (`S2-7`, `S3-5`) — 팀원A
-- [ ] **`GET /api/version` 추가 (`S2-7`):**
+- [x] **`GET /api/version` 추가 (`S2-7`):**
   - `api`에 이미지 태그(`APP_VERSION`)와 Git 커밋 SHA(`GIT_SHA`)를 반환하는 엔드포인트 구현 (환경변수로 주입)
   - M1(배포 리드타임) 측정 및 관리자 대시보드 현재 버전 표시에 사용
+  - 외부 Route에서는 nginx가 404로 막으므로, 클러스터 안에서 `studyroom-api:8080/api/version`으로 호출
+- [ ] **k8s 환경변수 주입 (`S2-7` 후속, #5):** 3.1 Helm 차트 작업과 함께 진행
+  - Helm `api` Deployment `env`에 `APP_VERSION`(`.Values.api.image.tag`)과 `GIT_SHA` 주입 (`app-configmap.yaml`에는 넣지 않음: 이미지와 무관한 고정값이 되고 이미지 `ENV`를 덮어씀)
+  - `GIT_SHA`는 이미지 태그가 커밋 SHA면 같은 값, 아니면 빌드 인자(`ARG GIT_SHA`)나 OpenShift `OPENSHIFT_BUILD_COMMIT` 사용
+  - 배포 후 `/api/version`이 `dev` / `unknown`이 아닌 실제 태그·SHA를 반환하는지 확인
 - [ ] **JSON 구조화 로그 적용 (`S3-5`):**
   - `api`: Logback JSON 포맷(예: `logstash-logback-encoder`) 설정 — `timestamp`, `level`, `path`, `status`, `latency_ms`, `trace_id` 출력
   - `vision`: FastAPI/uvicorn 로그를 동일 JSON 한 줄 포맷으로 통일 (요청 본문·이미지 바이트 로깅 금지 유지)
@@ -147,6 +152,7 @@
 
 - [ ] **트레이싱 (`09`):** `api`에 `Micrometer Tracing → OTLP → Tempo` 연동 (`web → api → postgres/redis` 구간 추적)
 - [ ] **네트워크 격리 (`10`):** `NetworkPolicy` 적용 (`web → api:8080`, `web → vision:8000`, `api → postgres:5432`, `api → redis:6379`만 허용)
+  - `/api/version`은 외부에서 막혀 클러스터 안에서만 호출하므로 `admin → api:8080`, 스모크 테스트(Tekton `PipelineRun` 파드) `→ api:8080`도 허용해야 함
 - [ ] **백업 (`11`):** PostgreSQL `pg_dump` · Redis AOF 백업 `CronJob` 구성
 - [ ] **졸음(`DROWSY`) 감지:** 눈 감김 점수 기반 모델(MediaPipe Face Landmarker 등) 전환 및 1~2초 주기 부하 대응
 - [ ] **정적 파일 해시 캐시 · WebRTC P2P 캠:** 정적 에셋 해시 캐시 및 WebSocket 기반 실시간 시그널링·채팅 이관
