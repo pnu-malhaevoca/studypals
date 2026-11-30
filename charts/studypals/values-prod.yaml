@@ -1,0 +1,19 @@
+# Deploy to team1-prod. Promote the exact image tags verified in dev.
+# latest is a bootstrap placeholder, not a reproducible release identifier.
+web:
+  image:
+    tag: latest
+  replicas: 2
+api:
+  image:
+    tag: latest
+  gitSha: ""
+  replicas: 2
+vision:
+  image:
+    tag: latest
+  autoscaling:
+    minReplicas: 1
+    maxReplicas: 4
+route:
+  host: ""

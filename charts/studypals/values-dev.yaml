@@ -1,0 +1,18 @@
+# Deploy to team1-dev. Images built from source commit 2a08326 in team1.
+web:
+  image:
+    tag: "2a08326"
+  replicas: 2
+api:
+  image:
+    tag: "2a08326"
+  gitSha: ""
+  replicas: 2
+vision:
+  image:
+    tag: "2a08326"
+  autoscaling:
+    minReplicas: 1
+    maxReplicas: 4
+route:
+  host: ""

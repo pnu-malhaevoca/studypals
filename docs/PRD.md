@@ -336,7 +336,7 @@ flowchart LR
 | S2-1 | ROSA 권한 · 도구 · 쿼터 확인 | 예정 | 네임스페이스 생성, `ResourceQuota`·`LimitRange`·`restricted-v2` SCC, OpenShift GitOps·Pipelines·모니터링·LokiStack 설치 여부 표로 정리 | 02 | 2 |
 | S2-2 | 중간 과제 기준선 측정 | 예정 | 중간 과제(`students/202355536/k8s/`)를 ROSA에 배포, k6 시나리오 작성, B1~B4 결과 기입 | 측정 | 2 |
 | S2-3 | Containerfile (`web` · `api` · `vision`) | **완료** | 임의 UID(`1000680000:0`)에서 빌드·실행 확인, ConfigMap 코드 주입 제거 | 01 | 2 |
-| S2-4 | Helm 차트 | 예정 | `k8s/` 17개를 차트로 패키징해 dev 배포 성공, 환경별 `values` 분리 | 05 | 2 |
+| S2-4 | Helm 차트 | dev 검증 완료 | `charts/studypals/` 패키징, dev/prod values 분리, `team1-dev` 배포·health·기능 smoke test 성공. 검증 내역은 차트 README 참고 | 05 | 2 |
 | S2-5 | CI 파이프라인 (Tekton, 가산점) | 예정 | main 머지 시 테스트·이미지 푸시와 dev 태그 커밋이 자동으로 이어진다. S2-6 이후 진행 | 04 | 2 |
 | S2-6 | ArgoCD 연결 (필수) | 예정 | 태그 커밋 후 사람 손 없이 dev에 반영. Git과 클러스터가 다르면 자동으로 맞춘다. CI 없이 수동 태그 커밋으로도 동작 | 06 | 2 |
 | S2-7 | `/api/version` | 예정 | 응답에 이미지 태그와 커밋이 있고, CI가 머지 시각과 반영 시각을 기록한다 | M1 | 2 |

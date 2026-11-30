@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: studyroom-redis-data
+  annotations:
+    helm.sh/resource-policy: keep
+  labels:
+    app: studyroom
+    component: redis
+spec:
+  {{- if ne .Values.redis.persistence.storageClass nil }}
+  storageClassName: {{ .Values.redis.persistence.storageClass | quote }}
+  {{- end }}
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.redis.persistence.size | quote }}

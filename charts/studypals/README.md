@@ -1,0 +1,246 @@
+# StudyPals Helm 배포 및 검증
+
+`k8s/`의 애플리케이션 리소스를 Helm으로 패키징한다. 실행 환경은 계속 OpenShift(ROSA)다.
+명령은 저장소 루트에서 실행한다. Helm 3.17.3 및 4.3.2로 로컬 검증했다.
+
+## 구성
+
+- `values.yaml`: 공통 설정, 이미지 저장소, requests/limits, PVC 용량
+- `values-dev.yaml`: `team1-dev` 배포 설정
+- `values-prod.yaml`: `team1-prod` 배포 설정
+- `templates/`: Deployment 5개, Service 5개, PVC 2개, ConfigMap, Route, vision HPA, api PDB
+- `tests/helm/` (저장소 루트): 렌더링된 리소스의 참조 관계와 버전 주입 등을 검증하는 테스트
+
+기존 nginx 이미지가 `studyroom-api` · `studyroom-vision` 이름을 사용하므로 이름을 유지한다.
+**네임스페이스 하나에 이 차트 릴리스 하나만 설치한다.** 환경은 릴리스 이름이 아니라 네임스페이스로 분리한다.
+HPA가 켜진 vision Deployment에는 `replicas`를 쓰지 않아 Helm/ArgoCD가 HPA의 조정을 덮어쓰지 않는다.
+web은 종료 전 10초 동안 엔드포인트 변경 전파를 기다리고 `nginx -s quit`으로 기존 요청을 마친다.
+종료 유예는 60초다. `maxUnavailable: 0`과 함께 설정해도 실제 무중단 여부는 환경별로 측정해야 한다.
+근거: [Kubernetes Pod 종료](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination),
+[nginx graceful shutdown](https://nginx.org/en/docs/control.html).
+
+차트가 만들지 않는 리소스:
+
+- Namespace, 클러스터 범위 리소스, ResourceQuota, LimitRange
+- Secret: 각 환경에 `studyroom-secret`을 별도로 준비한다. 이름은 `existingSecret`으로 변경 가능하다.
+- BuildConfig / ImageStream: `team1`에서 기존 `k8s/buildconfig.yaml`로 관리한다.
+- 이미지 pull 권한, ArgoCD Application, CI 파이프라인: 별도 구성이다.
+
+`values-*.yaml`의 `latest`는 최초 설정용이다. 재현 가능한 배포·승격은 실제 빌드한 커밋 SHA 태그로 바꿔 커밋한다.
+태그만 만드는 것으로 이미지가 빌드되지는 않는다. 차트 버전과 애플리케이션 이미지 버전도 서로 다를 수 있다.
+
+## 1. 로컬 테스트 (클러스터 불필요)
+
+Helm이 없다면 먼저 설치한다 (`brew install helm`).
+
+```bash
+helm lint charts/studypals --strict -f charts/studypals/values-dev.yaml
+helm lint charts/studypals --strict -f charts/studypals/values-prod.yaml
+
+helm template studypals-dev charts/studypals \
+  -n team1-dev -f charts/studypals/values-dev.yaml \
+  > /tmp/studypals-dev.yaml
+helm template studypals-prod charts/studypals \
+  -n team1-prod -f charts/studypals/values-prod.yaml \
+  > /tmp/studypals-prod.yaml
+
+python3 -m venv /tmp/studypals-helm-tests
+/tmp/studypals-helm-tests/bin/python -m pip install -r tests/helm/requirements.txt
+/tmp/studypals-helm-tests/bin/python -m unittest discover -s tests/helm -v
+```
+
+기대 결과: lint 모두 성공, 테스트 8개 통과. Helm 경로가 PATH에 없으면 테스트 실행 시 `HELM_BIN=/경로/helm`을 지정한다.
+테스트는 다음을 확인한다.
+
+- dev/prod 리소스 구성, 외부에서 관리할 리소스가 포함되지 않는지
+- 이미지 태그 → `APP_VERSION`, SHA 태그/명시적 SHA → `GIT_SHA` 주입
+- 숫자로만 된 이미지 태그도 Kubernetes 환경변수에서는 문자열인지
+- Service selector/포트, ConfigMap/Secret/PVC/Route 참조
+- 롤링 설정, PDB, 리소스 한도, OpenShift 보안 설정 유지
+- HPA 활성·비활성 및 환경별 override 반영
+
+로컬 렌더링 성공은 ROSA API 지원, 권한, 이미지 pull, SCC admission, 볼륨 생성, 애플리케이션 기동 성공을 보장하지 않는다.
+이는 아래 서버 검증과 실제 배포에서 확인한다.
+
+## 2. ROSA 배포 사전 준비
+
+웹 콘솔에서 받은 로그인 명령으로 `oc login`을 한 뒤 확인한다.
+
+```bash
+oc whoami
+oc get namespace team1 team1-dev team1-prod
+oc get deploy,svc,pvc,route -n team1-dev
+helm list -n team1-dev
+```
+
+대상은 `team1-dev`다. 기존 `team1` 배포와 데이터를 그대로 옮기는 작업은 포함하지 않는다.
+`team1-dev`에 같은 이름의 기존 리소스가 있다면 Helm 소유권 충돌이 생길 수 있다.
+기존 리소스나 PVC를 삭제해서 해결하지 말고 기존 소유자와 데이터 이전 방법을 먼저 확인한다.
+
+### 이미지 준비
+
+`team1`에 `studypals-web`, `studypals-api`, `studypals-vision` ImageStream과 빌드된 이미지가 있어야 한다.
+처음 빌드하는 경우:
+
+```bash
+oc apply -n team1 -f k8s/buildconfig.yaml
+oc start-build -n team1 studypals-api --from-dir=api --follow
+oc start-build -n team1 studypals-vision --from-dir=vision --follow
+oc start-build -n team1 studypals-web --from-dir=web --follow
+oc get istag -n team1
+```
+
+위 BuildConfig의 출력 태그는 `latest`다. SHA 태그를 사용하려면 해당 SHA의 소스에서 빌드한 결과를
+ImageStream에서 그 SHA로 태깅하고 values에도 같은 태그를 기록한다. 배포 명령에 임의의 SHA를 넣지 않는다.
+dev가 빌드 네임스페이스의 이미지를 가져오도록 권한을 준비한다 (권한 있는 계정으로 최초 1회).
+
+```bash
+oc policy add-role-to-group system:image-puller \
+  system:serviceaccounts:team1-dev -n team1
+```
+
+prod 배포 시에는 `system:serviceaccounts:team1-prod`에도 같은 권한이 필요하다.
+
+### Secret 준비
+
+`k8s/secret.yaml.example`을 gitignore된 `k8s/secret.yaml`로 복사하고 **dev 전용 값**을 입력한다.
+`POSTGRESQL_USER`, `POSTGRESQL_PASSWORD`, `POSTGRESQL_DATABASE`, `REDIS_PASSWORD`, `JWT_SECRET`이 필요하다.
+예제의 `<change-me>`를 실제 값으로 바꾸고, `JWT_SECRET`은 32바이트 이상 키를 **표준 Base64로 인코딩한 값**으로 설정한다
+(생성 예: `openssl rand -base64 32`). API가 `Base64.getDecoder()`를 사용하므로 URL-safe Base64나 일반 문자열은 쓰지 않는다.
+
+```bash
+cp k8s/secret.yaml.example k8s/secret.yaml
+# 편집기로 k8s/secret.yaml의 값을 채운 뒤 실행
+oc apply -n team1-dev -f k8s/secret.yaml
+```
+
+이미 사용하는 Secret이 있다면 덮어쓰지 않는다. DB PVC가 생성된 뒤 비밀번호만 바꾸면 DB와 앱의 설정이 어긋날 수 있다.
+비밀값은 values나 렌더링 결과에 넣지 않는다.
+
+## 3. 서버 검증 → dev 설치
+
+배포할 태그를 `values-dev.yaml`에 기록한 뒤 같은 설정으로 순서대로 실행한다.
+첫 배포 시 `latest`로 기동 확인은 가능하지만, 버전 추적·롤백 검증에는 SHA 태그가 필요하다.
+
+```bash
+helm template studypals-dev charts/studypals \
+  -n team1-dev -f charts/studypals/values-dev.yaml \
+  > /tmp/studypals-dev.yaml
+
+oc apply -n team1-dev --dry-run=server -f /tmp/studypals-dev.yaml
+
+helm upgrade --install studypals-dev charts/studypals \
+  -n team1-dev -f charts/studypals/values-dev.yaml \
+  --wait --timeout 10m
+
+helm status studypals-dev -n team1-dev
+oc get pods,svc,pvc,route,hpa,pdb -n team1-dev
+```
+
+서버 dry-run은 리소스 API·권한·기본 스키마 검증용이다. Deployment가 실제 Pod를 만들지는 않으므로
+SCC와 스토리지·이미지 pull 성공 여부는 설치 후 확인해야 한다.
+
+기대 결과: PVC 2개 `Bound`, Deployment 5개 가용, web/api 각각 파드 2개, vision HPA 생성,
+Route 생성, api PDB `minAvailable: 1`. HPA 지표는 metrics 수집 이후 나타날 수 있다.
+
+실패하면 다음 순서로 원인을 확인한다.
+
+```bash
+oc get events -n team1-dev --sort-by=.lastTimestamp
+oc describe deployment/studyroom-api -n team1-dev
+oc logs deployment/studyroom-api -n team1-dev --tail=100
+```
+
+`ImagePullBackOff`는 전체 이미지 경로·실제 태그·pull 권한, `Pending`은 PVC/스토리지와 리소스,
+`CrashLoopBackOff`는 앱 로그·Secret·DB 연결을 우선 확인한다.
+
+## 4. 서비스 동작 및 #5 검증
+
+```bash
+STUDYPALS_HOST=$(oc get route studyroom -n team1-dev -o jsonpath='{.spec.host}')
+curl --fail --show-error "https://${STUDYPALS_HOST}/api/healthz"
+curl --fail --show-error "https://${STUDYPALS_HOST}/vision/healthz"
+
+oc exec -n team1-dev deployment/studyroom-api -- printenv APP_VERSION GIT_SHA
+```
+
+브라우저에서도 Route 주소에 접속해 가입/로그인, 공부방 입장, 채팅, 자리 감지를 확인한다.
+Deployment 가용 상태만으로는 프록시·실제 사용자 흐름까지 확인할 수 없다.
+
+`APP_VERSION`은 `api.image.tag`다. `GIT_SHA`는 `api.gitSha`를 우선 사용하고,
+그 값이 없으면 7~40자리 소문자 16진수 이미지 태그를 사용한다. `latest` 등은 `unknown`이다.
+태그가 SHA가 아니면 실제 API 이미지의 소스 SHA를 `api.gitSha`에 명시한다.
+
+**PR #6의 `/api/version` 구현이 포함된 API 이미지로 배포한 뒤** 다음도 확인해야 #5를 완료할 수 있다.
+첫 번째 터미널:
+
+```bash
+oc port-forward -n team1-dev service/studyroom-api 18080:8080
+```
+
+다른 터미널:
+
+```bash
+curl --fail --show-error http://127.0.0.1:18080/api/version
+```
+
+응답의 `appVersion`, `gitSha`가 실제 이미지 태그·소스 SHA와 같아야 한다.
+이 엔드포인트는 PR #6에서 외부 nginx 접근을 404로 차단하므로 Route가 아닌 내부 Service로 확인한다.
+현재 main에 엔드포인트가 없다면 env 주입까지만 확인하고 #5의 API 검증은 미완료로 남긴다.
+
+## 5. 업데이트 검증 및 PR 기록
+
+다른 태그의 실제 이미지를 준비하고 `values-dev.yaml`을 변경한 뒤 같은 `helm upgrade --install` 명령을 재실행한다.
+
+```bash
+oc rollout status deployment/studyroom-api -n team1-dev --timeout=180s
+oc rollout status deployment/studyroom-web -n team1-dev --timeout=180s
+oc rollout status deployment/studyroom-vision -n team1-dev --timeout=180s
+helm history studypals-dev -n team1-dev
+```
+
+업데이트 중 별도 터미널에서 health API를 반복 요청해 실패를 기록하고,
+기존 공부방의 로그인 상태·타이머·채팅도 유지되는지 확인한다. 새 태그의 `/api/version` 응답도 다시 확인한다.
+`maxUnavailable: 0` 설정만으로 무중단을 검증했다고 기록하지 않는다.
+
+HTTP 반복 측정은 다음 스크립트로 재현할 수 있다. 첫 터미널에서 시작한 뒤 다른 터미널에서 위 Helm 업데이트를 실행한다.
+
+```bash
+python3 tests/helm/check_rollout.py --duration 90 \
+  --output /tmp/studypals-rollout-check.json
+```
+
+이 스크립트는 읽기 전용이며 `/`와 `/api/healthz`를 0.5초 간격으로 확인한다.
+TLS 검증을 유지하고 요청 시간 제한은 5초다. `failures`와 `errors`가 모두 0이어야 성공(종료 코드 0)이다.
+고부하 상황이나 실제 사용자 세션 유지까지 보장하는 부하 테스트는 아니다.
+
+PR에는 lint/자동 테스트 결과, 서버 dry-run 결과, 배포 namespace·실제 태그,
+파드/PVC 상태와 health/version 확인 결과를 남긴다. 실제 배포 전에는 #11의 클러스터 검증을,
+실제 API 응답 확인 전에는 #5를 완료 처리하지 않는다.
+
+PVC에는 `helm.sh/resource-policy: keep`을 설정해 Helm 제거 시 데이터를 보존한다.
+이것은 백업이 아니며 PVC를 직접 삭제하면 데이터가 손실될 수 있다.
+남겨진 PVC는 차트를 제거한 뒤 자동 관리되지 않으므로 재설치 시 소유권 확인이 필요하다.
+
+ArgoCD 연결 이후에는 Git의 values 변경으로 배포한다. 승격·Git revert 롤백은 후속 ArgoCD 이슈에서 검증한다.
+
+## 검증 기록 (2026-11-30)
+
+- Helm 3.17.3 / 4.3.2: dev/prod strict lint 및 렌더링 자동 테스트 8개 통과
+- ROSA `team13`: `team1-dev` 대상 리소스 16개 서버 dry-run 통과
+- `team1`에서 소스 커밋 `2a08326`의 api/web/vision BuildConfig 빌드 성공, 각 빌드 digest를 동일 SHA 태그로 고정
+- `team1-dev` 외부 Secret 및 이미지 pull 권한 준비, `studypals-dev` Helm 설치 성공
+- Deployment 5개 가용 (API/web 각각 2개), PVC 2개 `Bound` (`gp3-csi`), 전체 Pod `restricted-v2`
+- HTTPS Route의 `/`, `/api/healthz`, `/vision/healthz` 모두 200. API health는 PostgreSQL과 Redis 연결도 확인
+- 테스트 계정 2개로 가입·로그인·프로필 조회·방 생성·동시 입장·채팅 전달·퇴장·로그아웃 성공
+- API가 발급한 세션으로 vision JPEG 추론 성공 (검은 테스트 이미지 → `detected: false`, `score: 0`). 미인증 요청은 401
+- web 롤링 검증: 동일 이미지 digest의 `2a08326-smoke` 태그로 업데이트 후 `2a08326`으로 복원
+- 최초 종료 대기 없는 web 설정에서는 80초 동안 `/` 98건 중 4건 시간 초과, API health 98건 실패 0
+- web 종료 전 10초 대기·`nginx -s quit`·종료 유예 60초 보완 후 90초 재측정: `/` 및 `/api/healthz` 각각 145건, 총 290건 실패 0. 엔드포인트 전파와 종료 타이밍이 원인으로 추정되며 고부하 무중단 보장은 별도 검증 필요
+- 최종 Helm 릴리스: `studypals-dev`, revision 6, `deployed`. web/api/vision 모두 `2a08326` 태그
+- API `APP_VERSION` / `GIT_SHA`: 둘 다 `2a08326`. `/api/version` 실제 응답 확인은 PR #6 포함 이미지 배포 후 진행 (#5 미완료)
+- 브라우저 화면·실제 웹캠 및 부하 테스트는 수행하지 않음
+
+최초 조회 시 `team1`에 BuildConfig/ImageStreamTag가 없고, `team1-dev`에 애플리케이션 리소스와
+`studyroom-secret`이 없었다. 신규 dev 배포로 검증했으며, dev에는 스모크 테스트 계정 2개와
+비활성 테스트 방 1개가 남아 있다. 비밀값·세션 쿠키는 문서나 저장소에 기록하지 않았다.
