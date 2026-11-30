@@ -16,8 +16,8 @@
 | 할당량 | `ResourceQuota` · `LimitRange` 없음 | `api` HPA 8파드까지 할당량 제약 없음. 공용 노드이므로 부하 상한은 자체 준수 |
 | 앱 배포 권한 | Deployment · Service · Route · PVC · HPA · PDB · Job · NetworkPolicy · Role · RoleBinding · SA 토큰 · 파드 삭제 모두 가능 | 관리자 대시보드 SA 권한, NetworkPolicy(10) 모두 적용 가능 |
 | 이미지 빌드 | BuildConfig · Docker 전략 빌드(`builds/docker`) 가능 | 기존 `k8s/buildconfig.yaml` 그대로 사용 가능 |
-| ArgoCD (필수) | OpenShift GitOps 1.22.4. `team1` · `team1-dev` · `team1-prod`에 `managed-by: openshift-gitops` 라벨 및 Argo CD 컨트롤러 권한 있음. `team1` 내 Application 생성 가능, `openshift-gitops`에는 불가 | 클러스터 Argo CD로 세 네임스페이스 모두 배포 가능. Argo CD UI에 OpenShift 계정 로그인 시 팀 전용 AppProject `team1`이 있으며 Destination `team1`로 Application 생성 가능 (`team1-dev` · `team1-prod` 추가는 조교 반영 대기). 모든 저장소(`*`)와 네임스페이스 리소스 허용 (클러스터 범위 리소스 · `ResourceQuota` · `LimitRange`만 제외). `team1`에 직접 만든 Application은 동기화 안 될 가능성이 커서 **UI · CLI로 생성한다** |
-| dev · prod 분리 | 조교가 `team1-dev` · `team1-prod`를 만들어 줌 (2026-11-30). `managed-by` 라벨, 그룹 `team1` 권한, Argo CD 컨트롤러 권한, `pipeline` SA 모두 `team1`과 같음 | **dev · prod는 네임스페이스로 분리 확정.** `team1`은 이미지 빌드 · CI용 (비교는 5장) |
+| ArgoCD (필수) | OpenShift GitOps 1.22.4. `team1` · `team1-dev` · `team1-prod`에 `managed-by: openshift-gitops` 라벨 및 Argo CD 컨트롤러 권한 있음. `team1` 내 Application 생성 가능, `openshift-gitops`에는 불가 | 클러스터 Argo CD로 세 네임스페이스 모두 배포 가능. Argo CD UI에 OpenShift 계정 로그인 시 팀 전용 AppProject는 `team1` · `team1-dev` · `team1-prod` 세 개다 (2026-11-30 조교 추가). dev Application은 `team1-dev`, prod는 `team1-prod` 프로젝트로 만든다. 모든 저장소(`*`)와 네임스페이스 리소스 허용 (클러스터 범위 리소스 · `ResourceQuota` · `LimitRange`만 제외). `team1`에 직접 만든 Application은 동기화 안 될 가능성이 커서 **UI · CLI로 생성한다** |
+| dev · prod 분리 | 조교가 `team1-dev` · `team1-prod`를 만들어 줌 (2026-11-30). `managed-by` 라벨, 그룹 `team1` 권한, Argo CD 컨트롤러 권한, `pipeline` SA 모두 `team1`과 같음. Argo CD AppProject `team1-dev` · `team1-prod`도 추가됨 | **dev · prod는 네임스페이스로 분리 확정.** `team1`은 이미지 빌드 · CI용 (비교는 5장) |
 | CI | OpenShift Pipelines 1.24.4. `pipeline` SA, 공용 Task(`buildah`, `git-clone`, `git-cli`, `helm-upgrade-from-source`, `argocd-task-sync-and-wait` 등), Pipelines as Code `Repository` 생성 가능 | CI 도구는 Tekton으로 확정 (6장) |
 | 레지스트리 | 내부 레지스트리만 존재 (외부 노출 주소 없음) | 외부(GitHub Actions 등)에서 이미지 push 불가. 빌드는 클러스터 내부(Tekton `buildah` 또는 BuildConfig)에서 처리 |
 | 모니터링 | UWM용 `ServiceMonitor`(`monitoring.coreos.com`) 권한 없음. Cluster Observability Operator 1.5.5의 `MonitoringStack` · `ServiceMonitor`(`monitoring.rhobs`) 생성 가능 | 팀 네임스페이스에 COO로 Prometheus 띄워서 수집. Grafana는 직접 배포 |
@@ -84,6 +84,7 @@ API 그룹: `argoproj.io`, `tekton.dev`, `triggers.tekton.dev`, `pipelinesascode
 
 - 로그인: 웹 콘솔 우측 상단 점 9개 메뉴 → **Cluster Argo CD** → **LOG IN VIA OPENSHIFT** (Dex `openshift` 커넥터, OpenShift 계정)
 - UI Project 목록에 `team1`이 있고, **NEW APP**의 Destination 네임스페이스에 `team1` 지정 가능 (2026-11-30 확인, 실제 생성은 안 함)
+- 2026-11-30 조교가 dev · prod용 AppProject `team1-dev` · `team1-prod`를 따로 만들었다. 처음에는 팀 계정에 볼 권한(Argo CD RBAC)이 빠져 있어 목록에 안 보였고, 조교가 추가한 뒤 세 프로젝트 모두 보인다 (설명은 모두 "Team 1 (team11-team14)")
 - `team1` 네임스페이스에 직접 만든 Application은 동기화 안 될 가능성이 높다. 비로그인 공개 설정(`/api/v1/settings`)에 `appsInAnyNamespaceEnabled`가 빠져 있는데, 이 응답은 비활성 옵션을 생략해서 내려준다(`execEnabled` 등도 동일). 따라서 Application은 UI나 `argocd` CLI로 생성한다
 - 컨트롤러 권한은 `team1` 기준 admin에 가까움 (2장)
 
@@ -92,11 +93,13 @@ AppProject `team1` 규칙 (Argo CD UI → Settings → Projects → `team1`, 202
 | 항목 | 값 | 의미 |
 | --- | --- | --- |
 | Source repositories | `*` | 모든 저장소 사용 가능 |
-| Destinations | `https://kubernetes.default.svc` / `team1` | 현재는 `team1`에만 배포 가능. `team1-dev` · `team1-prod` 추가를 조교에게 요청함 (반영 대기, 7장) |
+| Destinations | `https://kubernetes.default.svc` / `team1` | `team1`에만 배포 가능. dev · prod는 별도 AppProject `team1-dev` · `team1-prod`로 배포한다 (아래) |
 | Cluster resource allow list | 비어 있음 | 클러스터 범위 리소스(Namespace · ClusterRole · ClusterRoleBinding · CRD 등) 배포 불가 |
 | Namespace resource allow list | 비어 있음 | 네임스페이스 리소스 전체 허용 |
 | Namespace resource deny list | `ResourceQuota`, `LimitRange` | 이 둘만 차단. Role · RoleBinding · NetworkPolicy · ServiceMonitor 등 앱 리소스는 모두 허용 |
 | 수정 권한 | 없음 | 팀 계정으로 수정 시 `permission denied: projects, update` |
+
+AppProject `team1-dev` · `team1-prod`: 조교가 dev · prod용으로 따로 만들었다. 목록에서만 확인했고, 각 프로젝트의 Destinations(같은 이름의 네임스페이스로 보임) · Source repositories · 리소스 규칙은 첫 배포 전에 확인한다 (7장).
 
 ### Pipelines as Code
 
@@ -116,7 +119,7 @@ Operator와 기동 중인 서버는 없다. `openshift` 네임스페이스에 �
 
 ## 5. 계획에 주는 영향
 
-- **ArgoCD:** Application은 Argo CD UI나 `argocd` CLI로 로그인해 AppProject `team1`에 만든다 (`openshift-gitops` 쪽에 저장됨). 대상 네임스페이스는 dev → `team1-dev`, prod → `team1-prod`. Application YAML은 기록용으로 저장소에 남기고 `argocd app create -f`로 등록한다. 실제 생성·동기화는 첫 dev 배포(S2-6)에서 검증한다.
+- **ArgoCD:** Application은 Argo CD UI나 `argocd` CLI로 로그인해 만든다 (`openshift-gitops` 쪽에 저장됨). dev는 AppProject `team1-dev` · 대상 네임스페이스 `team1-dev`, prod는 AppProject `team1-prod` · 대상 네임스페이스 `team1-prod`로 만든다. Application YAML은 기록용으로 저장소에 남기고 `argocd app create -f`로 등록한다. 실제 생성·동기화는 첫 dev 배포(S2-6)에서 검증한다.
 - **Helm 차트:** AppProject 제약상 클러스터 범위 리소스(Namespace · ClusterRole 등)와 `ResourceQuota` · `LimitRange`는 차트에서 뺀다. 포함 시 Argo CD 동기화가 거부된다.
 - **dev · prod:** `team1-dev` · `team1-prod`로 나눈다 (확정, 2026-11-30 조교 구성). `team1`은 이미지 빌드(BuildConfig · Tekton)와 CI(Pipelines as Code `Repository`)용으로 쓴다. 그래서 dev · prod는 `team1`의 이미지를 전체 레지스트리 경로로 참조하고, `team1`에서 두 네임스페이스에 `system:image-puller`를 준다. `studyroom-secret`은 두 네임스페이스에 같은 이름으로 따로 만든다 (TODO 3.1 · 3.3).
 - **CI:** Tekton(OpenShift Pipelines) + 내부 레지스트리로 확정한다 (6장 참고). 이미지 빌드는 클러스터 안에서 돌린다.
@@ -145,9 +148,9 @@ B에서 섞이는 곳 (현재 `k8s/` 기준)
 - postgres · redis와 PVC도 릴리스마다 따로 둬야 dev 데이터가 prod에 섞이지 않는다
 - 관리자 대시보드의 [방 죽이기] 같은 버튼이 의도한 릴리스의 파드만 고르도록 라벨로 걸러야 한다
 
-A에 필요했던 두 가지 (둘 다 팀 계정으로는 할 수 없어 조교에게 요청했다. 라벨은 반영됐고 Destination은 반영 대기)
+A에 필요했던 두 가지 (둘 다 팀 계정으로는 할 수 없어 조교에게 요청했고, 2026-11-30 모두 구성됐다)
 - **`argocd.argoproj.io/managed-by` 라벨 (쿠버네티스 쪽):** 이 라벨이 붙으면 GitOps Operator가 그 네임스페이스에 Argo CD 컨트롤러 권한(`team1`에 있는 Role)을 만든다. 없으면 Argo CD가 리소스를 실제로 만들 수 없다
-- **AppProject `team1`의 Destination 추가 (Argo CD 쪽):** Argo CD 자체 규칙에서 그 네임스페이스로 배포를 허용한다. 지금은 `team1`만 허용돼 있어서, 없으면 Application 생성이 거부된다
+- **Argo CD 쪽 배포 허용 (AppProject):** Argo CD 자체 규칙에서 그 네임스페이스로 배포를 허용해야 한다. AppProject `team1`은 `team1`만 허용해서, 조교가 dev · prod용 AppProject `team1-dev` · `team1-prod`를 따로 만들었다
 
 결론: A로 확정했다 (2026-11-30 조교가 `team1-dev` · `team1-prod` 구성). 위 "B에서 섞이는 곳"은 A를 고른 이유로 남겨 둔다.
 
@@ -186,8 +189,8 @@ PRD 13장에서 S2-1 권한 확인 후 CI 도구를 확정하기로 했고, 이�
 
 ## 7. 남은 확인
 
-- [ ] **Argo CD 첫 동기화 (필수):** 첫 dev 배포(S2-6, TODO 3.2) 때 AppProject `team1`로 `team1-dev` 대상 Application을 실제로 만들어 동기화되는지 확인한다. 처음에는 수동 동기화로 시작한다
-- [ ] **AppProject Destination 반영:** 조교가 반영하면 Argo CD UI → Settings → Projects → `team1` → Destinations에 `team1` · `team1-dev` · `team1-prod` 세 줄이 보이는지 확인한다 (2026-11-30 재요청. 팀 계정으로는 수정 불가)
+- [ ] **Argo CD 첫 동기화 (필수):** 첫 dev 배포(S2-6, TODO 3.2) 때 AppProject `team1-dev`로 `team1-dev` 대상 Application을 실제로 만들어 동기화되는지 확인한다. 처음에는 수동 동기화로 시작한다
+- [ ] **AppProject `team1-dev` · `team1-prod` 규칙:** Argo CD UI → Settings → Projects에서 두 프로젝트를 열어 Destinations가 각각 `team1-dev` / `team1-prod`인지, Source repositories가 우리 저장소를 허용하는지(`*` 등), 리소스 규칙이 `team1`과 같은지 확인한다 (첫 배포 전)
 - [ ] **부하 테스트 상한:** 같은 메일로 문의했지만 답변에 없었다. 시연 전에 다시 문의한다 (동시 가상 사용자 수 · 파드 수 · 테스트 시간 상한과 피할 시간대)
 - [ ] **COO MonitoringStack:** 실제로 만들어 Prometheus가 뜨는지, 리소스를 얼마나 쓰는지 확인한다 (TODO 4.2)
 - [ ] **UWM 활성 여부 (선택):** 웹 콘솔 Observe → Metrics에서 `team1` 메트릭이 조회되는지 본다. Argo CD는 UWM `ServiceMonitor`도 만들 수 있어서, UWM이 켜져 있고 조교가 허용하면 COO 대신 쓸 수도 있다 (TODO 4.2)

@@ -12,14 +12,15 @@
 ### 1.1 ROSA 클러스터 환경·권한 확인 (`S2-1`) — 팀원B
 확인 결과(2026-11-30, #9)는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md)에 정리했다.
 - [x] **네임스페이스 전략 확인:** `dev` / `prod` 네임스페이스 2개 생성 가능 여부 확인 (불가 시 단일 네임스페이스 내 Helm 릴리스 분리로 결정)
-  - 결과: 팀 계정 `team11`~`team14`는 그룹 `team1`로 네임스페이스 `team1` 하나를 `admin`으로 같이 쓴다. 프로젝트 직접 생성은 되지만 새 프로젝트에는 Argo CD `managed-by` 라벨이 없어 배포 대상이 아니었다. 조교에게 요청해 `team1-dev` · `team1-prod`가 생겼다 (2026-11-30, 라벨 · 그룹 권한 · Argo CD 컨트롤러 권한 확인) → **dev · prod는 네임스페이스로 분리 확정**, `team1`은 빌드 · CI용
+  - 결과: 팀 계정 `team11`~`team14`는 그룹 `team1`로 네임스페이스 `team1` 하나를 `admin`으로 같이 쓴다. 프로젝트 직접 생성은 되지만 새 프로젝트에는 Argo CD `managed-by` 라벨이 없어 배포 대상이 아니었다. 조교에게 요청해 `team1-dev` · `team1-prod`가 생겼다 (2026-11-30, 라벨 · 그룹 권한 · Argo CD 컨트롤러 권한 · AppProject 확인) → **dev · prod는 네임스페이스로 분리 확정**, `team1`은 빌드 · CI용
 - [x] **쿼터 및 보안 검증:** 네임스페이스 `ResourceQuota`, `LimitRange`, `restricted-v2` SCC 정합성 확인 (`api`, `vision`, `web`, `postgres`, `redis`의 `requests`/`limits` 합계가 할당량 안에 드는지 점검)
   - 결과: `ResourceQuota` · `LimitRange` 없음. 노드는 다른 팀과 같이 쓰므로 부하 상한은 유지. SCC UID 범위 `1000850000/10000`, Pod Security `baseline`(audit · warn만)
 - [x] **클러스터 Operator 설치 여부 확인:**
   - OpenShift GitOps (ArgoCD) — **과제 필수 요건(공지)**. 팀 네임스페이스를 대상으로 Application을 만들고 동기화할 권한이 있는지 가장 먼저 확인
     - 결과: 1.22.4 설치. `team1`이 클러스터 Argo CD(`openshift-gitops`) 관리 대상이고, Argo CD 컨트롤러는 `team1`에서 admin에 가까운 권한이 있다
-    - Application은 Cluster Argo CD에 OpenShift 계정으로 로그인해 AppProject `team1`에 만든다 (UI 확인). `team1` 네임스페이스에 직접 만든 Application은 동기화되지 않을 가능성이 높다
-    - AppProject `team1`: Source repositories `*`, Destinations `team1`만(`team1-dev` · `team1-prod` 추가는 조교 반영 대기), 클러스터 범위 리소스와 `ResourceQuota` · `LimitRange`는 배포 불가, 나머지 네임스페이스 리소스는 모두 허용. 팀 계정으로는 수정 불가
+    - Application은 Cluster Argo CD에 OpenShift 계정으로 로그인해 만든다 (UI 확인). dev는 AppProject `team1-dev`, prod는 `team1-prod`. `team1` 네임스페이스에 직접 만든 Application은 동기화되지 않을 가능성이 높다
+    - AppProject `team1`: Source repositories `*`, Destinations `team1`만, 클러스터 범위 리소스와 `ResourceQuota` · `LimitRange`는 배포 불가, 나머지 네임스페이스 리소스는 모두 허용. 팀 계정으로는 수정 불가
+    - dev · prod용 AppProject `team1-dev` · `team1-prod`가 따로 있다 (2026-11-30 조교 추가, Argo CD RBAC까지 반영)
   - OpenShift Pipelines (Tekton) — 공지로 ROSA 제공 확인됨. 네임스페이스에서 `Pipeline` · `PipelineRun` · `EventListener`를 만들 권한만 확인 (CI는 가산점)
     - 결과: 1.24.4 설치. `Pipeline` · `PipelineRun` · `EventListener` · Pipelines as Code `Repository` 생성 가능, `pipeline` SA와 공용 Task(`buildah`, `git-clone` 등) 있음
     - 클러스터에 GitHub App이 없어서(`pipelines-as-code-info`의 `provider` 비어 있음) Pipelines as Code는 webhook + GitHub 토큰 방식으로 연결한다 (3.3 트리거 연결)
@@ -28,8 +29,8 @@
   - LokiStack / Tempo — 미설치 시 로깅·트레이싱 범위 조정
     - 결과: LokiStack(Logging 6.7) 있고 그룹 `team1`에 앱 로그 조회 권한 있음. Tempo 없음 → 09 트레이싱 제외
 - [ ] **남은 확인 (S2-1 후속):** 자세한 내용은 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 7장
-  - [ ] **Argo CD 첫 동기화 (필수):** 첫 dev 배포(3.2) 때 AppProject `team1`로 `team1-dev` 대상 Application을 실제로 만들어 동기화되는지 확인. 처음에는 수동 동기화로 시작
-  - [ ] **AppProject Destination 반영:** 조교가 반영하면 Argo CD UI → Settings → Projects → `team1` → Destinations에 `team1` · `team1-dev` · `team1-prod` 세 줄이 보이는지 확인 (2026-11-30 재요청)
+  - [ ] **Argo CD 첫 동기화 (필수):** 첫 dev 배포(3.2) 때 AppProject `team1-dev`로 `team1-dev` 대상 Application을 실제로 만들어 동기화되는지 확인. 처음에는 수동 동기화로 시작
+  - [ ] **AppProject `team1-dev` · `team1-prod` 규칙:** Argo CD UI에서 두 프로젝트의 Destinations(각자 같은 이름의 네임스페이스) · Source repositories · 리소스 규칙 확인 (첫 배포 전)
   - [ ] **부하 테스트 상한:** 메일로 문의했지만 답변에 없었음. 시연 전에 다시 문의 (동시 가상 사용자 수 · 파드 수 · 테스트 시간 상한과 피할 시간대)
   - [ ] **COO MonitoringStack:** 실제로 만들어 Prometheus가 뜨는지와 리소스 사용량 확인 (4.2)
   - [ ] **UWM 활성 여부 (선택):** 웹 콘솔 Observe → Metrics에서 `team1` 메트릭 조회 여부 확인. Argo CD는 UWM `ServiceMonitor`도 만들 수 있어 대안이 될 수 있음 (4.2)
@@ -73,7 +74,7 @@
 > 진행 순서: **3.1 Helm → 3.2 ArgoCD(필수) → 3.3 CI(가산점)**. ArgoCD는 CI 없이도 배포되게 먼저 완성한다.
 
 ### 3.1 Helm 차트 패키징 (`S2-4`) — 팀원B
-> **결정 (2026-11-30):** dev · prod는 별도 프로젝트 `team1-dev` · `team1-prod`로 나눈다. 조교가 두 프로젝트를 만들어 줬고, Argo CD AppProject Destination 추가만 반영 대기다 (1.1 남은 확인). `team1`은 이미지 빌드 · CI용으로 쓴다.
+> **결정 (2026-11-30):** dev · prod는 별도 프로젝트 `team1-dev` · `team1-prod`로 나눈다. 조교가 두 네임스페이스와 Argo CD AppProject `team1-dev` · `team1-prod`를 만들어 줬다. `team1`은 이미지 빌드 · CI용으로 쓴다.
 
 - [ ] **`charts/studypals/` 차트 생성:** `k8s/`의 운영 매니페스트 17개(`BuildConfig` 제외)를 Helm 템플릿으로 이전
   - Argo CD AppProject `team1` 규칙상 클러스터 범위 리소스(Namespace · ClusterRole 등)와 `ResourceQuota` · `LimitRange`는 넣지 않는다 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md))
@@ -88,10 +89,10 @@
 
 ### 3.2 ArgoCD GitOps 연동 및 승격·롤백 (`S2-6`, `S3-8`) — 팀원B · **필수**
 - [ ] **ArgoCD Application 구성:**
-  - `studypals-dev`: `values-dev.yaml` 추적, 대상 `team1-dev`, 자동 동기화(`automated`, `selfHeal: true`, `prune: true`)
-  - `studypals-prod`: `values-prod.yaml` 추적, 대상 `team1-prod` (Sprint 2는 승격 PR 머지로 반영)
+  - `studypals-dev`: `values-dev.yaml` 추적, AppProject · 대상 네임스페이스 `team1-dev`, 자동 동기화(`automated`, `selfHeal: true`, `prune: true`)
+  - `studypals-prod`: `values-prod.yaml` 추적, AppProject · 대상 네임스페이스 `team1-prod` (Sprint 2는 승격 PR 머지로 반영)
   - Application 매니페스트도 저장소에 커밋해 GitOps 구성 자체를 Git으로 관리
-  - 등록은 Argo CD UI 또는 `argocd app create -f`로 AppProject `team1`에 한다. `team1` 네임스페이스에 `oc apply`로 만든 Application은 동기화되지 않을 가능성이 높다 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md))
+  - 등록은 Argo CD UI 또는 `argocd app create -f`로 한다 (AppProject `team1-dev` / `team1-prod`). `team1` 네임스페이스에 `oc apply`로 만든 Application은 동기화되지 않을 가능성이 높다 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md))
 - [ ] **CI 없이 동작 확인:** BuildConfig(`oc start-build`)로 이미지를 빌드하고 `values-dev.yaml` 태그를 직접 커밋 → ArgoCD가 `dev`에 자동 반영되는지 확인 (필수 요건 단독 충족)
 - [ ] **자동 승격 파이프라인 (`S3-8`):** `dev` 배포 후 `/api/healthz`, `/api/version` 스모크 테스트 통과 시 `values-prod.yaml` 태그를 자동 승격
 - [ ] **롤백 검증 (`M6`):** 의도적 에러 버전 배포 → `git revert` 커밋 → 3분 이내 원복 확인 (Flyway 마이그레이션 실패 시 PostgreSQL 트랜잭션 롤백 동작 포함)
