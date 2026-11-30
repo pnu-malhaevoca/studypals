@@ -333,7 +333,7 @@ flowchart LR
 | ID | 항목 | 상태 | 인수 조건 | 기술 | 스프린트 |
 | --- | --- | --- | --- | --- | --- |
 | S2-0 | 스택 전환 (Spring Boot · PostgreSQL · Redis · vision · 채팅) | **완료** | API 포팅, 통합·단위 테스트 통과, `k8s/` 17개 매니페스트 및 BuildConfig 준비 | 01 · 03 · 11 | 2 |
-| S2-1 | ROSA 권한 · 도구 · 쿼터 확인 | **진행** | 네임스페이스 생성, `ResourceQuota`·`LimitRange`·`restricted-v2` SCC, OpenShift GitOps·Pipelines·모니터링·LokiStack 설치 여부 표로 정리. 결과는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md), 남은 확인은 dev · prod 프로젝트 문의 등 (같은 문서 7장) | 02 | 2 |
+| S2-1 | ROSA 권한 · 도구 · 쿼터 확인 | **진행** | 네임스페이스 생성, `ResourceQuota`·`LimitRange`·`restricted-v2` SCC, OpenShift GitOps·Pipelines·모니터링·LokiStack 설치 여부 표로 정리. 결과는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md), dev · prod 프로젝트(`team1-dev` · `team1-prod`) 구성 완료, 남은 확인은 같은 문서 7장 | 02 | 2 |
 | S2-2 | 중간 과제 기준선 측정 | 예정 | 중간 과제(`students/202355536/k8s/`)를 ROSA에 배포, k6 시나리오 작성, B1~B4 결과 기입 | 측정 | 2 |
 | S2-3 | Containerfile (`web` · `api` · `vision`) | **완료** | 임의 UID(`1000680000:0`)에서 빌드·실행 확인, ConfigMap 코드 주입 제거 | 01 | 2 |
 | S2-4 | Helm 차트 | 예정 | `k8s/` 17개를 차트로 패키징해 dev 배포 성공, 환경별 `values` 분리 | 05 | 2 |
@@ -387,7 +387,7 @@ flowchart LR
 | ArgoCD(OpenShift GitOps) 권한이 부족 | 필수 요건 06 미충족 | S2-1에서 가장 먼저 확인하고, 막히면 바로 수업 운영진에 문의. **S2-1 결과:** GitOps 1.22.4 설치, `team1`이 클러스터 Argo CD 관리 대상. Argo CD UI(OpenShift 계정 로그인)에 팀 전용 AppProject `team1`이 있고 Destination `team1`로 Application을 만들 수 있다. AppProject는 모든 저장소와 네임스페이스 리소스를 허용한다 (클러스터 범위 리소스 · `ResourceQuota` · `LimitRange`만 불가). `team1` 네임스페이스에 직접 만든 Application은 동기화되지 않을 가능성이 높아 UI · CLI로 등록한다. 실제 동기화는 S2-6에서 확인 |
 | ROSA에 모니터링 · LokiStack Operator가 없거나 권한이 부족 | 07 · 08 지연 | S2-1에서 먼저 확인. 없으면 팀 네임스페이스 안에 경량 Prometheus/Grafana를 직접 설치하고, 08 · 09는 빼는 것을 검토. **S2-1 결과:** UWM `ServiceMonitor`는 권한 없음 → Cluster Observability Operator `MonitoringStack`으로 `team1`에 Prometheus, Grafana는 직접 설치. LokiStack은 있고 앱 로그 조회 권한도 있어 08은 진행. Tempo가 없어 09는 제외 |
 | CI(Tekton) 구축 지연 | 가산점 · M1 자동화 지연 | CD(ArgoCD)를 CI와 따로 먼저 완성. BuildConfig로 빌드하고 `values` 태그를 직접 커밋해도 GitOps 배포는 성립 |
-| dev / prod 네임스페이스를 따로 만들 수 없음 | 환경 분리 불가 | 한 네임스페이스에 Helm 릴리스 이름으로 나누거나 dev만 운영. **S2-1 결과:** 프로젝트 직접 생성은 되지만 새 프로젝트에는 Argo CD `managed-by` 라벨이 없고 우리가 붙일 권한도 없다. 조교에게 `team1-dev` · `team1-prod` 생성과 Argo CD 설정을 요청했고, 작업은 이를 가정하고 진행한다. 안 되면 `team1`에 Helm 릴리스 2개로 바꾼다 (Service 이름 · 라벨을 릴리스별로 템플릿화) |
+| dev / prod 네임스페이스를 따로 만들 수 없음 | 환경 분리 불가 | 한 네임스페이스에 Helm 릴리스 이름으로 나누거나 dev만 운영. **S2-1 결과 · 해소:** 새 프로젝트에 Argo CD `managed-by` 라벨을 붙일 권한이 없어 조교에게 요청했고, 2026-11-30 `team1-dev` · `team1-prod`가 만들어졌다 (라벨 · 그룹 권한 · Argo CD 컨트롤러 권한 확인). AppProject Destination 추가만 반영 대기 |
 | `api` HPA 확장 시 PostgreSQL 커넥션 고갈 | 확장했는데 오히려 DB 장애 | HikariCP 풀 10개 × 최대 8파드 = 80개로 기본 `max_connections`(100) 이내 유지 |
 | 공유 클러스터 할당량 | 부하 테스트 · HPA 확장 제한 | `ResourceQuota` 확인, 부하 상한, 시연 시간 조율. **S2-1 결과:** `team1`에 `ResourceQuota` · `LimitRange` 없음. 노드는 다른 팀과 같이 쓰므로 부하 상한과 시연 시간 조율은 유지 |
 | 부하 테스트가 다른 팀에 영향 | 수업 클러스터 전체 성능 저하 | k6 가상 학생 수 · 시간 상한, 공용 Router 우회 |
@@ -406,6 +406,6 @@ flowchart LR
 | CD 방식 | **확정** | ArgoCD(OpenShift GitOps) 기반 GitOps | 과제 필수 요건 (2026-11-30 공지) |
 | CI 도구 · 레지스트리 | **확정** | Tekton(OpenShift Pipelines) + 내부 레지스트리 | 공지로 ROSA에서 OpenShift Pipelines를 쓸 수 있음이 확인됨. 클러스터 안에서 빌드하므로 arm64 맥 → amd64 노드 문제와 외부 레지스트리 시크릿이 없다. S2-1(2026-11-30)에서 Pipelines 1.24.4, `Pipeline` · `PipelineRun` · Pipelines as Code 권한, 공용 `buildah` Task 확인. 내부 레지스트리는 외부 주소가 없어 클러스터 밖 CI로는 이미지를 올릴 수 없다. 고른 이유는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 6장 |
 | prod 반영 방식 | 결정 중 | Sprint 2는 승격 PR, Sprint 3에 스모크 테스트 통과 시 자동 | Sprint 3 시작 |
-| dev · prod 분리 방식 | 결정 중 | **추가 프로젝트 `team1-dev` · `team1-prod`(작업 가정, `managed-by` 라벨 · AppProject Destination 필요)** / `team1`에 Helm 릴리스 2개(안 될 때) / dev만 | S2-1: 팀 계정 4개가 네임스페이스 `team1` 하나를 같이 쓴다. 추가 프로젝트 허용과 라벨 부여를 조교에게 문의 중. 두 방식 비교는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 5장 |
+| dev · prod 분리 방식 | **확정** | 별도 프로젝트 `team1-dev` · `team1-prod`. `team1`은 이미지 빌드 · CI용 | 2026-11-30 조교가 구성 (`managed-by` 라벨, 그룹 `team1` 권한). AppProject `team1`의 Destination 추가는 반영 대기. 두 방식 비교는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 5장 |
 | 모니터링 수집 경로 | 결정 중 | **Cluster Observability Operator `MonitoringStack`(제안)** / 팀 네임스페이스에 Prometheus 직접 설치 | S2-1: UWM `ServiceMonitor`는 권한 없음, `monitoring.rhobs` `MonitoringStack` · `ServiceMonitor`는 생성 가능. 실제로 띄워 본 뒤 확정 (TODO 4.2) |
 | P3 확장 (졸음 · WebRTC) | 보류 | Sprint 3 핵심(M1~M6) 완료 후 여유가 있으면 진행 | Sprint 3 중간 |

@@ -12,23 +12,23 @@
 
 | 항목 | 결과 | 비고 / 영향 |
 | --- | --- | --- |
-| 계정 · 네임스페이스 | `team11`~`team14`가 그룹 `team1` 소속이며, 그룹이 `team1` 네임스페이스 `admin` | 4명이 네임스페이스 하나를 같은 권한으로 공유 |
+| 계정 · 네임스페이스 | `team11`~`team14`가 그룹 `team1` 소속이며, 그룹이 `team1` · `team1-dev` · `team1-prod` 네임스페이스 `admin` | 4명이 네임스페이스 3개를 같은 권한으로 공유. `team1`은 빌드 · CI용, `team1-dev` · `team1-prod`는 배포용 |
 | 할당량 | `ResourceQuota` · `LimitRange` 없음 | `api` HPA 8파드까지 할당량 제약 없음. 공용 노드이므로 부하 상한은 자체 준수 |
 | 앱 배포 권한 | Deployment · Service · Route · PVC · HPA · PDB · Job · NetworkPolicy · Role · RoleBinding · SA 토큰 · 파드 삭제 모두 가능 | 관리자 대시보드 SA 권한, NetworkPolicy(10) 모두 적용 가능 |
 | 이미지 빌드 | BuildConfig · Docker 전략 빌드(`builds/docker`) 가능 | 기존 `k8s/buildconfig.yaml` 그대로 사용 가능 |
-| ArgoCD (필수) | OpenShift GitOps 1.22.4. `team1`에 `managed-by: openshift-gitops` 라벨 및 Argo CD 컨트롤러 권한 있음. `team1` 내 Application 생성 가능, `openshift-gitops`에는 불가 | 클러스터 Argo CD로 `team1` 배포 가능. Argo CD UI에 OpenShift 계정 로그인 시 팀 전용 AppProject `team1`이 있으며 Destination `team1`로 Application 생성 가능. 모든 저장소(`*`)와 네임스페이스 리소스 허용 (클러스터 범위 리소스 · `ResourceQuota` · `LimitRange`만 제외). `team1`에 직접 만든 Application은 동기화 안 될 가능성이 커서 **UI · CLI로 생성한다** |
-| dev · prod 분리 | 프로젝트 생성 권한은 있으나, 새 프로젝트엔 `managed-by` 라벨이 없고 라벨 수정 권한도 없음 | 새 프로젝트는 Argo CD 배포 대상이 안 됨. 작업은 추가 프로젝트(`team1-dev` · `team1-prod`)를 가정하고 진행, 조교에게 생성 요청 중 (비교는 5장, 남은 확인은 7장) |
+| ArgoCD (필수) | OpenShift GitOps 1.22.4. `team1` · `team1-dev` · `team1-prod`에 `managed-by: openshift-gitops` 라벨 및 Argo CD 컨트롤러 권한 있음. `team1` 내 Application 생성 가능, `openshift-gitops`에는 불가 | 클러스터 Argo CD로 세 네임스페이스 모두 배포 가능. Argo CD UI에 OpenShift 계정 로그인 시 팀 전용 AppProject `team1`이 있으며 Destination `team1`로 Application 생성 가능 (`team1-dev` · `team1-prod` 추가는 조교 반영 대기). 모든 저장소(`*`)와 네임스페이스 리소스 허용 (클러스터 범위 리소스 · `ResourceQuota` · `LimitRange`만 제외). `team1`에 직접 만든 Application은 동기화 안 될 가능성이 커서 **UI · CLI로 생성한다** |
+| dev · prod 분리 | 조교가 `team1-dev` · `team1-prod`를 만들어 줌 (2026-11-30). `managed-by` 라벨, 그룹 `team1` 권한, Argo CD 컨트롤러 권한, `pipeline` SA 모두 `team1`과 같음 | **dev · prod는 네임스페이스로 분리 확정.** `team1`은 이미지 빌드 · CI용 (비교는 5장) |
 | CI | OpenShift Pipelines 1.24.4. `pipeline` SA, 공용 Task(`buildah`, `git-clone`, `git-cli`, `helm-upgrade-from-source`, `argocd-task-sync-and-wait` 등), Pipelines as Code `Repository` 생성 가능 | CI 도구는 Tekton으로 확정 (6장) |
 | 레지스트리 | 내부 레지스트리만 존재 (외부 노출 주소 없음) | 외부(GitHub Actions 등)에서 이미지 push 불가. 빌드는 클러스터 내부(Tekton `buildah` 또는 BuildConfig)에서 처리 |
-| 모니터링 | UWM용 `ServiceMonitor`(`monitoring.coreos.com`) 권한 없음. Cluster Observability Operator 1.5.5의 `MonitoringStack` · `ServiceMonitor`(`monitoring.rhobs`) 생성 가능 | `team1` 내부에 COO로 Prometheus 띄워서 수집. Grafana는 직접 배포 |
-| 로깅 | OpenShift Logging 6.7.0 · Loki Operator 6.7.0 설치됨. 그룹 `team1`에 `cluster-logging-application-view` 권한 있음 | LokiStack에서 `team1` 앱 로그 조회 가능할 것으로 보임 (첫 배포 후 확인) |
+| 모니터링 | UWM용 `ServiceMonitor`(`monitoring.coreos.com`) 권한 없음. Cluster Observability Operator 1.5.5의 `MonitoringStack` · `ServiceMonitor`(`monitoring.rhobs`) 생성 가능 | 팀 네임스페이스에 COO로 Prometheus 띄워서 수집. Grafana는 직접 배포 |
+| 로깅 | OpenShift Logging 6.7.0 · Loki Operator 6.7.0 설치됨. 그룹 `team1`에 `cluster-logging-application-view` 권한 있음 (세 네임스페이스 모두) | LokiStack에서 앱 로그 조회 가능할 것으로 보임 (첫 배포 후 확인, 7장) |
 | 트레이싱 | Tempo 없음 | 09 트레이싱(P3)은 제외. JSON 로그 `trace_id`는 유지 |
 | 스토리지 | `gp3-csi`(기본) · `gp2-csi`, EBS(단일 노드 마운트), `WaitForFirstConsumer`, 볼륨 확장 가능 | postgres · redis가 이미 `Recreate` 전략이라 문제없음 |
 | 메트릭 API | `metrics.k8s.io` 있음 | HPA 동작 가능 |
 
 ## 2. 계정과 네임스페이스
 
-- 4개 계정 모두 `oc projects` 실행 시 `team1` 하나만 조회된다.
+- 처음에는 4개 계정 모두 `oc projects`에 `team1` 하나만 조회됐다. 2026-11-30 조교가 `team1-dev` · `team1-prod`를 추가해 지금은 세 개가 조회된다.
 - `team1` RoleBinding 현황
   - 그룹 `team1`: `admin`, `cluster-logging-application-view`
   - SA `pipeline`: `edit`, `pipelines-scc-clusterrole`
@@ -38,7 +38,12 @@
   - `system:serviceaccounts:team1`: `system:image-puller`
 - 네임스페이스 라벨: `argocd.argoproj.io/managed-by: openshift-gitops`, Pod Security `baseline`(audit · warn만 적용, enforce 없음)
 - SCC UID 범위: `1000850000/10000`. 컨테이너는 임의 UID로 뜬다 (S2-3에서 임의 UID 동작 확인 완료)
-- 현재 `team1`은 비어 있음 (배포된 리소스 없음)
+- 현재 세 네임스페이스 모두 비어 있음 (배포된 리소스 없음)
+- `team1-dev` · `team1-prod` (조교 생성, 2026-11-30)
+  - RoleBinding이 `team1`과 같다: 그룹 `team1`(`admin`, `cluster-logging-application-view`), SA `pipeline`(`edit`, `pipelines-scc-clusterrole`), Argo CD 컨트롤러 · 서버. 컨트롤러 Role 규칙도 `team1`과 같다
+  - `system:image-puller`는 각자 자기 SA 그룹(`system:serviceaccounts:team1-dev` 등)에만 있다. `team1`에서 빌드한 이미지를 가져오려면 `team1`에서 권한을 따로 줘야 한다 (TODO 3.3)
+  - 라벨: `managed-by: openshift-gitops`, Pod Security `baseline`. `team1`에 있는 `workshop=pnu2026` 라벨은 없다 (7장)
+  - `ResourceQuota` · `LimitRange` 없음
 - Kubernetes v1.35.9 (OpenShift 버전은 `clusterversions` 조회 권한이 없어 확인 못 함)
 
 ## 3. 권한 (`oc auth can-i`, 네임스페이스 `team1`)
@@ -58,6 +63,8 @@
 | no | `create` applications in `openshift-gitops` |
 | no | `patch` namespaces/team1 (네임스페이스 라벨 수정) |
 | no | `list` routes · appprojects · argocds in `openshift-gitops`, `list` clusterversions |
+
+`team1-dev` · `team1-prod`에서도 Deployment · Service · Route · Secret · RoleBinding · MonitoringStack · PipelineRun 생성이 모두 yes로 `team1`과 같다.
 
 GitHub 저장소 `pnu-malhaevoca/studypals` 권한은 **admin**이다 (`gh api`). webhook · Deploy key · Ruleset 직접 설정 가능.
 
@@ -85,7 +92,7 @@ AppProject `team1` 규칙 (Argo CD UI → Settings → Projects → `team1`, 202
 | 항목 | 값 | 의미 |
 | --- | --- | --- |
 | Source repositories | `*` | 모든 저장소 사용 가능 |
-| Destinations | `https://kubernetes.default.svc` / `team1` | 현재 클러스터 `team1`에만 배포 가능 |
+| Destinations | `https://kubernetes.default.svc` / `team1` | 현재는 `team1`에만 배포 가능. `team1-dev` · `team1-prod` 추가를 조교에게 요청함 (반영 대기, 7장) |
 | Cluster resource allow list | 비어 있음 | 클러스터 범위 리소스(Namespace · ClusterRole · ClusterRoleBinding · CRD 등) 배포 불가 |
 | Namespace resource allow list | 비어 있음 | 네임스페이스 리소스 전체 허용 |
 | Namespace resource deny list | `ResourceQuota`, `LimitRange` | 이 둘만 차단. Role · RoleBinding · NetworkPolicy · ServiceMonitor 등 앱 리소스는 모두 허용 |
@@ -109,17 +116,17 @@ Operator와 기동 중인 서버는 없다. `openshift` 네임스페이스에 �
 
 ## 5. 계획에 주는 영향
 
-- **ArgoCD:** Application은 Argo CD UI나 `argocd` CLI로 로그인해 AppProject `team1`에 만든다 (`openshift-gitops` 쪽에 저장됨). Application YAML은 기록용으로 저장소에 남기고 `argocd app create -f`로 등록한다. 실제 생성·동기화는 첫 dev 배포(S2-6)에서 검증한다.
+- **ArgoCD:** Application은 Argo CD UI나 `argocd` CLI로 로그인해 AppProject `team1`에 만든다 (`openshift-gitops` 쪽에 저장됨). 대상 네임스페이스는 dev → `team1-dev`, prod → `team1-prod`. Application YAML은 기록용으로 저장소에 남기고 `argocd app create -f`로 등록한다. 실제 생성·동기화는 첫 dev 배포(S2-6)에서 검증한다.
 - **Helm 차트:** AppProject 제약상 클러스터 범위 리소스(Namespace · ClusterRole 등)와 `ResourceQuota` · `LimitRange`는 차트에서 뺀다. 포함 시 Argo CD 동기화가 거부된다.
-- **dev · prod:** 조교에게 추가 프로젝트(A)를 요청하고, 작업은 A를 가정하고 진행한다 (TODO 3.1). 안 된다고 하면 `team1` 네임스페이스 하나에 Helm 릴리스 2개(B)로 바꾼다 (아래 비교 참고).
+- **dev · prod:** `team1-dev` · `team1-prod`로 나눈다 (확정, 2026-11-30 조교 구성). `team1`은 이미지 빌드(BuildConfig · Tekton)와 CI(Pipelines as Code `Repository`)용으로 쓴다. 그래서 dev · prod는 `team1`의 이미지를 전체 레지스트리 경로로 참조하고, `team1`에서 두 네임스페이스에 `system:image-puller`를 준다. `studyroom-secret`은 두 네임스페이스에 같은 이름으로 따로 만든다 (TODO 3.1 · 3.3).
 - **CI:** Tekton(OpenShift Pipelines) + 내부 레지스트리로 확정한다 (6장 참고). 이미지 빌드는 클러스터 안에서 돌린다.
   - PR 테스트만 GitHub Actions에서 돌리는 건 가능하다 (이미지 push가 없으므로)
   - `api` 통합 테스트는 Testcontainers라 Docker가 필요하다. Tekton에서 돌리려면 postgres · redis sidecar가 있어야 한다 (#8)
-- **모니터링:** COO `MonitoringStack`으로 `team1`에 Prometheus를 띄운다. 수집 대상은 `ServiceMonitor`(`monitoring.rhobs/v1`)로 `api` `:8081/actuator/prometheus`, `vision` `:8000/metrics`이며, Grafana는 직접 배포한다.
+- **모니터링:** COO `MonitoringStack`으로 Prometheus를 띄운다 (어느 네임스페이스에 둘지는 TODO 4.2에서 정한다). 수집 대상은 `ServiceMonitor`(`monitoring.rhobs/v1`)로 `api` `:8081/actuator/prometheus`, `vision` `:8000/metrics`이며, Grafana는 직접 배포한다.
 - **로깅:** 계획대로 LokiStack을 사용한다. `api` · `vision` JSON 로그(#4)를 `| json`으로 필터링한다.
 - **트레이싱:** Tempo가 없어 09 항목은 범위에서 제외한다.
 
-### dev · prod 분리 방식 비교
+### dev · prod 분리 방식 비교 (A로 확정)
 
 | | A. 추가 프로젝트 (예: `team1-dev`, `team1-prod`) | B. `team1` 하나에 Helm 릴리스 2개 |
 | --- | --- | --- |
@@ -138,11 +145,11 @@ B에서 섞이는 곳 (현재 `k8s/` 기준)
 - postgres · redis와 PVC도 릴리스마다 따로 둬야 dev 데이터가 prod에 섞이지 않는다
 - 관리자 대시보드의 [방 죽이기] 같은 버튼이 의도한 릴리스의 파드만 고르도록 라벨로 걸러야 한다
 
-A에서 조교에게 부탁할 두 가지 (둘 다 필요하고, 둘 다 팀 계정으로는 할 수 없다)
+A에 필요했던 두 가지 (둘 다 팀 계정으로는 할 수 없어 조교에게 요청했다. 라벨은 반영됐고 Destination은 반영 대기)
 - **`argocd.argoproj.io/managed-by` 라벨 (쿠버네티스 쪽):** 이 라벨이 붙으면 GitOps Operator가 그 네임스페이스에 Argo CD 컨트롤러 권한(`team1`에 있는 Role)을 만든다. 없으면 Argo CD가 리소스를 실제로 만들 수 없다
 - **AppProject `team1`의 Destination 추가 (Argo CD 쪽):** Argo CD 자체 규칙에서 그 네임스페이스로 배포를 허용한다. 지금은 `team1`만 허용돼 있어서, 없으면 Application 생성이 거부된다
 
-결론: 조교에게 A를 요청하고, 작업은 A를 가정하고 진행한다 (TODO 3.1). B로 바뀌면 위 "B에서 섞이는 곳"을 차트에서 고친다 (이름 템플릿 `{{ .Release.Name }}`, 릴리스 라벨, nginx 설정 ConfigMap, Secret 이름).
+결론: A로 확정했다 (2026-11-30 조교가 `team1-dev` · `team1-prod` 구성). 위 "B에서 섞이는 곳"은 A를 고른 이유로 남겨 둔다.
 
 ## 6. CI 도구로 Tekton을 고른 이유
 
@@ -179,10 +186,10 @@ PRD 13장에서 S2-1 권한 확인 후 CI 도구를 확정하기로 했고, 이�
 
 ## 7. 남은 확인
 
-- [ ] **Argo CD 첫 동기화 (필수):** 첫 dev 배포(S2-6, TODO 3.2) 때 AppProject `team1`로 Application을 실제로 만들어 동기화되는지 확인한다. 처음에는 수동 동기화로 시작한다
-- [ ] **dev · prod 프로젝트:** 조교에게 메일로 문의했다 (2026-11-30, 답변 대기). `team1-dev` · `team1-prod`를 `team1`과 같은 설정으로 만들어 달라고 요청했고, 최소 필요 항목으로 `argocd.argoproj.io/managed-by` 라벨, AppProject `team1`의 Destination 추가, 그룹 `team1` 권한(`admin` · `cluster-logging-application-view`)을 적었다. 안 되면 `team1` 하나에 Helm 릴리스 2개로 바꾼다 (비교는 5장)
-- [ ] **부하 테스트 상한:** 같은 메일로 문의했다 (답변 대기). 동시 가상 사용자 수 · 파드 수 · 테스트 시간 상한과 피할 시간대
+- [ ] **Argo CD 첫 동기화 (필수):** 첫 dev 배포(S2-6, TODO 3.2) 때 AppProject `team1`로 `team1-dev` 대상 Application을 실제로 만들어 동기화되는지 확인한다. 처음에는 수동 동기화로 시작한다
+- [ ] **AppProject Destination 반영:** 조교가 반영하면 Argo CD UI → Settings → Projects → `team1` → Destinations에 `team1` · `team1-dev` · `team1-prod` 세 줄이 보이는지 확인한다 (2026-11-30 재요청. 팀 계정으로는 수정 불가)
+- [ ] **부하 테스트 상한:** 같은 메일로 문의했지만 답변에 없었다. 시연 전에 다시 문의한다 (동시 가상 사용자 수 · 파드 수 · 테스트 시간 상한과 피할 시간대)
 - [ ] **COO MonitoringStack:** 실제로 만들어 Prometheus가 뜨는지, 리소스를 얼마나 쓰는지 확인한다 (TODO 4.2)
 - [ ] **UWM 활성 여부 (선택):** 웹 콘솔 Observe → Metrics에서 `team1` 메트릭이 조회되는지 본다. Argo CD는 UWM `ServiceMonitor`도 만들 수 있어서, UWM이 켜져 있고 조교가 허용하면 COO 대신 쓸 수도 있다 (TODO 4.2)
-- [ ] **LokiStack 조회:** 첫 배포 후 웹 콘솔 Observe → Logs에서 `team1` 앱 로그가 보이는지 확인한다 (TODO 4.3)
-- [ ] **restricted-v2 SCC:** 첫 dev 배포 때 모든 파드가 그대로 뜨는지 확인한다
+- [ ] **LokiStack 조회:** 첫 배포 후 웹 콘솔 Observe → Logs에서 `team1-dev` · `team1-prod` 앱 로그가 보이는지 확인한다. 새 네임스페이스에는 `team1`에 있는 `workshop=pnu2026` 라벨이 없으므로, 로그가 안 보이면 이 라벨이 로그 수집 대상 선택에 쓰이는지 조교에게 문의한다 (TODO 4.3)
+- [ ] **restricted-v2 SCC:** 첫 dev 배포(`team1-dev`) 때 모든 파드가 그대로 뜨는지 확인한다
