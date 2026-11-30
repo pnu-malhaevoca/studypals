@@ -11,7 +11,7 @@ StudyPals 팀 브랜치 · 커밋 · PR · 배포 규칙. GitOps 배포 환경�
 # 클론 후 최초 1회: 커밋 훅 활성화
 git config core.hooksPath .githooks
 
-# 이슈 #12(Feature) 생성 후
+# 이슈 "[FEATURE] 버전 API 추가"(#12) 생성 후 — 이슈 · 브랜치 · PR은 같은 설명을 쓴다
 git switch main && git pull
 git switch -c "Feature/#12_버전-API-추가"
 git commit -m "feat : /api/version 엔드포인트 추가"
@@ -34,6 +34,20 @@ git push -u origin "Feature/#12_버전-API-추가"
 - 타입은 이슈 템플릿과 맞춰 `Feature` · `Bug` · `Refactor` (첫 글자 대문자)
 - `#이슈번호_` 뒤에 설명 붙이고 띄어쓰기는 `-`로 쓴다
 - 예: `Feature/#12_버전-API-추가`, `Bug/#20_하트비트-15초-공백-수정`, `Refactor/#31_방-목록-캐시-분리`
+
+### 이슈 · 브랜치 · PR 이름 맞추기
+
+이슈 제목의 설명을 브랜치와 PR에 그대로 쓴다. PR 검사가 셋이 맞는지 확인한다.
+
+| | 형식 | 예 |
+|---|---|---|
+| 이슈 | `[TYPE] 설명` (이슈 템플릿 머리말 그대로) | `[FEATURE] 버전 API 추가` |
+| 브랜치 | `Type/#이슈번호_설명` (띄어쓰기 → `-`) | `Feature/#12_버전-API-추가` |
+| PR | `Type/#이슈번호 설명` | `Feature/#12 버전 API 추가` |
+
+- 설명에는 `-` · `_`를 쓰지 않는다. 띄어쓰기와 구분이 안 돼서 PR 제목에서 공백으로 바뀐다.
+- git 브랜치 이름에 못 쓰는 문자(`~ ^ : ? * [ \`)도 설명에 넣지 않는다.
+- 이슈 제목을 나중에 고쳤다면 PR 제목을 다시 저장하거나 새로 push해서 검사를 다시 돌린다 (이슈 수정만으로는 검사가 다시 돌지 않는다).
 
 **`develop` 안 쓰는 이유:** dev/prod 분리는 브랜치가 아니라 `values-dev.yaml` · `values-prod.yaml` 파일로 한다([PRD.md 7.2](PRD.md#72-배포-흐름)). `main` 머지 = dev 자동 배포라 `develop`을 두면 배포 단계만 늘어나고 하루 10회 배포 목표(M2)에도 안 맞는다.
 
@@ -74,7 +88,7 @@ deploy : dev 이미지 태그 a1b2c3d
 
 ## 3. PR · 리뷰
 
-- **PR 제목:** 브랜치 이름에서 `_` · `-`를 띄어쓰기로 바꾼 것 (예: `Feature/#12_버전-API-추가` → `Feature/#12 버전 API 추가`). PR 검사가 정확히 일치하는지 확인하고, 제목을 고치면 검사가 다시 돈다. GitHub Revert 버튼으로 만든 PR만 자동 제목(`Revert ...`)을 그대로 쓴다.
+- **PR 제목:** 브랜치 이름에서 `_` · `-`를 띄어쓰기로 바꾼 것 (예: `Feature/#12_버전-API-추가` → `Feature/#12 버전 API 추가`, 1장 표). PR 검사가 정확히 일치하는지 확인하고, 제목을 고치면 검사가 다시 돈다. GitHub Revert 버튼으로 만든 PR만 자동 제목(`Revert ...`)을 그대로 쓴다.
 - 본문은 PR 템플릿 양식대로 채우고 `close: #이슈번호`로 이슈 연결한다.
 - **리뷰어 1명 이상 approve 후 작성자가 직접 머지한다.**
 - approve 받은 뒤 추가 커밋을 올려도 재승인 없이 머지할 수 있다. 다만 리뷰 반영 수준을 넘어가는 큰 수정이면 다시 봐달라고 요청한다.
@@ -97,7 +111,7 @@ flowchart LR
     P -->|"ArgoCD"| PROD["ROSA prod"]
 ```
 
-1. **PR 오픈 시** GitHub Actions `PR 규칙 검사`가 브랜치명, PR 제목, 커밋 메시지, Co-authored-by를 확인한다. Tekton CI 붙으면 `./gradlew test`, `pytest`, Containerfile 빌드 체크도 같이 돈다.
+1. **PR 오픈 시** GitHub Actions `PR 규칙 검사`가 브랜치명, PR 제목, 이슈 제목, 커밋 메시지, Co-authored-by를 확인한다. Tekton CI 붙으면 `./gradlew test`, `pytest`, Containerfile 빌드 체크도 같이 돈다.
 2. **`main` 머지 시** Tekton이 `main` 최신 SHA 태그로 이미지를 빌드·푸시하고, `values-dev.yaml` 태그를 바꾸는 `deploy : dev 이미지 태그 <SHA>` 커밋을 `main`에 바로 올린다. ArgoCD가 이걸 보고 dev를 맞춘다.
    - `deploy` 커밋은 코드 변경이 아니므로 CI 트리거에서 제외해 무한 빌드를 막는다.
    - CI는 `main` 보호 규칙을 우회해 push해야 하므로 Ruleset Bypass에 등록된 **Deploy key**(쓰기 권한 SSH 키)를 쓴다 (5장 참고). 개인 토큰(PAT)은 Bypass 대상이 아니라서 push가 막힌다. 머지가 겹쳐 push 거절당하면 `git pull --rebase` 후 다시 올리고 `--force`는 안 쓴다.
@@ -112,7 +126,7 @@ flowchart LR
 | 장치 | 막는 것 | 설정 |
 |---|---|---|
 | 로컬 훅 `.githooks/commit-msg` | 커밋 형식 위반, Co-authored-by | 클론 후 `git config core.hooksPath .githooks` |
-| `PR 규칙 검사` (`.github/workflows/pr-rules.yml`) | 브랜치명, PR 제목, 커밋 메시지, Co-authored-by | 자동 (`main` 대상 PR) |
+| `PR 규칙 검사` (`.github/workflows/pr-rules.yml`) | 브랜치명, PR 제목, 이슈 제목, 커밋 메시지, Co-authored-by | 자동 (`main` 대상 PR) |
 | `main` 브랜치 보호 | 직접 push, approve 없는 머지, 체크 실패 PR 머지 | 아래 표 |
 
 `main` 브랜치 보호 (Settings → Rules → Rulesets)
