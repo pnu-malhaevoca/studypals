@@ -17,7 +17,7 @@ git switch -c "Feature/#12_버전-API-추가"
 git commit -m "feat : /api/version 엔드포인트 추가"
 git push -u origin "Feature/#12_버전-API-추가"
 
-# PR 제목: Feature/#12 /api/version 엔드포인트 추가
+# PR 제목: Feature/#12 버전 API 추가  (브랜치 이름의 _ · -를 띄어쓰기로)
 # 리뷰어 1명 approve → 작성자가 직접 머지 (merge commit 또는 rebase)
 ```
 
@@ -74,7 +74,7 @@ deploy : dev 이미지 태그 a1b2c3d
 
 ## 3. PR · 리뷰
 
-- **PR 제목:** `타입/#이슈번호 설명` (예: `Feature/#12 /api/version 엔드포인트 추가`)
+- **PR 제목:** 브랜치 이름에서 `_` · `-`를 띄어쓰기로 바꾼 것 (예: `Feature/#12_버전-API-추가` → `Feature/#12 버전 API 추가`). PR 검사가 정확히 일치하는지 확인하고, 제목을 고치면 검사가 다시 돈다. GitHub Revert 버튼으로 만든 PR만 자동 제목(`Revert ...`)을 그대로 쓴다.
 - 본문은 PR 템플릿 양식대로 채우고 `close: #이슈번호`로 이슈 연결한다.
 - **리뷰어 1명 이상 approve 후 작성자가 직접 머지한다.**
 - approve 받은 뒤 추가 커밋을 올려도 재승인 없이 머지할 수 있다. 다만 리뷰 반영 수준을 넘어가는 큰 수정이면 다시 봐달라고 요청한다.
