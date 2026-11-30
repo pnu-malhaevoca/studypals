@@ -100,7 +100,7 @@ flowchart LR
 1. **PR 오픈 시** GitHub Actions `PR 규칙 검사`가 브랜치명, PR 제목, 커밋 메시지, Co-authored-by를 확인한다. Tekton CI 붙으면 `./gradlew test`, `pytest`, Containerfile 빌드 체크도 같이 돈다.
 2. **`main` 머지 시** Tekton이 `main` 최신 SHA 태그로 이미지를 빌드·푸시하고, `values-dev.yaml` 태그를 바꾸는 `deploy : dev 이미지 태그 <SHA>` 커밋을 `main`에 바로 올린다. ArgoCD가 이걸 보고 dev를 맞춘다.
    - `deploy` 커밋은 코드 변경이 아니므로 CI 트리거에서 제외해 무한 빌드를 막는다.
-   - CI는 `main` 보호 규칙을 우회해 push해야 하므로 **GitHub App 토큰**이나 **Bypass 권한이 있는 머신 계정(Team/Role)**을 쓴다 (5장 참고). 머지가 겹쳐 push 거절당하면 `git pull --rebase` 후 다시 올리고 `--force`는 안 쓴다.
+   - CI는 `main` 보호 규칙을 우회해 push해야 하므로 Ruleset Bypass에 등록된 **Deploy key**(쓰기 권한 SSH 키)를 쓴다 (5장 참고). 개인 토큰(PAT)은 Bypass 대상이 아니라서 push가 막힌다. 머지가 겹쳐 push 거절당하면 `git pull --rebase` 후 다시 올리고 `--force`는 안 쓴다.
    - CI 구축 전에는 `oc start-build`로 빌드한 뒤 같은 `deploy` 커밋을 `Release/dev-<SHA>` 브랜치 PR로 올린다.
 3. **prod 승격:** Sprint 2에는 `Release/prod-<SHA>` 브랜치에서 `deploy : prod 이미지 태그 <SHA>` 커밋을 PR로 올려 approve 받아 머지한다. Sprint 3부터는 dev 스모크 테스트(`/api/healthz`, `/api/version`) 통과 시 CI가 자동으로 올린다.
 4. **롤백:** 문제 된 `deploy` 커밋을 `git revert`해서 `Release/{dev|prod}-<돌아갈 SHA>` 브랜치로 PR 올린다. ArgoCD가 이전 태그로 되돌린다.
@@ -122,11 +122,11 @@ flowchart LR
 | Require a pull request before merging | 켜기, Required approvals **1**, Allowed merge methods: Merge · Rebase. Dismiss stale approvals는 끄기 (approve 후 추가 커밋 시 재승인 불필요) |
 | Require status checks to pass | `rules` (PR 규칙 검사). Tekton CI 추가 시 같이 넣음 |
 | Block force pushes, Restrict deletions | 켜기 |
-| Bypass list | CI가 `deploy` 커밋을 올릴 때 쓸 **GitHub App** 또는 **Bypass 권한이 있는 Team/Role(머신 계정)**. 일반 Deploy key는 Rulesets Bypass 목록에 직접 넣을 수 없음 |
+| Bypass list | **Deploy key**. CI가 `deploy` 커밋을 `main`에 바로 올릴 때만 쓴다. 키는 CI 구축 때 Settings → Deploy keys에 쓰기 권한으로 등록하고, 개인키는 Tekton Secret으로만 보관한다 |
 
 저장소 설정 (Settings → General → Pull Requests)
 
 - Allow merge commits · Allow rebase merging 켜고, Allow squash merging 끄기
 - Automatically delete head branches 켜기
 
-2026-11-30 기준 Ruleset(`main 보호`) 적용 상태. 관리자도 우회 불가로 잠가둬서 본인 PR도 팀원 1명 approve 받아야 머지된다.
+2026-11-30 기준 Ruleset(`main 보호`) 적용 상태. 관리자도 우회 불가로 잠가둬서 본인 PR도 팀원 1명 approve 받아야 머지된다. 우회는 CI용 Deploy key만 허용한다.
