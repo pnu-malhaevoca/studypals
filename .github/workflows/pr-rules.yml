@@ -1,0 +1,54 @@
+name: PR 규칙 검사
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: 브랜치 이름 확인
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          if printf '%s\n' "$BRANCH" | grep -qE '^((Feature|Bug|Refactor)/#[0-9]+_[^[:space:]]+|Release/(dev|prod)-[0-9a-f]{7,40}|revert-[0-9]+-.+)$'; then
+            echo "통과: $BRANCH"
+          else
+            echo "::error::브랜치 이름 규칙 위반: $BRANCH (예: Feature/#12_버전-API-추가, docs/CONTRIBUTING.md 참고)"
+            exit 1
+          fi
+
+      - name: PR 제목 확인
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if printf '%s\n' "$TITLE" | grep -qE '^((Feature|Bug|Refactor)/#[0-9]+ .+|Release/(dev|prod)-[0-9a-f]{7,40}.*|Revert .+)$'; then
+            echo "통과: $TITLE"
+          else
+            echo "::error::PR 제목 규칙 위반: $TITLE (예: Feature/#12 /api/version 엔드포인트 추가, docs/CONTRIBUTING.md 참고)"
+            exit 1
+          fi
+
+      - name: 커밋 메시지 및 Co-authored-by 확인
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          status=0
+          # base.sha는 PR 이후 main이 앞서 나가면 갱신 안 될 수 있어 origin/main 기준으로 잡는다
+          for sha in $(git rev-list "origin/$BASE_REF..$HEAD_SHA"); do
+            git log -1 --format=%B "$sha" > "$RUNNER_TEMP/msg"
+            if ! sh .githooks/commit-msg "$RUNNER_TEMP/msg"; then
+              echo "::error::커밋 ${sha:0:7} 규칙 위반. git rebase -i로 메시지 수정 필요"
+              status=1
+            fi
+          done
+          exit $status
