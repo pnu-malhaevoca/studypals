@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  issues: read
 
 jobs:
   rules:
@@ -49,6 +50,33 @@ jobs:
             echo "통과: $TITLE"
           else
             echo "::error::PR 제목 규칙 위반: '$TITLE' → '$expected_desc' 로 바꿔 주세요 (docs/CONTRIBUTING.md 3장)"
+            exit 1
+          fi
+
+      - name: 이슈 제목 확인
+        env:
+          BRANCH: ${{ github.head_ref }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$BRANCH" in
+            Feature/\#* | Bug/\#* | Refactor/\#*) ;;
+            *) echo "이슈와 연결하지 않는 브랜치라 건너뜀: $BRANCH"; exit 0 ;;
+          esac
+          # Feature/#12_버전-API-추가 → 이슈 #12 제목은 "[FEATURE] 버전 API 추가"
+          type="${BRANCH%%/*}"
+          rest="${BRANCH#*/#}"
+          num="${rest%%_*}"
+          desc="${rest#*_}"
+          expected="[$(printf '%s' "$type" | tr '[:lower:]' '[:upper:]')] ${desc//[_-]/ }"
+          if ! actual=$(gh api "repos/$REPO/issues/$num" --jq .title); then
+            echo "::error::이슈 #$num 을 찾을 수 없습니다. 브랜치의 이슈 번호를 확인해 주세요"
+            exit 1
+          fi
+          if [ "$actual" = "$expected" ]; then
+            echo "통과: #$num $actual"
+          else
+            echo "::error::이슈 #$num 제목 규칙 위반: '$actual' → '$expected' 로 맞춰 주세요 (docs/CONTRIBUTING.md 1장)"
             exit 1
           fi
 
