@@ -3,6 +3,8 @@ name: PR 규칙 검사
 on:
   pull_request:
     branches: [main]
+    # edited: PR 제목을 고치면 검사를 다시 돌린다
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -28,12 +30,25 @@ jobs:
 
       - name: PR 제목 확인
         env:
+          BRANCH: ${{ github.head_ref }}
           TITLE: ${{ github.event.pull_request.title }}
         run: |
-          if printf '%s\n' "$TITLE" | grep -qE '^((Feature|Bug|Refactor)/#[0-9]+ .+|Release/(dev|prod)-[0-9a-f]{7,40}.*|Revert .+)$'; then
+          case "$BRANCH" in
+            revert-*)
+              # GitHub Revert 버튼이 만든 PR은 자동 제목("Revert ...") 그대로 둔다
+              expected_desc="Revert ..."
+              printf '%s\n' "$TITLE" | grep -qE '^Revert .+' && ok=1 || ok=0
+              ;;
+            *)
+              # 브랜치 이름의 _ · - 를 띄어쓰기로 바꾼 것이 PR 제목 (Feature/#12_버전-API-추가 → Feature/#12 버전 API 추가)
+              expected_desc="${BRANCH//[_-]/ }"
+              [ "$TITLE" = "$expected_desc" ] && ok=1 || ok=0
+              ;;
+          esac
+          if [ "$ok" = 1 ]; then
             echo "통과: $TITLE"
           else
-            echo "::error::PR 제목 규칙 위반: $TITLE (예: Feature/#12 /api/version 엔드포인트 추가, docs/CONTRIBUTING.md 참고)"
+            echo "::error::PR 제목 규칙 위반: '$TITLE' → '$expected_desc' 로 바꿔 주세요 (docs/CONTRIBUTING.md 3장)"
             exit 1
           fi
 
