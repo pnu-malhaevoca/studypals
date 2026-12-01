@@ -44,27 +44,46 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 @SpringBootTest
-@Testcontainers
 class StudyPalsIntegrationTest {
 
-    @Container
+    // PR 파이프라인(Tekton) 파드에는 Docker가 없어서 Testcontainers를 쓸 수 없다.
+    // TEST_DB_URL이 있으면 sidecar로 띄운 PostgreSQL · Redis에 붙고, 없으면 Testcontainers로 띄운다.
+    private static final String EXTERNAL_DB_URL = System.getenv("TEST_DB_URL");
+
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
 
-    @Container
     static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine")
             .withExposedPorts(6379);
 
     @DynamicPropertySource
     static void registerProperties(final DynamicPropertyRegistry registry) {
+        if (EXTERNAL_DB_URL != null) {
+            // 테스트용 application.yml이 main 설정을 가리므로 접속 정보를 여기서 모두 넣는다.
+            registry.add("spring.datasource.url", () -> EXTERNAL_DB_URL);
+            registry.add("spring.datasource.username", () -> requiredEnv("TEST_DB_USERNAME"));
+            registry.add("spring.datasource.password", () -> requiredEnv("TEST_DB_PASSWORD"));
+            registry.add("spring.data.redis.host", () -> requiredEnv("TEST_REDIS_HOST"));
+            registry.add("spring.data.redis.port", () -> requiredEnv("TEST_REDIS_PORT"));
+            return;
+        }
+        // 컨테이너는 테스트 JVM이 끝날 때 Testcontainers(Ryuk)가 정리한다.
+        POSTGRES.start();
+        REDIS.start();
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+    }
+
+    private static String requiredEnv(final String name) {
+        final String value = System.getenv(name);
+        if (value == null || value.isBlank()) {
+            throw new IllegalStateException("TEST_DB_URL을 쓰려면 " + name + " 환경변수도 필요합니다.");
+        }
+        return value;
     }
 
     @Autowired
