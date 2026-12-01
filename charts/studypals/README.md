@@ -14,10 +14,19 @@
 기존 nginx 이미지가 `studyroom-api` · `studyroom-vision` 이름을 사용하므로 이름을 유지한다.
 **네임스페이스 하나에 이 차트 릴리스 하나만 설치한다.** 환경은 릴리스 이름이 아니라 네임스페이스로 분리한다.
 HPA가 켜진 vision Deployment에는 `replicas`를 쓰지 않아 Helm/ArgoCD가 HPA의 조정을 덮어쓰지 않는다.
+vision은 종료 전 5초 동안 Service 엔드포인트 변경 전파를 기다린다.
 web은 종료 전 10초 동안 엔드포인트 변경 전파를 기다리고 `nginx -s quit`으로 기존 요청을 마친다.
 종료 유예는 60초다. `maxUnavailable: 0`과 함께 설정해도 실제 무중단 여부는 환경별로 측정해야 한다.
 근거: [Kubernetes Pod 종료](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination),
 [nginx graceful shutdown](https://nginx.org/en/docs/control.html).
+
+API Pod 템플릿의 `checksum/config`는 렌더링된 ConfigMap을 해시한다.
+`config.COOKIE_SECURE` · `config.DB_HOST` 등을 바꾸면 Pod 템플릿도 바뀌어 기존 API 파드가 새 설정으로 교체된다.
+차트 밖에서 관리하는 Secret의 값 변경에는 이 체크섬이 적용되지 않는다.
+
+api PDB가 켜져 있으면 `minAvailable`은 0 이상의 정수이며 `api.replicas`보다 작아야 한다.
+조건을 만족하지 않으면 렌더링을 실패시켜 자발적 중단이 모두 차단되는 설정을 예방한다.
+단일 API 파드를 운영하려면 `api.pdb.enabled: false` 또는 의도에 맞는 `minAvailable: 0`을 설정한다.
 
 차트가 만들지 않는 리소스:
 
@@ -26,8 +35,13 @@ web은 종료 전 10초 동안 엔드포인트 변경 전파를 기다리고 `ng
 - BuildConfig / ImageStream: `team1`에서 기존 `k8s/buildconfig.yaml`로 관리한다.
 - 이미지 pull 권한, ArgoCD Application, CI 파이프라인: 별도 구성이다.
 
-`values-*.yaml`의 `latest`는 최초 설정용이다. 재현 가능한 배포·승격은 실제 빌드한 커밋 SHA 태그로 바꿔 커밋한다.
+공통 `values.yaml`의 `latest`는 초기 기본값이다. dev/prod values에는 dev에서 검증한 SHA 태그 `"2a08326"`을 명시했다.
+prod 승격 시에는 검증한 이미지 태그를 고정해 커밋한다.
 태그만 만드는 것으로 이미지가 빌드되지는 않는다. 차트 버전과 애플리케이션 이미지 버전도 서로 다를 수 있다.
+
+**YAML의 이미지 태그에는 항상 따옴표를 쓴다.** `tag: 1234567`, `tag: 1234e56`, `tag: 0123456`처럼
+따옴표 없는 값은 Helm의 YAML 파싱에서 숫자·지수·8진수로 변형될 수 있어 렌더링 단계에서 거부한다.
+`tag: "1234567"`처럼 작성하고 CLI에서도 `--set-string api.image.tag=1234567`을 사용한다.
 
 ## 1. 로컬 테스트 (클러스터 불필요)
 
@@ -49,15 +63,24 @@ python3 -m venv /tmp/studypals-helm-tests
 /tmp/studypals-helm-tests/bin/python -m unittest discover -s tests/helm -v
 ```
 
-기대 결과: lint 모두 성공, 테스트 8개 통과. Helm 경로가 PATH에 없으면 테스트 실행 시 `HELM_BIN=/경로/helm`을 지정한다.
+기대 결과: lint 모두 성공, 테스트 21개 통과. Helm 경로가 PATH에 없으면 테스트 실행 시 `HELM_BIN=/경로/helm`을 지정한다.
 테스트는 다음을 확인한다.
 
 - dev/prod 리소스 구성, 외부에서 관리할 리소스가 포함되지 않는지
 - 이미지 태그 → `APP_VERSION`, SHA 태그/명시적 SHA → `GIT_SHA` 주입
-- 숫자로만 된 이미지 태그도 Kubernetes 환경변수에서는 문자열인지
+- 실제 values 파일의 따옴표 없는 숫자·지수·8진수 태그 거부 및 따옴표 있는 태그·버전 환경변수 보존
+- ConfigMap 변경 시 API 체크섬이 바뀌고 관련 없는 변경에는 유지되는지
+- prod SHA 태그 고정, PDB와 레플리카 수 검증, Redis probe의 환경변수 기반 인증
 - Service selector/포트, ConfigMap/Secret/PVC/Route 참조
 - 롤링 설정, PDB, 리소스 한도, OpenShift 보안 설정 유지
 - HPA 활성·비활성 및 환경별 override 반영
+- 롤링 측정의 502/503·네트워크 오류·본문 읽기 실패·잘못된 health 응답 구분 및 실패 집계
+
+최적화 모드에서도 잘못된 HTTP/health 응답이 실패로 집계되는지 확인할 수 있다.
+
+```bash
+/tmp/studypals-helm-tests/bin/python -O -m unittest discover -s tests/helm -v
+```
 
 로컬 렌더링 성공은 ROSA API 지원, 권한, 이미지 pull, SCC admission, 볼륨 생성, 애플리케이션 기동 성공을 보장하지 않는다.
 이는 아래 서버 검증과 실제 배포에서 확인한다.
@@ -120,7 +143,7 @@ oc apply -n team1-dev -f k8s/secret.yaml
 ## 3. 서버 검증 → dev 설치
 
 배포할 태그를 `values-dev.yaml`에 기록한 뒤 같은 설정으로 순서대로 실행한다.
-첫 배포 시 `latest`로 기동 확인은 가능하지만, 버전 추적·롤백 검증에는 SHA 태그가 필요하다.
+dev 최초 기동 확인에 `latest`를 사용하더라도, 버전 추적·롤백 검증과 prod 승격에는 검증한 SHA 태그를 사용한다.
 
 ```bash
 helm template studypals-dev charts/studypals \
@@ -212,6 +235,9 @@ python3 tests/helm/check_rollout.py --duration 90 \
 
 이 스크립트는 읽기 전용이며 `/`와 `/api/healthz`를 0.5초 간격으로 확인한다.
 TLS 검증을 유지하고 요청 시간 제한은 5초다. `failures`와 `errors`가 모두 0이어야 성공(종료 코드 0)이다.
+실패에는 예외 이름과 `message`를 기록하고, HTTP 응답을 받았다면 `status_code`도 기록한다.
+`stage`는 요청 및 헤더 수신(`request`), HTTP 상태 확인(`response`), 본문 수신(`read`),
+health 내용 검증(`validate`)을 구분한다. 예를 들어 502/503은 `response` 단계와 해당 상태 코드로 기록된다.
 고부하 상황이나 실제 사용자 세션 유지까지 보장하는 부하 테스트는 아니다.
 
 PR에는 lint/자동 테스트 결과, 서버 dry-run 결과, 배포 namespace·실제 태그,
@@ -244,3 +270,11 @@ ArgoCD 연결 이후에는 Git의 values 변경으로 배포한다. 승격·Git 
 최초 조회 시 `team1`에 BuildConfig/ImageStreamTag가 없고, `team1-dev`에 애플리케이션 리소스와
 `studyroom-secret`이 없었다. 신규 dev 배포로 검증했으며, dev에는 스모크 테스트 계정 2개와
 비활성 테스트 방 1개가 남아 있다. 비밀값·세션 쿠키는 문서나 저장소에 기록하지 않았다.
+
+## 리뷰 반영 검증 (2026-12-01)
+
+- values 파일의 숫자 태그 오류를 차단하고, ConfigMap 변경 시 API 롤아웃 체크섬 추가
+- prod 이미지 태그 `"2a08326"` 고정, vision 종료 전 대기 및 Redis probe 환경변수 인증 적용
+- PDB의 레플리카 수 검증과 롤링 측정의 상태 코드·오류 메시지·명시적 실패 처리 추가
+- dev/prod strict lint 및 렌더링, 회귀 테스트 21개와 Python `-O` 모드 검증
+- 이 항목은 로컬 검증 기록이며, 위 11월 30일 클러스터 검증 기록과 구분한다

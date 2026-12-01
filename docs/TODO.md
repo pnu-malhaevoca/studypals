@@ -57,10 +57,10 @@
 
 ### 3.1 Helm 차트 패키징 (`S2-4`) — 팀원B
 - [x] **`charts/studypals/` 차트 생성:** `k8s/`의 운영 리소스를 Helm 템플릿으로 이전 (`BuildConfig` · `ImageStream` 및 외부 Secret 제외)
-- [x] **`web` · `vision` 롤링 설정:** `studyroom-web`을 `replicas: 2`로 늘리고, `web` · `vision`에 `rollingUpdate.maxUnavailable: 0` 추가. web 종료 전 10초 대기·nginx graceful shutdown 및 종료 유예 60초 설정
-- [x] **`PodDisruptionBudget` 추가:** `studyroom-api`용 PDB(`minAvailable: 1`) 추가
+- [x] **`web` · `vision` 롤링 설정:** `studyroom-web`을 `replicas: 2`로 늘리고, `web` · `vision`에 `rollingUpdate.maxUnavailable: 0` 추가. web 종료 전 10초 대기·nginx graceful shutdown 및 종료 유예 60초, vision 종료 전 5초 대기 설정
+- [x] **`PodDisruptionBudget` 추가:** `studyroom-api`용 PDB(`minAvailable: 1`) 추가. 활성 시 `api.replicas > minAvailable` 검증
 - [x] **환경 분리:** `values-dev.yaml` · `values-prod.yaml` 작성 (이미지 태그, 레플리카 수, Route 호스트, 리소스 override 지원; 비밀값은 Secret 외부 관리 유지). `team1` 빌드 이미지 전체 경로 참조, 배포 대상 `team1-dev` · `team1-prod`
-- [x] **로컬 검증:** dev/prod `helm lint --strict`, `helm template` 및 렌더링 자동 테스트 8개 통과. [검증 가이드](../charts/studypals/README.md)
+- [x] **로컬 검증:** dev/prod `helm lint --strict`, `helm template` 및 회귀 테스트 21개 통과. 리뷰 후 숫자 태그 거부·ConfigMap 체크섬·PDB 경계 조건·롤링 오류 기록 및 Python `-O` 검증 보강. [검증 가이드](../charts/studypals/README.md)
 - [x] **#5 환경변수 설정 구현:** API Deployment `env`로 `APP_VERSION` · `GIT_SHA` 주입. SHA 태그 자동 사용, 다른 태그는 `api.gitSha`로 명시
 - [x] **서버 검증:** `team13` 계정으로 `team1-dev` 대상 리소스 16개 `oc apply --dry-run=server` 통과
 - [x] **실제 클러스터 배포:** `team1`에서 소스 SHA `2a08326`의 web/api/vision 빌드·태깅, `team1-dev` 이미지 pull 권한·외부 Secret 준비 후 Helm 설치 성공. Deployment 5개 가용, PVC 2개 Bound, 전체 Pod `restricted-v2`, Route 및 API/vision health 200 확인

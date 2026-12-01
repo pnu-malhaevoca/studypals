@@ -1,5 +1,6 @@
 # One release per namespace: service names are shared with the nginx image.
 # Namespace, Secret, BuildConfig and ImageStream are managed outside this chart.
+# Quote image tags in YAML, including numeric-only and exponent-like SHA tags.
 existingSecret: studyroom-secret
 
 config:
@@ -40,6 +41,7 @@ api:
   replicas: 2
   pdb:
     enabled: true
+    # Non-negative integer strictly smaller than api.replicas when enabled.
     minAvailable: 1
   resources:
     requests:
