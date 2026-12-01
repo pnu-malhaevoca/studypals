@@ -17,6 +17,12 @@ public class RoomFixture {
                 .build();
     }
 
+    public static Room createPublicRoom(final Long roomId, final Long ownerId) {
+        final Room room = createPublicRoom(ownerId);
+        ReflectionTestUtils.setField(room, "id", roomId);
+        return room;
+    }
+
     public static Room createPrivateRoom(final Long ownerId, final String code) {
         return Room.builder()
                 .ownerId(ownerId)
