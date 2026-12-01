@@ -2,7 +2,7 @@
 
 중간 과제 StudyPals(`iot-container-assignment/students/202355536/`)를 기말 팀 프로젝트(트랙 B)에서 쓸 수 있게 옮기는 첫 단계다. 화면과 기능은 그대로 두고 다음 세 가지를 바꾼다.
 
-1. api를 Python 표준 라이브러리 서버에서 **Spring Boot**로 다시 작성한다. 코드 구성과 DB 설계는 **PNUops(opus-backend)**를 따른다.
+1. api를 Python 표준 라이브러리 서버에서 **Spring Boot**로 다시 작성한다.
 2. 저장소를 Redis 하나에서 **PostgreSQL(영구 데이터) + Redis(실시간·임시 데이터)**로 나눈다.
 3. 브라우저에서 돌던 얼굴 감지를 **서버의 vision 서비스**로 옮긴다.
 
@@ -17,8 +17,8 @@ CI/CD, Helm, ArgoCD, api HPA, 모니터링·로깅은 이 계획 다음 단계�
 | 항목 | 결정 |
 |---|---|
 | 레포 | `studypals` 하나에 api·vision·web·k8s를 함께 둔다 |
-| api | Spring Boot 3.5.x (PNUops와 같은 계열), Java 21, Gradle (Groovy DSL, wrapper 포함) |
-| 코드 구성·DB 설계 기준 | PNUops. 다르게 가는 부분은 9장에 이유와 함께 적는다 |
+| api | Spring Boot 3.5.x, Java 21, Gradle (Groovy DSL, wrapper 포함) |
+| 코드 구성·DB 설계 기준 | 모듈형 레이어드 구조. 세부 선택 기준은 9장에 적는다 |
 | DB | PostgreSQL 16 (영구 데이터) + Redis 7 (실시간·임시 데이터) |
 | vision | Python FastAPI + OpenCV YuNet 얼굴 감지 |
 | web | nginx 유지. 프론트는 `vision.js` 수정과 채팅 패널 추가만 |
@@ -70,7 +70,7 @@ web  nginx-124 (정적 파일 내장)
 | postgres | PostgreSQL 16 | `quay.io/sclorg/postgresql-16-c9s` (태그는 시작할 때 고정) |
 | redis | Redis 7 | `quay.io/sclorg/redis-7-c9s` |
 
-## 4. api 코드 구성 (PNUops 기준)
+## 4. api 코드 구성
 
 ### 패키지
 
@@ -90,7 +90,7 @@ com.studypals.studypals
     └── study      공부시간 누적·조회·1분 반영
 ```
 
-모듈마다 PNUops와 같은 하위 구조를 둔다.
+모듈마다 동일한 하위 구조를 둔다.
 
 ```
 modules/<모듈>/
@@ -112,9 +112,9 @@ modules/<모듈>/
 | room | `RoomCommandService`(생성·코드 입장), `RoomQueryService`(목록), `RoomPresenceService`(하트비트·퇴장, Redis), `RoomChatCommandService`(채팅 보내기, Redis) | `RoomConvenience` | `RoomCleanupScheduler` (3일 비어 있던 방 정리) |
 | study | `StudyRecordService`(Redis 누적·오늘 조회), `StudyRecordQueryService`(지난 날짜) | | `StudyRecordFlushScheduler` (1분마다 DB 반영) |
 
-중간 과제는 빈 방 정리를 목록 조회 안에서 했다. PNUops의 `OrphanImageCleanupScheduler`처럼 스케줄러로 뺀다.
+중간 과제는 빈 방 정리를 목록 조회 안에서 했다. `RoomCleanupScheduler`처럼 별도 스케줄러로 뺀다.
 
-### 따를 규칙 (PNUops 리뷰 컨벤션)
+### 코드 작성 컨벤션
 
 - **책임 위치:** 자기 상태로만 판단하는 건 엔티티(`Room.isFull(count)`, `Room.isPrivate()`, `Task.isDone()`), repo를 쓰는 조회·검증은 convenience, 쓰기는 command 서비스가 repo를 직접 호출한다.
 - **예외:** 엔티티는 예외를 던지지 않고 boolean 예측 메서드만 둔다. 예외는 서비스·convenience에서 `<모듈>Exception(<모듈>ExceptionType.XXX)`로 던진다.
@@ -134,15 +134,15 @@ modules/<모듈>/
 | PostgreSQL | 계정, 과목, 할 일, 데일리 플래너, 시간표, D-DAY, 방, 비공개 방 권한, 공부 기록(확정분) | 오래 남고, 서로 관계가 있고, 나중에 조회한다 |
 | Redis | 접속 상태(presence), 채팅(방마다 최근 100개), 방 락, rate limit, 캐시, 오늘 공부시간 실시간 카운터 | 몇 초마다 바뀌거나 곧 사라진다 |
 
-### 테이블 설계 규칙 (PNUops 기준)
+### 테이블 설계 규칙
 
 - **이름:** 테이블·컬럼은 단수형 snake_case (`member`, `daily_plan_task`). boolean 컬럼은 `is_` 접두사 (`is_done`, `is_private`, `is_deleted`). 순서 컬럼은 `item_order`.
 - **기본 키:** 모든 테이블에 `id bigint` 자동 증가 PK(JPA `GenerationType.IDENTITY`)를 두고, 자연 키는 복합 PK 대신 UNIQUE 제약으로 건다.
 - **공통 컬럼:** 모든 테이블에 `created_at`, `updated_at` (`BaseEntity` + JPA Auditing).
-- **soft delete:** 주요 엔티티(`member`, `subject`, `task`, `room`)는 `is_deleted` + `@SQLDelete` + `@SQLRestriction("is_deleted = false")`. 연결·기록 테이블(`daily_plan_task`, `timetable_slot`, `room_access`, `study_*`)은 PNUops의 `team_like`처럼 실제로 지운다.
+- **soft delete:** 주요 엔티티(`member`, `subject`, `task`, `room`)는 `is_deleted` + `@SQLDelete` + `@SQLRestriction("is_deleted = false")`. 연결·기록 테이블(`daily_plan_task`, `timetable_slot`, `room_access`, `study_*`)은 실제로 지운다(hard delete).
 - **관계:** 같은 모듈 안은 `@ManyToOne(fetch = LAZY)`(예: `Task` → `Subject`, `DailyPlanTask` → `DailyPlan`), 다른 모듈은 `Long memberId`처럼 id 컬럼으로만 참조한다.
-- **FK 제약:** PNUops처럼 DB에는 FK 제약을 걸지 않는다. 함께 지워야 하는 데이터(과목 삭제 시 할 일·오늘 목록)는 command 서비스에서 지운다.
-- **제약 이름:** UNIQUE는 `uk_<테이블>_<컬럼>`, 인덱스는 `idx_<테이블>_<컬럼>`. 지워지지 않은 행끼리만 유일해야 하면 부분 UNIQUE 인덱스(`WHERE is_deleted = false`)를 쓴다. PNUops의 `uq_memo_active_submission`과 같은 목적이다.
+- **FK 제약:** DB에는 FK 제약을 걸지 않는다. 함께 지워야 하는 데이터(과목 삭제 시 할 일·오늘 목록)는 command 서비스에서 지운다.
+- **제약 이름:** UNIQUE는 `uk_<테이블>_<컬럼>`, 인덱스는 `idx_<테이블>_<컬럼>`. 지워지지 않은 행끼리만 유일해야 하면 부분 UNIQUE 인덱스(`WHERE is_deleted = false`)를 쓴다.
 - **enum:** `@Enumerated(EnumType.STRING)`.
 
 ### 테이블 초안
@@ -174,7 +174,7 @@ study_subject    id, member_id, study_date, subject_id, ms, created_at, updated_
                    uk_study_subject_member_date_subject (member_id, study_date, subject_id)
 ```
 
-- **비밀번호:** PNUops처럼 `PasswordEncoderFactories.createDelegatingPasswordEncoder()`(bcrypt)로 `password` 컬럼에 저장한다.
+- **비밀번호:** `PasswordEncoderFactories.createDelegatingPasswordEncoder()`(bcrypt)로 `password` 컬럼에 저장한다.
 - **날짜:** `date` 타입으로 저장하고 API에서는 지금처럼 `YYYYMMDD` 문자열로 바꿔 준다.
 - **과목 삭제:** 과목과 그 과목의 할 일을 soft delete하고, 오늘 목록에서 그 할 일들을 지운다. 공부 기록(`study_subject`)은 남긴다 (지금 동작과 같음).
 - **개수 제한:** "과목 20개, 할 일 300개"처럼 세고 나서 추가하는 작업은 트랜잭션 시작 때 `member` 행을 `SELECT … FOR UPDATE`(JPA `PESSIMISTIC_WRITE`)로 잠근다. 이게 `planner.lock`을 대체한다.
@@ -183,7 +183,7 @@ study_subject    id, member_id, study_date, subject_id, ms, created_at, updated_
 
 하트비트는 접속자마다 3초에 한 번 온다. 부하 테스트에서 가장 많은 요청이라, 여기서 DB를 조회하면 PostgreSQL이 먼저 병목이 된다.
 
-- **로그인 사용자:** PNUops의 `MemberArgumentResolver`는 요청마다 `memberRepository.findById`를 부른다. 하트비트 컨트롤러만 `@LoginMember` 대신 JWT의 memberId(`MemberDetails`)를 쓰고, 이름·캐릭터는 캐시에서 읽는다.
+- **로그인 사용자:** `MemberArgumentResolver`는 요청마다 `memberRepository.findById`를 부른다. 하트비트 컨트롤러만 `@LoginMember` 대신 JWT의 memberId(`MemberDetails`)를 쓰고, 이름·캐릭터는 캐시에서 읽는다.
 - **캐시:** 회원 프로필, 방 정보, 플래너 스냅샷(과목·할 일·오늘 목록·시간표)은 `CacheRedisUtil`로 Redis에 둔다. 그 데이터를 바꾸는 command 서비스가 캐시를 지운다. 이름표의 '지금 하는 일'과 책상 위 책 더미는 스냅샷으로 메모리에서 계산한다.
 - **비공개 방 권한:** 입장할 때(첫 하트비트)만 확인한다.
 - **방의 `last_active_at`:** 매 하트비트가 아니라 입장·퇴장할 때만 갱신한다.
@@ -222,7 +222,7 @@ studypals/
 | 중간 과제 (Python) | Spring | 메모 |
 |---|---|---|
 | `server.py` 라우팅 테이블 | 모듈별 Controller | 경로·메서드·요청 필드 그대로 |
-| `Request`의 쿠키 → 사용자 | `JwtAuthenticationFilter` + `@LoginMember` + `MemberArgumentResolver` | PNUops 구조. 토큰 위치만 다름 (9장) |
+| `Request`의 쿠키 → 사용자 | `JwtAuthenticationFilter` + `@LoginMember` + `MemberArgumentResolver` | 쿠키 기반 토큰 추출 (9장) |
 | `ApiError` | 모듈별 `<모듈>Exception` / `<모듈>ExceptionType` + `ExceptionAdvice` | 상태 코드·문구는 지금 그대로 |
 | 본문 수동 검증 | request record + Bean Validation | |
 | `redis_client.py` | JPA(PostgreSQL) + `RedisConfig`의 템플릿과 `global/util`의 Redis 유틸 | |
@@ -247,9 +247,9 @@ studypals/
 - **형식:** 날짜는 `"YYYYMMDD"` 문자열, 시간은 초 단위 정수(`totalSec`, `todaySec`), 시간표는 `{"칸 번호 문자열": subjectId}` 객체, 캐릭터는 지금 값(`bear`, `cat-black` 등). enum이면 `@JsonValue`로 이 값을 내보낸다.
 - **로그인 쿠키:** HttpOnly 쿠키라 프론트 코드는 읽지 않는다. 브라우저가 알아서 보낸다.
 
-## 9. PNUops와 다르게 가는 부분
+## 9. 주요 아키텍처 선택 이유
 
-| 항목 | PNUops | StudyPals | 이유 |
+| 항목 | 일반 구성 | StudyPals | 이유 |
 |---|---|---|---|
 | DBMS | MySQL | PostgreSQL | 테이블 설계 규칙만 따른다. 마이그레이션 실패 시 자동 롤백, 부분 UNIQUE 인덱스 때문 (2장) |
 | 스키마 적용 | `schema.sql`(DROP 후 CREATE) + `spring.sql.init.mode: always` | Flyway `V1__init.sql` (DROP 없음) | 그대로 쓰면 api 파드가 뜰 때마다(롤링 배포, 파드 재시작) 테이블을 지운다. 파드 2개가 동시에 떠도 Flyway는 한 번만 적용한다 |
