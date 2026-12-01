@@ -35,7 +35,7 @@ api:
     repository: image-registry.openshift-image-registry.svc:5000/team1/studypals-api
     tag: latest
     pullPolicy: Always
-  # Set for non-SHA tags. With SHA tags, GIT_SHA defaults to image.tag.
+  # Set a quoted string for non-SHA tags. Otherwise GIT_SHA uses the SHA image.tag.
   # Never fill this with the chart commit SHA unless that built the API image.
   gitSha: ""
   replicas: 2

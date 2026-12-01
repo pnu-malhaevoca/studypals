@@ -6,6 +6,9 @@
 {{- end -}}
 
 {{- define "studypals.apiGitSha" -}}
+{{- if and (ne .Values.api.gitSha nil) (not (kindIs "string" .Values.api.gitSha)) -}}
+{{- fail "api.gitSha must be a quoted string; use --set-string for CLI overrides" -}}
+{{- end -}}
 {{- if .Values.api.gitSha -}}
 {{- .Values.api.gitSha -}}
 {{- else if regexMatch "^[0-9a-f]{7,40}$" (.Values.api.image.tag | toString) -}}
