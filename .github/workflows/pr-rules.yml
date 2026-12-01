@@ -1,0 +1,97 @@
+name: PR 규칙 검사
+
+on:
+  pull_request:
+    branches: [main]
+    # edited: PR 제목을 고치면 검사를 다시 돌린다
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: 브랜치 이름 확인
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          if printf '%s\n' "$BRANCH" | grep -qE '^((Feature|Bug|Refactor)/#[0-9]+_[^[:space:]]+|Release/(dev|prod)-[0-9a-f]{7,40}|revert-[0-9]+-.+)$'; then
+            echo "통과: $BRANCH"
+          else
+            echo "::error::브랜치 이름 규칙 위반: $BRANCH (예: Feature/#12_버전-API-추가, docs/CONTRIBUTING.md 참고)"
+            exit 1
+          fi
+
+      - name: PR 제목 확인
+        env:
+          BRANCH: ${{ github.head_ref }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          case "$BRANCH" in
+            revert-*)
+              # GitHub Revert 버튼이 만든 PR은 자동 제목("Revert ...") 그대로 둔다
+              expected_desc="Revert ..."
+              printf '%s\n' "$TITLE" | grep -qE '^Revert .+' && ok=1 || ok=0
+              ;;
+            *)
+              # 브랜치 이름의 _ · - 를 띄어쓰기로 바꾼 것이 PR 제목 (Feature/#12_버전-API-추가 → Feature/#12 버전 API 추가)
+              expected_desc="${BRANCH//[_-]/ }"
+              [ "$TITLE" = "$expected_desc" ] && ok=1 || ok=0
+              ;;
+          esac
+          if [ "$ok" = 1 ]; then
+            echo "통과: $TITLE"
+          else
+            echo "::error::PR 제목 규칙 위반: '$TITLE' → '$expected_desc' 로 바꿔 주세요 (docs/CONTRIBUTING.md 3장)"
+            exit 1
+          fi
+
+      - name: 이슈 제목 확인
+        env:
+          BRANCH: ${{ github.head_ref }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$BRANCH" in
+            Feature/\#* | Bug/\#* | Refactor/\#*) ;;
+            *) echo "이슈와 연결하지 않는 브랜치라 건너뜀: $BRANCH"; exit 0 ;;
+          esac
+          # Feature/#12_버전-API-추가 → 이슈 #12 제목은 "[FEATURE] 버전 API 추가"
+          type="${BRANCH%%/*}"
+          rest="${BRANCH#*/#}"
+          num="${rest%%_*}"
+          desc="${rest#*_}"
+          expected="[$(printf '%s' "$type" | tr '[:lower:]' '[:upper:]')] ${desc//[_-]/ }"
+          if ! actual=$(gh api "repos/$REPO/issues/$num" --jq .title); then
+            echo "::error::이슈 #$num 을 찾을 수 없습니다. 브랜치의 이슈 번호를 확인해 주세요"
+            exit 1
+          fi
+          if [ "$actual" = "$expected" ]; then
+            echo "통과: #$num $actual"
+          else
+            echo "::error::이슈 #$num 제목 규칙 위반: '$actual' → '$expected' 로 맞춰 주세요 (docs/CONTRIBUTING.md 1장)"
+            exit 1
+          fi
+
+      - name: 커밋 메시지 및 Co-authored-by 확인
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          status=0
+          # base.sha는 PR 이후 main이 앞서 나가면 갱신 안 될 수 있어 origin/main 기준으로 잡는다
+          for sha in $(git rev-list "origin/$BASE_REF..$HEAD_SHA"); do
+            git log -1 --format=%B "$sha" > "$RUNNER_TEMP/msg"
+            if ! sh .githooks/commit-msg "$RUNNER_TEMP/msg"; then
+              echo "::error::커밋 ${sha:0:7} 규칙 위반. git rebase -i로 메시지 수정 필요"
+              status=1
+            fi
+          done
+          exit $status

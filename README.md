@@ -136,6 +136,8 @@ pip install -r requirements.txt
 JWT_SECRET=local-dev-secret-key-at-least-32-bytes uvicorn app:app --host 0.0.0.0 --port 8000
 ```
 
+컨테이너와 같은 JSON 한 줄 로그로 보려면 `--log-config log_config.json --no-access-log`를 붙입니다. `api`는 로컬에서도 항상 JSON 로그를 출력합니다.
+
 ---
 
 ## 5. OpenShift (ROSA) 빌드 및 배포
