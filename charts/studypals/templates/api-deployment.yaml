@@ -1,3 +1,11 @@
+{{- $portError := "config.PORT must be an integer from 1 to 65535 other than actuator port 8081" -}}
+{{- if not (regexMatch "^[0-9]+$" (.Values.config.PORT | toString)) -}}
+{{- fail $portError -}}
+{{- end -}}
+{{- $apiPort := .Values.config.PORT | int -}}
+{{- if or (lt $apiPort 1) (gt $apiPort 65535) (eq $apiPort 8081) -}}
+{{- fail $portError -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -30,7 +38,7 @@ spec:
           imagePullPolicy: {{ .Values.api.image.pullPolicy }}
           ports:
             - name: http
-              containerPort: 8080
+              containerPort: {{ $apiPort }}
             - name: actuator
               containerPort: 8081
           env:
