@@ -49,6 +49,10 @@ spring:
 cookie:
   secure: ${COOKIE_SECURE:false}
 
+app:
+  version: ${APP_VERSION:dev}
+  git-sha: ${GIT_SHA:unknown}
+
 # 콘솔 로그를 JSON 한 줄로 출력한다 (Spring Boot 내장 logstash 포맷).
 # LokiStack 필터가 vision과 같은 필드 이름(timestamp, level, path, status, latency_ms, trace_id)을 쓰도록 이름을 맞춘다.
 logging:
