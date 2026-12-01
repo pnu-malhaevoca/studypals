@@ -45,6 +45,10 @@ spring:
 cookie:
   secure: ${COOKIE_SECURE:false}
 
+app:
+  version: ${APP_VERSION:dev}
+  git-sha: ${GIT_SHA:unknown}
+
 management:
   server:
     port: 8081

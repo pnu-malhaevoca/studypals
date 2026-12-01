@@ -3,6 +3,7 @@ package com.studypals.studypals.global.security;
 import com.studypals.studypals.global.util.CookieUtil;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.MalformedJwtException;
 import io.jsonwebtoken.SignatureAlgorithm;
@@ -98,6 +99,10 @@ public class JwtProvider {
             log.error("잘못된 JWT 구조: {}", e.getMessage());
         } catch (SecurityException e) {
             log.error("서명 검증 실패: {}", e.getMessage());
+        } catch (JwtException e) {
+            // base64url 디코딩 실패(DecodingException), JSON 파싱 실패, nbf 미도래 등 나머지 JWT 예외.
+            // 클라이언트가 보낸 잘못된 쿠키 때문이므로 ERROR가 아닌 WARN으로 남긴다.
+            log.warn("유효하지 않은 JWT 토큰: {}", e.getMessage());
         } catch (IllegalArgumentException e) {
             log.error("빈 JWT 토큰: {}", e.getMessage());
         }
