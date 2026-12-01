@@ -182,7 +182,7 @@
 
 ## 7. 여유 시 확장 항목 (`P3`) — 팀원A · 팀원B · 팀원C
 
-- [ ] **트레이싱 (`09`):** `api`에 `Micrometer Tracing → OTLP → Tempo` 연동 (`web → api → postgres/redis` 구간 추적). Micrometer Tracing(OTel bridge)은 2.1 JSON 로그 작업에서 이미 추가됐으므로 OTLP exporter · 샘플링 설정 · Tempo 연결만 남음
+- ~~**트레이싱 (`09`)**~~ **제외 (S2-1):** 클러스터에 Tempo가 없다([ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 1장). Micrometer Tracing(OTel bridge)은 2.1에서 로그 `trace_id`를 만드는 데만 쓰고 OTLP exporter는 붙이지 않는다
 - [ ] **네트워크 격리 (`10`):** `NetworkPolicy` 적용 (`web → api:8080`, `web → vision:8000`, `api → postgres:5432`, `api → redis:6379`만 허용)
   - `/api/version`은 외부에서 막혀 클러스터 안에서만 호출하므로 `admin → api:8080`, 스모크 테스트(Tekton `PipelineRun` 파드) `→ api:8080`도 허용해야 함
 - [ ] **백업 (`11`):** PostgreSQL `pg_dump` · Redis AOF 백업 `CronJob` 구성
