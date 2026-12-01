@@ -10,14 +10,32 @@
 ## 1. 사전 확인 및 기준선(Before) 측정 (Sprint 2 최우선) — 팀원B · 팀원C
 
 ### 1.1 ROSA 클러스터 환경·권한 확인 (`S2-1`) — 팀원B
-- [ ] **네임스페이스 전략 확인:** `dev` / `prod` 네임스페이스 2개 생성 가능 여부 확인 (불가 시 단일 네임스페이스 내 Helm 릴리스 분리로 결정)
-- [ ] **쿼터 및 보안 검증:** 네임스페이스 `ResourceQuota`, `LimitRange`, `restricted-v2` SCC 정합성 확인 (`api`, `vision`, `web`, `postgres`, `redis`의 `requests`/`limits` 합계가 할당량 안에 드는지 점검)
-- [ ] **클러스터 Operator 설치 여부 확인:**
+확인 결과(2026-11-30, #9)는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md)에 정리했다.
+- [x] **네임스페이스 전략 확인:** `dev` / `prod` 네임스페이스 2개 생성 가능 여부 확인 (불가 시 단일 네임스페이스 내 Helm 릴리스 분리로 결정)
+  - 결과: 팀 계정 `team11`~`team14`는 그룹 `team1`로 네임스페이스 `team1` 하나를 `admin`으로 같이 쓴다. 프로젝트 직접 생성은 되지만 새 프로젝트에는 Argo CD `managed-by` 라벨이 없어 배포 대상이 아니었다. 조교에게 요청해 `team1-dev` · `team1-prod`가 생겼다 (2026-11-30, 라벨 · 그룹 권한 · Argo CD 컨트롤러 권한 · AppProject 확인) → **dev · prod는 네임스페이스로 분리 확정**, `team1`은 빌드 · CI용
+- [x] **쿼터 및 보안 검증:** 네임스페이스 `ResourceQuota`, `LimitRange`, `restricted-v2` SCC 정합성 확인 (`api`, `vision`, `web`, `postgres`, `redis`의 `requests`/`limits` 합계가 할당량 안에 드는지 점검)
+  - 결과: `ResourceQuota` · `LimitRange` 없음. 노드는 다른 팀과 같이 쓰므로 부하 상한은 유지. SCC UID 범위 `1000850000/10000`, Pod Security `baseline`(audit · warn만)
+- [x] **클러스터 Operator 설치 여부 확인:**
   - OpenShift GitOps (ArgoCD) — **과제 필수 요건(공지)**. 팀 네임스페이스를 대상으로 Application을 만들고 동기화할 권한이 있는지 가장 먼저 확인
+    - 결과: 1.22.4 설치. `team1`이 클러스터 Argo CD(`openshift-gitops`) 관리 대상이고, Argo CD 컨트롤러는 `team1`에서 admin에 가까운 권한이 있다
+    - Application은 Cluster Argo CD에 OpenShift 계정으로 로그인해 만든다 (UI 확인). dev는 AppProject `team1-dev`, prod는 `team1-prod`. `team1` 네임스페이스에 직접 만든 Application은 동기화되지 않을 가능성이 높다
+    - AppProject `team1`: Source repositories `*`, Destinations `team1`만, 클러스터 범위 리소스와 `ResourceQuota` · `LimitRange`는 배포 불가, 나머지 네임스페이스 리소스는 모두 허용. 팀 계정으로는 수정 불가
+    - dev · prod용 AppProject `team1-dev` · `team1-prod`가 따로 있다 (2026-11-30 조교 추가, Argo CD RBAC까지 반영)
   - OpenShift Pipelines (Tekton) — 공지로 ROSA 제공 확인됨. 네임스페이스에서 `Pipeline` · `PipelineRun` · `EventListener`를 만들 권한만 확인 (CI는 가산점)
+    - 결과: 1.24.4 설치. `Pipeline` · `PipelineRun` · `EventListener` · Pipelines as Code `Repository` 생성 가능, `pipeline` SA와 공용 Task(`buildah`, `git-clone` 등) 있음
+    - 클러스터에 GitHub App이 없어서(`pipelines-as-code-info`의 `provider` 비어 있음) Pipelines as Code는 webhook + GitHub 토큰 방식으로 연결한다 (3.3 트리거 연결)
   - User Workload Monitoring (Prometheus / Grafana) — 미설치 시 팀 네임스페이스 내 경량 Prometheus/Grafana 직접 설치
+    - 결과: UWM `ServiceMonitor`(`monitoring.coreos.com`) 생성 권한 없음. Cluster Observability Operator 1.5.5의 `MonitoringStack` · `ServiceMonitor`(`monitoring.rhobs`)는 생성 가능 → COO로 Prometheus, Grafana는 직접 설치 (4.2)
   - LokiStack / Tempo — 미설치 시 로깅·트레이싱 범위 조정
-- [ ] **팀 역할 확정:** `PRD.md` 상단 표에 PO, 이번 주 진행자 기입
+    - 결과: LokiStack(Logging 6.7) 있고 그룹 `team1`에 앱 로그 조회 권한 있음. Tempo 없음 → 09 트레이싱 제외
+- [ ] **남은 확인 (S2-1 후속):** 자세한 내용은 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 7장
+  - [ ] **Argo CD 첫 동기화 (필수):** 첫 dev 배포(3.2) 때 AppProject `team1-dev`로 `team1-dev` 대상 Application을 실제로 만들어 동기화되는지 확인. 처음에는 수동 동기화로 시작
+  - [ ] **AppProject `team1-dev` · `team1-prod` 규칙:** Argo CD UI에서 두 프로젝트의 Destinations(각자 같은 이름의 네임스페이스) · Source repositories · 리소스 규칙 확인 (첫 배포 전)
+  - [ ] **부하 테스트 상한:** 메일로 문의했지만 답변에 없었음. 시연 전에 다시 문의 (동시 가상 사용자 수 · 파드 수 · 테스트 시간 상한과 피할 시간대)
+  - [ ] **COO MonitoringStack:** 실제로 만들어 Prometheus가 뜨는지와 리소스 사용량 확인 (4.2)
+  - [ ] **UWM 활성 여부 (선택):** 웹 콘솔 Observe → Metrics에서 `team1` 메트릭 조회 여부 확인. Argo CD는 UWM `ServiceMonitor`도 만들 수 있어 대안이 될 수 있음 (4.2)
+  - [ ] **LokiStack 조회:** 첫 배포 후 웹 콘솔 Observe → Logs에서 `team1-dev` · `team1-prod` 앱 로그가 보이는지 확인. 새 네임스페이스에는 `workshop=pnu2026` 라벨이 없어서, 안 보이면 이 라벨이 로그 수집에 쓰이는지 조교에게 문의 (4.3)
+  - [ ] **restricted-v2 SCC:** 첫 dev 배포(`team1-dev`) 때 모든 파드가 그대로 뜨는지 확인
 
 ### 1.2 중간 과제 기준선 측정 (`S2-2` · `B1~B4`) — 팀원C
 스택 전환 후 비교할 **Before 기준선**을 중간 과제 원본(`students/202355536/k8s/`)으로 먼저 측정한다.
@@ -36,12 +54,19 @@
 ## 2. 앱 · 인프라 보완 (스택 전환 후속) — 팀원A
 
 ### 2.1 버전 노출 및 관측 기반 추가 (`S2-7`, `S3-5`) — 팀원A
-- [ ] **`GET /api/version` 추가 (`S2-7`):**
+- [x] **`GET /api/version` 추가 (`S2-7`):**
   - `api`에 이미지 태그(`APP_VERSION`)와 Git 커밋 SHA(`GIT_SHA`)를 반환하는 엔드포인트 구현 (환경변수로 주입)
   - M1(배포 리드타임) 측정 및 관리자 대시보드 현재 버전 표시에 사용
-- [ ] **JSON 구조화 로그 적용 (`S3-5`):**
-  - `api`: Logback JSON 포맷(예: `logstash-logback-encoder`) 설정 — `timestamp`, `level`, `path`, `status`, `latency_ms`, `trace_id` 출력
-  - `vision`: FastAPI/uvicorn 로그를 동일 JSON 한 줄 포맷으로 통일 (요청 본문·이미지 바이트 로깅 금지 유지)
+  - 외부 Route에서는 nginx가 404로 막으므로, 클러스터 안에서 `studyroom-api:8080/api/version`으로 호출
+- [ ] **k8s 환경변수 주입 (`S2-7` 후속, #5):** 3.1 Helm 차트 작업과 함께 진행
+  - Helm `api` Deployment `env`에 `APP_VERSION`(`.Values.api.image.tag`)과 `GIT_SHA` 주입 (`app-configmap.yaml`에는 넣지 않음: 이미지와 무관한 고정값이 되고 이미지 `ENV`를 덮어씀)
+  - `GIT_SHA`는 이미지 태그가 커밋 SHA면 같은 값, 아니면 빌드 인자(`ARG GIT_SHA`)나 OpenShift `OPENSHIFT_BUILD_COMMIT` 사용
+  - 배포 후 `/api/version`이 `dev` / `unknown`이 아닌 실제 태그·SHA를 반환하는지 확인
+- [x] **JSON 구조화 로그 적용 (`S3-5`, #4):**
+  - `api`: Spring Boot 내장 구조화 로그(`logging.structured.format.console: logstash`, 의존성 추가 없음) + 요청 로그 필터(`RequestLoggingFilter`). `trace_id` · `span_id`는 Micrometer Tracing(OTel bridge)이 요청마다 만든다 (exporter 없음). Actuator(`:8081`) 프로브는 남기지 않음
+  - `vision`: `log_config.json`으로 uvicorn 로그까지 JSON 한 줄, 접근 로그는 `AccessLogMiddleware`가 남긴다. `/vision/healthz` · `/metrics`는 제외, 요청 본문 · 이미지 바이트 · 쿠키 · 쿼리 문자열은 남기지 않음
+  - 두 서비스 공통 필드: `timestamp`, `level`(`INFO` · `WARN` · `ERROR`), `logger_name`, `message`, `trace_id`, 예외 시 `stack_trace`. 접근 로그는 `method`, `path`, `status`, `latency_ms`(숫자)를 더한다
+  - 클라이언트가 보낸 잘못된 JWT 로그는 `WARN`으로 낮춰 `level=ERROR` 필터에 섞이지 않게 함
 
 ### 2.2 피크 부하 완화 보완 — 팀원A
 - [ ] **방 목록 응답 캐시:** 5초 폴링(`GET /api/rooms`) 부하를 줄이기 위해 Redis에 짧은 TTL 캐시 적용
@@ -56,11 +81,18 @@
 > 진행 순서: **3.1 Helm → 3.2 ArgoCD(필수) → 3.3 CI(가산점)**. ArgoCD는 CI 없이도 배포되게 먼저 완성한다.
 
 ### 3.1 Helm 차트 패키징 (`S2-4`) — 팀원B
+> **결정 (2026-11-30):** dev · prod는 별도 프로젝트 `team1-dev` · `team1-prod`로 나눈다. 조교가 두 네임스페이스와 Argo CD AppProject `team1-dev` · `team1-prod`를 만들어 줬다. `team1`은 이미지 빌드 · CI용으로 쓴다.
+
 - [x] **`charts/studypals/` 차트 생성:** `k8s/`의 운영 리소스를 Helm 템플릿으로 이전 (`BuildConfig` · `ImageStream` 및 외부 Secret 제외)
+  - Argo CD AppProject `team1` 규칙상 클러스터 범위 리소스(Namespace · ClusterRole 등)와 `ResourceQuota` · `LimitRange`는 넣지 않는다 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md))
+  - 리소스 이름(`studyroom-api`, `studyroom-config` 등)은 네임스페이스마다 따로 있으므로 지금처럼 고정해도 된다. `web` 이미지에 들어 있는 nginx 설정(`studyroom-api:8080`)도 그대로 쓴다
+  - 이미지는 `team1`에서 빌드하고(BuildConfig · Tekton) dev · prod는 전체 경로(`image-registry.openshift-image-registry.svc:5000/team1/studypals-api:<태그>`)로 참조한다. 지금의 짧은 이름(`studypals-api:latest`)은 ImageStream `lookupPolicy.local` 덕분이라 같은 네임스페이스에서만 동작한다. 이미지 저장소 경로는 values로 뺀다
+  - `studyroom-secret`은 차트 밖에서 `team1-dev` · `team1-prod`에 같은 이름으로 각각 만든다 (값은 환경별로 다르게)
 - [x] **`web` · `vision` 롤링 설정:** `studyroom-web`을 `replicas: 2`로 늘리고, `web` · `vision`에 `rollingUpdate.maxUnavailable: 0` 추가. web 종료 전 10초 대기·nginx graceful shutdown 및 종료 유예 60초, vision 종료 전 5초 대기 설정
 - [x] **`PodDisruptionBudget` 추가:** `studyroom-api`용 PDB(`minAvailable: 1`) 추가. 활성 시 `api.replicas > minAvailable` 검증
 - [x] **환경 분리:** `values-dev.yaml` · `values-prod.yaml` 작성 (이미지 태그, 레플리카 수, Route 호스트, 리소스 override 지원; 비밀값은 Secret 외부 관리 유지). `team1` 빌드 이미지 전체 경로 참조, 배포 대상 `team1-dev` · `team1-prod`
-- [x] **로컬 검증:** dev/prod `helm lint --strict`, `helm template` 및 회귀 테스트 21개 통과. 리뷰 후 숫자 태그 거부·ConfigMap 체크섬·PDB 경계 조건·롤링 오류 기록 및 Python `-O` 검증 보강. [검증 가이드](../charts/studypals/README.md)
+  - Argo CD Application 대상 네임스페이스는 dev → `team1-dev`, prod → `team1-prod`
+- [x] **로컬 검증:** dev/prod `helm lint --strict`, `helm template` 및 회귀 테스트 전체 통과. 리뷰 후 숫자 태그 거부·ConfigMap 체크섬·PDB 경계 조건·롤링 오류 기록 및 Python `-O` 검증 보강. [검증 가이드](../charts/studypals/README.md)
 - [x] **#5 환경변수 설정 구현:** API Deployment `env`로 `APP_VERSION` · `GIT_SHA` 주입. SHA 태그 자동 사용, 다른 태그는 `api.gitSha`로 명시
 - [x] **서버 검증:** `team13` 계정으로 `team1-dev` 대상 리소스 16개 `oc apply --dry-run=server` 통과
 - [x] **실제 클러스터 배포:** `team1`에서 소스 SHA `2a08326`의 web/api/vision 빌드·태깅, `team1-dev` 이미지 pull 권한·외부 Secret 준비 후 Helm 설치 성공. Deployment 5개 가용, PVC 2개 Bound, 전체 Pod `restricted-v2`, Route 및 API/vision health 200 확인
@@ -70,18 +102,21 @@
 
 ### 3.2 ArgoCD GitOps 연동 및 승격·롤백 (`S2-6`, `S3-8`) — 팀원B · **필수**
 - [ ] **ArgoCD Application 구성:**
-  - `studypals-dev`: `values-dev.yaml` 추적, 자동 동기화(`automated`, `selfHeal: true`, `prune: true`)
-  - `studypals-prod`: `values-prod.yaml` 추적 (Sprint 2는 승격 PR 머지로 반영)
+  - `studypals-dev`: `values-dev.yaml` 추적, AppProject · 대상 네임스페이스 `team1-dev`, 자동 동기화(`automated`, `selfHeal: true`, `prune: true`)
+  - `studypals-prod`: `values-prod.yaml` 추적, AppProject · 대상 네임스페이스 `team1-prod` (Sprint 2는 승격 PR 머지로 반영)
   - Application 매니페스트도 저장소에 커밋해 GitOps 구성 자체를 Git으로 관리
+  - 등록은 Argo CD UI 또는 `argocd app create -f`로 한다 (AppProject `team1-dev` / `team1-prod`). `team1` 네임스페이스에 `oc apply`로 만든 Application은 동기화되지 않을 가능성이 높다 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md))
 - [ ] **CI 없이 동작 확인:** BuildConfig(`oc start-build`)로 이미지를 빌드하고 `values-dev.yaml` 태그를 직접 커밋 → ArgoCD가 `dev`에 자동 반영되는지 확인 (필수 요건 단독 충족)
 - [ ] **자동 승격 파이프라인 (`S3-8`):** `dev` 배포 후 `/api/healthz`, `/api/version` 스모크 테스트 통과 시 `values-prod.yaml` 태그를 자동 승격
 - [ ] **롤백 검증 (`M6`):** 의도적 에러 버전 배포 → `git revert` 커밋 → 3분 이내 원복 확인 (Flyway 마이그레이션 실패 시 PostgreSQL 트랜잭션 롤백 동작 포함)
 
 ### 3.3 CI 파이프라인 구축 (`S2-5`) — 팀원B · 가산점
-도구는 Tekton 기반 OpenShift Pipelines를 제안한다 (클러스터 안에서 빌드하므로 arm64 맥 → amd64 노드 문제와 외부 레지스트리 시크릿이 없다). 확정은 `PRD.md` 13장.
+도구는 Tekton 기반 OpenShift Pipelines로 확정했다 (S2-1, `PRD.md` 13장, 고른 이유는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 6장). 클러스터 안에서 빌드하므로 arm64 맥 → amd64 노드 문제와 외부 레지스트리 시크릿이 없다. 내부 레지스트리는 외부 주소가 없어서 클러스터 밖 CI는 이미지를 올릴 수 없다. 공용 Task(`buildah`, `git-clone`, `git-cli`, `argocd-task-sync-and-wait` 등)를 쓸 수 있다.
 - [ ] **GitHub Branch Protection 설정:** `main` 머지 시 PR 리뷰 1명 이상 필수. 파이프라인 결과를 GitHub 상태 체크로 보고할 수 있으면 CI 통과도 필수로 설정 (DoD 준수)
 - [ ] **트리거 연결:** GitHub 웹훅 → Tekton Triggers(`EventListener` + Route) 또는 Pipelines as Code로 PR · `main` 푸시 이벤트 수신
-- [ ] **이미지 레지스트리 준비:** 내부 레지스트리(ImageStream) 사용. `dev` / `prod` 네임스페이스가 나뉘면 `prod`에 `system:image-puller` 권한 부여
+  - 클러스터에 GitHub App이 없으므로 Pipelines as Code는 webhook 방식: `team1`에 `Repository`(`git_provider.secret` = 이 저장소 전용 GitHub fine-grained 토큰, `webhook_secret`) + 저장소 webhook(`openshift-pipelines/pipelines-as-code-info`의 `controller-url`). 결과는 commit status로 보고되므로 브랜치 보호 필수 체크에 그 이름을 등록 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 4장)
+  - 토큰은 만든 사람 계정에 묶이고 만료되므로 만든 사람 · 만료일을 여기에 기록
+- [ ] **이미지 레지스트리 준비:** 내부 레지스트리(ImageStream) 사용. 이미지는 `team1`에서 빌드하므로(3.1) `team1`에서 `system:serviceaccounts:team1-dev` · `system:serviceaccounts:team1-prod`에 `system:image-puller` 권한 부여
 - [ ] **Git 쓰기 권한:** `values-dev.yaml` 태그 커밋용 GitHub 토큰(또는 Deploy key)을 Secret으로 등록
 - [ ] **k6 이미지 미러링:** Docker Hub pull 제한 회피를 위해 k6 이미지를 팀 레지스트리로 복사
 - [ ] **PR 파이프라인:** `./gradlew test`, `vision` `pytest`, `web`/`api`/`vision` Containerfile 빌드 검증
@@ -99,8 +134,9 @@
 - [ ] **커넥션 한도 검증:** 최대 8파드 × HikariCP 풀 10개 = 80 커넥션으로 PostgreSQL `max_connections`(100) 이내 유지 확인
 
 ### 4.2 Prometheus · Grafana 대시보드 및 알림 (`S3-4`) — 팀원C
-- [ ] **메트릭 스크래핑 설정:** `ServiceMonitor`(또는 `PodMonitor`)로 `api` `:8081/actuator/prometheus`, `vision` `:8000/metrics` 수집
-- [ ] **Grafana 대시보드 구성:**
+- [ ] **메트릭 스크래핑 설정:** Cluster Observability Operator `MonitoringStack`으로 `team1`에 Prometheus를 띄우고, `ServiceMonitor`(`monitoring.rhobs/v1`)로 `api` `:8081/actuator/prometheus`, `vision` `:8000/metrics` 수집 (UWM `ServiceMonitor`는 권한 없음, S2-1)
+  - 파드 수 · HPA 상태 · 컨테이너 CPU는 플랫폼 메트릭이라 우리 Prometheus로는 수집되지 않는다. 웹 콘솔 Observe → Metrics에서 보이는지, Grafana에서 쓰려면 어떻게 연결할지 확인
+- [ ] **Grafana 대시보드 구성:** 클러스터에 Grafana가 없으므로 `team1`에 직접 배포
   - 동시 접속자 수(최근 20초 내 하트비트 기준), RPS, 하트비트 p95 지연(M5 ≤ 500ms)
   - HTTP `5xx` 에러율(M3 < 1%), `api` / `vision` 파드 수 및 HPA 상태
   - PostgreSQL HikariCP 활성 커넥션 수, Redis CPU·연결 수
@@ -109,6 +145,7 @@
 ### 4.3 LokiStack 로그 연동 (`S3-5`) — 팀원C
 - [ ] **로그 수집 확인:** LokiStack에서 `studyroom-api`, `studyroom-vision` JSON 로그 조회 확인
 - [ ] **필터 쿼리 저장:** `status>=500`, `latency_ms>500` 지연·에러 필터 쿼리 저장 및 Grafana 대시보드 연결
+  - 필드 이름은 2.1 참고. LogQL 예: `| json | status >= 500`, `| json | latency_ms > 500`, 한 요청의 로그 모아보기는 `| json | trace_id = "<값>"`
 
 ---
 
@@ -151,8 +188,9 @@
 
 ## 7. 여유 시 확장 항목 (`P3`) — 팀원A · 팀원B · 팀원C
 
-- [ ] **트레이싱 (`09`):** `api`에 `Micrometer Tracing → OTLP → Tempo` 연동 (`web → api → postgres/redis` 구간 추적)
+- [ ] **트레이싱 (`09`):** `api`에 `Micrometer Tracing → OTLP → Tempo` 연동 (`web → api → postgres/redis` 구간 추적). Micrometer Tracing(OTel bridge)은 2.1 JSON 로그 작업에서 이미 추가됐으므로 OTLP exporter · 샘플링 설정 · Tempo 연결만 남음
 - [ ] **네트워크 격리 (`10`):** `NetworkPolicy` 적용 (`web → api:8080`, `web → vision:8000`, `api → postgres:5432`, `api → redis:6379`만 허용)
+  - `/api/version`은 외부에서 막혀 클러스터 안에서만 호출하므로 `admin → api:8080`, 스모크 테스트(Tekton `PipelineRun` 파드) `→ api:8080`도 허용해야 함
 - [ ] **백업 (`11`):** PostgreSQL `pg_dump` · Redis AOF 백업 `CronJob` 구성
 - [ ] **졸음(`DROWSY`) 감지:** 눈 감김 점수 기반 모델(MediaPipe Face Landmarker 등) 전환 및 1~2초 주기 부하 대응
 - [ ] **정적 파일 해시 캐시 · WebRTC P2P 캠:** 정적 에셋 해시 캐시 및 WebSocket 기반 실시간 시그널링·채팅 이관

@@ -1,0 +1,27 @@
+#!/bin/sh
+# 커밋 메시지 규칙 검사 (docs/CONTRIBUTING.md 2장)
+#   로컬: git config core.hooksPath .githooks  (클론 후 1회)
+#   CI  : .github/workflows/pr-rules.yml
+
+msg_file="$1"
+body=$(git stripspace -s < "$msg_file")
+subject=$(printf '%s\n' "$body" | sed '/^[[:space:]]*$/d' | head -n 1)
+
+fail() {
+  echo "커밋 메시지 규칙 안 맞음: $1" >&2
+  echo "  입력한 제목: $subject" >&2
+  echo "  참고: docs/CONTRIBUTING.md 2장" >&2
+  exit 1
+}
+
+if printf '%s\n' "$body" | grep -qiE '^[[:space:]]*co-authored-by:'; then
+  fail "Co-authored-by 줄은 빼고 커밋해야 함"
+fi
+
+# git이 자동으로 만드는 머지/리버트 커밋은 통과
+case "$subject" in
+  "Merge "* | "Revert \""*) exit 0 ;;
+esac
+
+printf '%s\n' "$subject" | grep -qE '^(feat|fix|refactor|test|docs|style|perf|chore|deploy) : [^ ]' ||
+  fail "'타입 : 설명' 형식이어야 함 (콜론 앞뒤 공백 1칸, 타입: feat/fix/refactor/test/docs/style/perf/chore/deploy)"

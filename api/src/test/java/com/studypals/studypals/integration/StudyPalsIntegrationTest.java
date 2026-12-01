@@ -36,8 +36,10 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
@@ -97,6 +99,15 @@ class StudyPalsIntegrationTest {
 
     @Autowired
     private DailyPlanTaskRepository dailyPlanTaskRepository;
+
+    @Autowired
+    private ObjectProvider<UserDetailsService> userDetailsServices;
+
+    @Test
+    @DisplayName("[성공] Boot 기본 인메모리 사용자를 만들지 않아 시작할 때 임의 비밀번호 로그가 남지 않는다.")
+    void Boot_기본_인메모리_사용자를_만들지_않아_시작할_때_임의_비밀번호_로그가_남지_않는다() {
+        assertThat(userDetailsServices.getIfAvailable()).isNull();
+    }
 
     @Test
     @DisplayName("[성공] 분리된 회원 엔티티로 캐릭터를 변경해도 DB에 반영된다.")

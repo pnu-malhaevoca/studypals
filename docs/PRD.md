@@ -86,7 +86,7 @@ oc rollout restart deploy/studyroom-web deploy/studyroom-api
 | 배포 중 가용성 | `api` 파드 1개, `SIGTERM` 즉시 종료 | 재시작 중 요청 실패, 15초 이상 공백 시 공부시간 유실 · 20초 이상 시 좌석 해제 | **전환 완료**: `maxUnavailable: 0`, `preStop`, `graceful shutdown`, `:8081` 프로브 |
 | 저장소 · 쓰기 | Redis 단독 + 플래너 JSON 통째 저장 (`planner.lock`) | 단일 장애점, 파드 확장 시 플래너 동시 수정 락 불가 | **전환 완료**: PostgreSQL 16(영구·트랜잭션) + Redis 7(실시간) + 1분 Flush |
 | 로그인 · 인증 | PBKDF2-SHA256 20만 회, 서명 쿠키 | 정각 로그인 집중 시 CPU 고갈 위험 | **전환 완료**: bcrypt + HttpOnly JWT 쿠키 |
-| 관측 | 평문 접근 로그만 존재, 메트릭 없음 | 병목 구간(`web → api → db/redis`)과 동시 접속자 파악 불가 | **일부 완료**: `/actuator/prometheus`, `vision /metrics` 노출 (Prometheus·Grafana·LokiStack 연동 예정) |
+| 관측 | 평문 접근 로그만 존재, 메트릭 없음 | 병목 구간(`web → api → db/redis`)과 동시 접속자 파악 불가 | **일부 완료**: `/actuator/prometheus`, `vision /metrics` 노출, `api` · `vision` JSON 한 줄 로그 (Prometheus·Grafana·LokiStack 연동 예정) |
 
 ---
 
@@ -258,8 +258,8 @@ flowchart LR
 | 무중단 종료 · 프로브 | **완료** | `server.shutdown=graceful`, `preStop` sleep, `:8081` startup/readiness/liveness | 배포 중 요청 유실 방지 |
 | 메트릭 엔드포인트 | **완료** | `api`(`/actuator/prometheus`), `vision`(`/metrics`) 노출 | 07 모니터링, M3 · M5 |
 | 방 안 채팅 | **완료** | 3초 하트비트 + Redis Stream(`chat:{roomId}`), 분당 속도 제한 | 소통 기능 추가 (DB 미경유) |
-| `/api/version` | **예정** | 이미지 태그와 커밋 SHA 반환 엔드포인트 추가 | M1 측정, 대시보드 표시 |
-| JSON 구조화 로그 | **예정** | `api`(Logback JSON) · `vision` 한 줄 로그(경로, 상태, `latency_ms`, trace id) | 08 로깅, M6 |
+| `/api/version` | **진행** | 이미지 태그와 커밋 SHA 반환 엔드포인트 추가 완료(외부 Route는 차단, 클러스터 내부 호출). k8s 환경변수 주입은 Helm 전환 시(#5) | M1 측정, 대시보드 표시 |
+| JSON 구조화 로그 | **완료** | `api`(Spring Boot 구조화 로그 + Micrometer Tracing trace id) · `vision`(uvicorn 로그 포함) JSON 한 줄 로그(경로, 상태, `latency_ms`, `trace_id`). LokiStack 조회 · 필터는 S3-5 | 08 로깅, M6 |
 | 방 목록 캐시 · keepalive | **예정** | 방 목록 조회 짧은 Redis 캐시, `nginx` `upstream keepalive` | 정각 동시 입실 부하 완화 |
 | 정적 파일 해시 캐시 | **P3** | 파일명 해시 + 장기 캐시, `html`만 재검증 | 디자인 배포 직후 다운로드 완화 |
 
@@ -314,7 +314,7 @@ flowchart LR
 | 05 | Operator / Helm | 선택 | `k8s/` 매니페스트 17개를 Helm 차트로 묶고 `values-dev.yaml` · `values-prod.yaml`로 환경 분리 | M1 | P1 |
 | 06 | GitOps (ArgoCD) | **필수 (공지)** | 차트와 이미지 태그 변경을 감지해 자동 동기화(`selfHeal`). 롤백은 `git revert`. CI 없이도 동작해야 한다 | M1 · M2 · M6 | P1 (최우선) |
 | 07 | 모니터링 | 선택 | `/actuator/prometheus` · `/metrics` **완료**, Prometheus 수집, Grafana 대시보드(RPS·p95·에러율·HPA·DB 커넥션), 에러율 알림 | M3 · M5 · M6 | P2 |
-| 08 | 로깅 | 선택 | JSON 한 줄 로그(경로·상태·`latency_ms`·trace id), LokiStack에서 에러·느린 요청 필터 | M6 | P2 |
+| 08 | 로깅 | 선택 | JSON 한 줄 로그(경로·상태·`latency_ms`·trace id) **완료**, LokiStack에서 에러·느린 요청 필터 | M6 | P2 |
 | 09 | 트레이싱 | 선택 | 요청별 `traceparent`(Micrometer Tracing → OTLP), Tempo로 `web → api → postgres/redis` 구간별 시간 | M5 | P3 |
 | 10 | 네트워크 심화 | 선택 | Route edge TLS 유지, `NetworkPolicy`로 `web → api:8080`, `web → vision:8000`, `api → postgres:5432`, `api → redis:6379`만 허용 | — | P3 |
 | 11 | 고가용성 & 백업 | 선택 | 좌석 Redis 분산 락 · `api` 다중 레플리카 **완료**. PostgreSQL(`pg_dump`) · Redis AOF 백업 CronJob | M3 · M4 | P2 (백업은 P3) |
@@ -333,19 +333,19 @@ flowchart LR
 | ID | 항목 | 상태 | 인수 조건 | 기술 | 스프린트 |
 | --- | --- | --- | --- | --- | --- |
 | S2-0 | 스택 전환 (Spring Boot · PostgreSQL · Redis · vision · 채팅) | **완료** | API 포팅, 통합·단위 테스트 통과, `k8s/` 17개 매니페스트 및 BuildConfig 준비 | 01 · 03 · 11 | 2 |
-| S2-1 | ROSA 권한 · 도구 · 쿼터 확인 | 예정 | 네임스페이스 생성, `ResourceQuota`·`LimitRange`·`restricted-v2` SCC, OpenShift GitOps·Pipelines·모니터링·LokiStack 설치 여부 표로 정리 | 02 | 2 |
+| S2-1 | ROSA 권한 · 도구 · 쿼터 확인 | **진행** | 네임스페이스 생성, `ResourceQuota`·`LimitRange`·`restricted-v2` SCC, OpenShift GitOps·Pipelines·모니터링·LokiStack 설치 여부 표로 정리. 결과는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md), dev · prod 프로젝트(`team1-dev` · `team1-prod`) 구성 완료, 남은 확인은 같은 문서 7장 | 02 | 2 |
 | S2-2 | 중간 과제 기준선 측정 | 예정 | 중간 과제(`students/202355536/k8s/`)를 ROSA에 배포, k6 시나리오 작성, B1~B4 결과 기입 | 측정 | 2 |
 | S2-3 | Containerfile (`web` · `api` · `vision`) | **완료** | 임의 UID(`1000680000:0`)에서 빌드·실행 확인, ConfigMap 코드 주입 제거 | 01 | 2 |
 | S2-4 | Helm 차트 | dev 검증 완료 | `charts/studypals/` 패키징, dev/prod values 분리, `team1-dev` 배포·health·기능 smoke test 성공. 검증 내역은 차트 README 참고 | 05 | 2 |
 | S2-5 | CI 파이프라인 (Tekton, 가산점) | 예정 | main 머지 시 테스트·이미지 푸시와 dev 태그 커밋이 자동으로 이어진다. S2-6 이후 진행 | 04 | 2 |
 | S2-6 | ArgoCD 연결 (필수) | 예정 | 태그 커밋 후 사람 손 없이 dev에 반영. Git과 클러스터가 다르면 자동으로 맞춘다. CI 없이 수동 태그 커밋으로도 동작 | 06 | 2 |
-| S2-7 | `/api/version` | 예정 | 응답에 이미지 태그와 커밋이 있고, CI가 머지 시각과 반영 시각을 기록한다 | M1 | 2 |
+| S2-7 | `/api/version` | **진행** | 엔드포인트 반영 완료. 응답에 이미지 태그와 커밋이 있고(k8s 주입 #5), CI가 머지 시각과 반영 시각을 기록한다 | M1 | 2 |
 | S2-8 | 관리자 대시보드 최소판 | 예정 | 버전 · 파드 수 표시. [접속 폭증]이 k6 Job을 실행하고 상한을 지킨다 | 대시보드 | 2 |
 | S3-1 | 좌석 처리 Redis 분산 락 · 무상태 API | **완료** | 전역 Lock 제거. 동시 입실 테스트에서 중복 좌석 0건, `api` 2개 이상으로 동작 | 11 · 12 | 3 |
 | S3-2 | 무중단 종료 검증 | **진행** | 코드/프로브(`graceful shutdown`, `preStop`) 반영 완료. 부하 중 롤링 업데이트 실패율 1% 미만(M3), 공백 0명(M4) 실측 | 03 · 11 | 3 |
 | S3-3 | `api` HPA (`2~8`) | 예정 | 접속 폭증 때 `api`가 최대 8파드까지 늘고, 부하가 끝나면 줄어든다 | 12 | 3 |
 | S3-4 | 메트릭 · 대시보드 · 알림 | **진행** | `/actuator/prometheus` · `/metrics` 노출 완료. Grafana에서 M3 · M5 · DB 커넥션 실시간 확인, 에러율 알림 1분 내 도착 | 07 | 3 |
-| S3-5 | 구조화된 로그 | 예정 | `api` · `vision` JSON 한 줄 로그 적용, LokiStack에서 5xx와 느린 요청 필터 | 08 | 3 |
+| S3-5 | 구조화된 로그 | **진행** | `api` · `vision` JSON 한 줄 로그 적용 완료. LokiStack에서 5xx와 느린 요청 필터 | 08 | 3 |
 | S3-6 | 나머지 버튼 | 예정 | [배포] · [방 죽이기] · [무작위] 동작, 이벤트 기록 | 대시보드 | 3 |
 | S3-7 | `vision` 컨테이너 · HPA · 버튼 | **진행** | `vision` 서비스 및 HPA(1~4) 완료. [비전 폭증] 버튼 연동 및 부하 시연 | 01 · 12 | 3 |
 | S3-8 | prod 자동 승격 · 롤백 | 예정 | dev 스모크 테스트 통과 시 prod 반영(M1 10분 이내), revert로 3분 안에 복구(M6) | 06 | 3 |
@@ -384,12 +384,12 @@ flowchart LR
 
 | 위험 | 영향 | 대응 |
 | --- | --- | --- |
-| ArgoCD(OpenShift GitOps) 권한이 부족 | 필수 요건 06 미충족 | S2-1에서 가장 먼저 확인하고, 막히면 바로 수업 운영진에 문의 |
-| ROSA에 모니터링 · LokiStack Operator가 없거나 권한이 부족 | 07 · 08 지연 | S2-1에서 먼저 확인. 없으면 팀 네임스페이스 안에 경량 Prometheus/Grafana를 직접 설치하고, 08 · 09는 빼는 것을 검토 |
+| ArgoCD(OpenShift GitOps) 권한이 부족 | 필수 요건 06 미충족 | S2-1에서 가장 먼저 확인하고, 막히면 바로 수업 운영진에 문의. **S2-1 결과:** GitOps 1.22.4 설치, `team1`이 클러스터 Argo CD 관리 대상. Argo CD UI(OpenShift 계정 로그인)에 팀 전용 AppProject `team1`이 있고 Destination `team1`로 Application을 만들 수 있다. dev · prod용 AppProject `team1-dev` · `team1-prod`도 있다. AppProject는 모든 저장소와 네임스페이스 리소스를 허용한다 (클러스터 범위 리소스 · `ResourceQuota` · `LimitRange`만 불가). `team1` 네임스페이스에 직접 만든 Application은 동기화되지 않을 가능성이 높아 UI · CLI로 등록한다. 실제 동기화는 S2-6에서 확인 |
+| ROSA에 모니터링 · LokiStack Operator가 없거나 권한이 부족 | 07 · 08 지연 | S2-1에서 먼저 확인. 없으면 팀 네임스페이스 안에 경량 Prometheus/Grafana를 직접 설치하고, 08 · 09는 빼는 것을 검토. **S2-1 결과:** UWM `ServiceMonitor`는 권한 없음 → Cluster Observability Operator `MonitoringStack`으로 `team1`에 Prometheus, Grafana는 직접 설치. LokiStack은 있고 앱 로그 조회 권한도 있어 08은 진행. Tempo가 없어 09는 제외 |
 | CI(Tekton) 구축 지연 | 가산점 · M1 자동화 지연 | CD(ArgoCD)를 CI와 따로 먼저 완성. BuildConfig로 빌드하고 `values` 태그를 직접 커밋해도 GitOps 배포는 성립 |
-| dev / prod 네임스페이스를 따로 만들 수 없음 | 환경 분리 불가 | 한 네임스페이스에 Helm 릴리스 이름으로 나누거나 dev만 운영 |
+| dev / prod 네임스페이스를 따로 만들 수 없음 | 환경 분리 불가 | 한 네임스페이스에 Helm 릴리스 이름으로 나누거나 dev만 운영. **S2-1 결과 · 해소:** 새 프로젝트에 Argo CD `managed-by` 라벨을 붙일 권한이 없어 조교에게 요청했고, 2026-11-30 `team1-dev` · `team1-prod`가 만들어졌다 (라벨 · 그룹 권한 · Argo CD 컨트롤러 권한 확인). Argo CD AppProject `team1-dev` · `team1-prod`도 추가됨 |
 | `api` HPA 확장 시 PostgreSQL 커넥션 고갈 | 확장했는데 오히려 DB 장애 | HikariCP 풀 10개 × 최대 8파드 = 80개로 기본 `max_connections`(100) 이내 유지 |
-| 공유 클러스터 할당량 | 부하 테스트 · HPA 확장 제한 | `ResourceQuota` 확인, 부하 상한, 시연 시간 조율 |
+| 공유 클러스터 할당량 | 부하 테스트 · HPA 확장 제한 | `ResourceQuota` 확인, 부하 상한, 시연 시간 조율. **S2-1 결과:** `team1`에 `ResourceQuota` · `LimitRange` 없음. 노드는 다른 팀과 같이 쓰므로 부하 상한과 시연 시간 조율은 유지 |
 | 부하 테스트가 다른 팀에 영향 | 수업 클러스터 전체 성능 저하 | k6 가상 학생 수 · 시간 상한, 공용 Router 우회 |
 | `vision` 모델 메모리 · 로딩 시간 | OOM, 콜드 스타트 | 경량 YuNet ONNX 내장, `startupProbe`, nginx `limit_req` · `64KB` 제한 |
 | 서버 비전으로 프레임이 서버를 거침 | 개인정보 신뢰 | 320×240 저해상도, 메모리 판정 후 즉시 폐기, 사용자 안내 |
@@ -404,6 +404,8 @@ flowchart LR
 | --- | --- | --- | --- |
 | 팀명 · PO · 진행자 | 일부 확정 | 팀명: 말해보카 / PO · 진행자 기입 필요 | — |
 | CD 방식 | **확정** | ArgoCD(OpenShift GitOps) 기반 GitOps | 과제 필수 요건 (2026-11-30 공지) |
-| CI 도구 · 레지스트리 | 결정 중 | **Tekton(OpenShift Pipelines) + 내부 레지스트리(제안)** / GitHub Actions + `quay.io` / Jenkins | 공지로 ROSA에서 OpenShift Pipelines를 쓸 수 있음이 확인됨. 클러스터 안에서 빌드하므로 arm64 맥 → amd64 노드 문제와 외부 레지스트리 시크릿이 없다. S2-1에서 네임스페이스 권한 확인 후 확정 |
+| CI 도구 · 레지스트리 | **확정** | Tekton(OpenShift Pipelines) + 내부 레지스트리 | 공지로 ROSA에서 OpenShift Pipelines를 쓸 수 있음이 확인됨. 클러스터 안에서 빌드하므로 arm64 맥 → amd64 노드 문제와 외부 레지스트리 시크릿이 없다. S2-1(2026-11-30)에서 Pipelines 1.24.4, `Pipeline` · `PipelineRun` · Pipelines as Code 권한, 공용 `buildah` Task 확인. 내부 레지스트리는 외부 주소가 없어 클러스터 밖 CI로는 이미지를 올릴 수 없다. 고른 이유는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 6장 |
 | prod 반영 방식 | 결정 중 | Sprint 2는 승격 PR, Sprint 3에 스모크 테스트 통과 시 자동 | Sprint 3 시작 |
+| dev · prod 분리 방식 | **확정** | 별도 프로젝트 `team1-dev` · `team1-prod`. `team1`은 이미지 빌드 · CI용 | 2026-11-30 조교가 구성 (`managed-by` 라벨, 그룹 `team1` 권한). Argo CD AppProject `team1-dev` · `team1-prod` 추가. 두 방식 비교는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 5장 |
+| 모니터링 수집 경로 | 결정 중 | **Cluster Observability Operator `MonitoringStack`(제안)** / 팀 네임스페이스에 Prometheus 직접 설치 | S2-1: UWM `ServiceMonitor`는 권한 없음, `monitoring.rhobs` `MonitoringStack` · `ServiceMonitor`는 생성 가능. 실제로 띄워 본 뒤 확정 (TODO 4.2) |
 | P3 확장 (졸음 · WebRTC) | 보류 | Sprint 3 핵심(M1~M6) 완료 후 여유가 있으면 진행 | Sprint 3 중간 |

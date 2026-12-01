@@ -8,11 +8,12 @@ WORKDIR /app
 COPY --chown=1001:0 requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY --chown=1001:0 config.py auth.py detector.py app.py ./
+COPY --chown=1001:0 config.py auth.py detector.py request_log.py app.py log_config.json ./
 COPY --chown=1001:0 models/ ./models/
 
 USER 1001
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+# 로그는 log_config.json으로 JSON 한 줄 포맷을 쓰고, 접근 로그는 uvicorn 대신 AccessLogMiddleware가 남긴다.
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--log-config", "log_config.json", "--no-access-log"]

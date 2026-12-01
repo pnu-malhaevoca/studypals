@@ -9,6 +9,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_
 from auth import AuthError, authenticate_request
 from config import VisionSettings, load_settings
 from detector import InvalidImageError, YuNetFaceDetector
+from request_log import AccessLogMiddleware
 
 DETECT_REQUESTS = Counter(
     "vision_detect_requests_total",
@@ -53,6 +54,8 @@ def create_app(
         yield
 
     application = FastAPI(title="studypals-vision", lifespan=lifespan)
+    # 예외 핸들러(401 · 400 · 413)가 만든 응답의 상태 코드까지 보도록 ExceptionMiddleware 바깥에 붙는다.
+    application.add_middleware(AccessLogMiddleware)
 
     @application.exception_handler(AuthError)
     async def handle_auth_error(_request: Request, exc: AuthError) -> JSONResponse:
