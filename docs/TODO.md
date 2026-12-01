@@ -44,9 +44,11 @@
   - Helm `api` Deployment `env`에 `APP_VERSION`(`.Values.api.image.tag`)과 `GIT_SHA` 주입 (`app-configmap.yaml`에는 넣지 않음: 이미지와 무관한 고정값이 되고 이미지 `ENV`를 덮어씀)
   - `GIT_SHA`는 이미지 태그가 커밋 SHA면 같은 값, 아니면 빌드 인자(`ARG GIT_SHA`)나 OpenShift `OPENSHIFT_BUILD_COMMIT` 사용
   - 배포 후 `/api/version`이 `dev` / `unknown`이 아닌 실제 태그·SHA를 반환하는지 확인
-- [ ] **JSON 구조화 로그 적용 (`S3-5`):**
-  - `api`: Logback JSON 포맷(예: `logstash-logback-encoder`) 설정 — `timestamp`, `level`, `path`, `status`, `latency_ms`, `trace_id` 출력
-  - `vision`: FastAPI/uvicorn 로그를 동일 JSON 한 줄 포맷으로 통일 (요청 본문·이미지 바이트 로깅 금지 유지)
+- [x] **JSON 구조화 로그 적용 (`S3-5`, #4):**
+  - `api`: Spring Boot 내장 구조화 로그(`logging.structured.format.console: logstash`, 의존성 추가 없음) + 요청 로그 필터(`RequestLoggingFilter`). `trace_id` · `span_id`는 Micrometer Tracing(OTel bridge)이 요청마다 만든다 (exporter 없음). Actuator(`:8081`) 프로브는 남기지 않음
+  - `vision`: `log_config.json`으로 uvicorn 로그까지 JSON 한 줄, 접근 로그는 `AccessLogMiddleware`가 남긴다. `/vision/healthz` · `/metrics`는 제외, 요청 본문 · 이미지 바이트 · 쿠키 · 쿼리 문자열은 남기지 않음
+  - 두 서비스 공통 필드: `timestamp`, `level`(`INFO` · `WARN` · `ERROR`), `logger_name`, `message`, `trace_id`, 예외 시 `stack_trace`. 접근 로그는 `method`, `path`, `status`, `latency_ms`(숫자)를 더한다
+  - 클라이언트가 보낸 잘못된 JWT 로그는 `WARN`으로 낮춰 `level=ERROR` 필터에 섞이지 않게 함
 
 ### 2.2 피크 부하 완화 보완 — 팀원A
 - [ ] **방 목록 응답 캐시:** 5초 폴링(`GET /api/rooms`) 부하를 줄이기 위해 Redis에 짧은 TTL 캐시 적용
@@ -108,6 +110,7 @@
 ### 4.3 LokiStack 로그 연동 (`S3-5`) — 팀원C
 - [ ] **로그 수집 확인:** LokiStack에서 `studyroom-api`, `studyroom-vision` JSON 로그 조회 확인
 - [ ] **필터 쿼리 저장:** `status>=500`, `latency_ms>500` 지연·에러 필터 쿼리 저장 및 Grafana 대시보드 연결
+  - 필드 이름은 2.1 참고. LogQL 예: `| json | status >= 500`, `| json | latency_ms > 500`, 한 요청의 로그 모아보기는 `| json | trace_id = "<값>"`
 
 ---
 
@@ -150,7 +153,7 @@
 
 ## 7. 여유 시 확장 항목 (`P3`) — 팀원A · 팀원B · 팀원C
 
-- [ ] **트레이싱 (`09`):** `api`에 `Micrometer Tracing → OTLP → Tempo` 연동 (`web → api → postgres/redis` 구간 추적)
+- [ ] **트레이싱 (`09`):** `api`에 `Micrometer Tracing → OTLP → Tempo` 연동 (`web → api → postgres/redis` 구간 추적). Micrometer Tracing(OTel bridge)은 2.1 JSON 로그 작업에서 이미 추가됐으므로 OTLP exporter · 샘플링 설정 · Tempo 연결만 남음
 - [ ] **네트워크 격리 (`10`):** `NetworkPolicy` 적용 (`web → api:8080`, `web → vision:8000`, `api → postgres:5432`, `api → redis:6379`만 허용)
   - `/api/version`은 외부에서 막혀 클러스터 안에서만 호출하므로 `admin → api:8080`, 스모크 테스트(Tekton `PipelineRun` 파드) `→ api:8080`도 허용해야 함
 - [ ] **백업 (`11`):** PostgreSQL `pg_dump` · Redis AOF 백업 `CronJob` 구성
