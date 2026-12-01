@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: studyroom-vision
+  labels:
+    app: studyroom
+    component: vision
+spec:
+  {{- if not .Values.vision.autoscaling.enabled }}
+  replicas: {{ .Values.vision.replicas }}
+  {{- end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: studyroom
+      component: vision
+  template:
+    metadata:
+      labels:
+        app: studyroom
+        component: vision
+    spec:
+      containers:
+        - name: vision
+          image: {{ include "studypals.image" .Values.vision.image | quote }}
+          imagePullPolicy: {{ .Values.vision.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8000
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "existingSecret is required" .Values.existingSecret | quote }}
+                  key: JWT_SECRET
+          startupProbe:
+            httpGet:
+              path: /vision/healthz
+              port: http
+            failureThreshold: 12
+            periodSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /vision/healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /vision/healthz
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.vision.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault

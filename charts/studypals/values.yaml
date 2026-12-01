@@ -1,0 +1,104 @@
+# One release per namespace: service names are shared with the nginx image.
+# Namespace, Secret, BuildConfig and ImageStream are managed outside this chart.
+# Quote image tags in YAML, including numeric-only and exponent-like SHA tags.
+existingSecret: studyroom-secret
+
+config:
+  PORT: "8080"
+  DB_HOST: studyroom-postgres
+  DB_PORT: "5432"
+  REDIS_HOST: studyroom-redis
+  REDIS_PORT: "6379"
+  COOKIE_SECURE: "true"
+
+route:
+  enabled: true
+  # Empty means OpenShift assigns a host. Use different hosts for dev/prod.
+  host: ""
+
+web:
+  image:
+    repository: image-registry.openshift-image-registry.svc:5000/team1/studypals-web
+    tag: latest
+    pullPolicy: Always
+  replicas: 2
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+api:
+  image:
+    repository: image-registry.openshift-image-registry.svc:5000/team1/studypals-api
+    tag: latest
+    pullPolicy: Always
+  # Set a quoted string for non-SHA tags. Otherwise GIT_SHA uses the SHA image.tag.
+  # Never fill this with the chart commit SHA unless that built the API image.
+  gitSha: ""
+  replicas: 2
+  pdb:
+    enabled: true
+    # Non-negative integer strictly smaller than api.replicas when enabled.
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 384Mi
+    limits:
+      cpu: 1000m
+      memory: 768Mi
+
+vision:
+  image:
+    repository: image-registry.openshift-image-registry.svc:5000/team1/studypals-vision
+    tag: latest
+    pullPolicy: Always
+  replicas: 1
+  autoscaling:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 512Mi
+
+postgres:
+  image:
+    repository: quay.io/sclorg/postgresql-16-c9s
+    tag: "20250108"
+    pullPolicy: IfNotPresent
+  persistence:
+    size: 1Gi
+    # null: cluster default; "": no storage class; string: explicit class.
+    storageClass: null
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+redis:
+  image:
+    repository: quay.io/sclorg/redis-7-c9s
+    tag: "20250108"
+    pullPolicy: IfNotPresent
+  persistence:
+    size: 1Gi
+    storageClass: null
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi

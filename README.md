@@ -84,7 +84,9 @@ studypals/
 ├── api/            Spring Boot 3.5 (Java 21, Gradle, Flyway, Actuator/Prometheus)
 ├── vision/         FastAPI + OpenCV YuNet ONNX 얼굴 감지 서비스 + pytest
 ├── web/            nginx 설정(api-proxy.conf, limit-zone.conf) 및 프론트엔드 정적 파일
-├── k8s/            OpenShift 배포 매니페스트 (17개)
+├── charts/studypals/ Helm 차트 및 dev/prod values
+├── k8s/            기존 OpenShift 매니페스트 · BuildConfig · Secret 예제
+├── tests/helm/     Helm 렌더링 검증 테스트
 ├── docs/           설계 문서 (STACK_MIGRATION_PLAN.md)
 ├── images/         README 스크린샷
 └── compose.yaml    로컬 개발용 PostgreSQL 16 · Redis 7
@@ -142,6 +144,23 @@ JWT_SECRET=local-dev-secret-key-at-least-32-bytes uvicorn app:app --host 0.0.0.0
 
 ## 5. OpenShift (ROSA) 빌드 및 배포
 
+### Helm 배포 (dev/prod)
+
+애플리케이션 배포는 `charts/studypals/`에 패키징했습니다. `team1`에서 이미지를 빌드하고
+`team1-dev` · `team1-prod`에 환경별 values로 배포합니다. Secret은 각 환경에서 별도로 관리합니다.
+로컬 테스트, 이미지 pull 권한, 서버 dry-run, 설치 및 동작 확인은
+[Helm 배포 및 검증 가이드](charts/studypals/README.md)에 정리했습니다.
+
+```bash
+helm lint charts/studypals --strict -f charts/studypals/values-dev.yaml
+helm template studypals-dev charts/studypals \
+  -n team1-dev -f charts/studypals/values-dev.yaml
+```
+
+### 기존 매니페스트 배포 방식
+
+아래는 기존 `k8s/` 직접 배포 절차입니다. Helm을 설치한 네임스페이스에는 이 방식으로 중복 적용하지 않습니다.
+
 `k8s/secret.yaml.example`을 `k8s/secret.yaml`로 복사하고 비밀번호·`JWT_SECRET` 값을 운영 환경에 맞게 채운 뒤 실행합니다. (`k8s/secret.yaml`은 git에 올리지 않습니다.)
 
 ```bash
@@ -176,7 +195,7 @@ curl -s "https://${HOST}/vision/healthz"
 
 [docs/STACK_MIGRATION_PLAN.md](docs/STACK_MIGRATION_PLAN.md) 기준 스택 전환 이후 단계에서는 아래 DevOps 고도화를 진행합니다.
 
-- ArgoCD 기반 GitOps 배포(**필수**), Helm Chart, `dev`/`prod` 분리
+- 구현한 Helm 차트에 ArgoCD 기반 GitOps 배포(**필수**) 연결 및 dev → prod 승격
 - Tekton 기반 OpenShift Pipelines CI 파이프라인(테스트 · 이미지 빌드, **가산점**)
 - `api` HPA, Prometheus · Grafana 대시보드 및 알림, JSON 구조화 로그 · LokiStack
 - 관리자 대시보드 및 k6 부하 시나리오를 통한 Before/After (M1~M5) 측정

@@ -83,16 +83,22 @@
 ### 3.1 Helm 차트 패키징 (`S2-4`) — 팀원B
 > **결정 (2026-11-30):** dev · prod는 별도 프로젝트 `team1-dev` · `team1-prod`로 나눈다. 조교가 두 네임스페이스와 Argo CD AppProject `team1-dev` · `team1-prod`를 만들어 줬다. `team1`은 이미지 빌드 · CI용으로 쓴다.
 
-- [ ] **`charts/studypals/` 차트 생성:** `k8s/`의 운영 매니페스트 17개(`BuildConfig` 제외)를 Helm 템플릿으로 이전
+- [x] **`charts/studypals/` 차트 생성:** `k8s/`의 운영 리소스를 Helm 템플릿으로 이전 (`BuildConfig` · `ImageStream` 및 외부 Secret 제외)
   - Argo CD AppProject `team1` 규칙상 클러스터 범위 리소스(Namespace · ClusterRole 등)와 `ResourceQuota` · `LimitRange`는 넣지 않는다 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md))
   - 리소스 이름(`studyroom-api`, `studyroom-config` 등)은 네임스페이스마다 따로 있으므로 지금처럼 고정해도 된다. `web` 이미지에 들어 있는 nginx 설정(`studyroom-api:8080`)도 그대로 쓴다
   - 이미지는 `team1`에서 빌드하고(BuildConfig · Tekton) dev · prod는 전체 경로(`image-registry.openshift-image-registry.svc:5000/team1/studypals-api:<태그>`)로 참조한다. 지금의 짧은 이름(`studypals-api:latest`)은 ImageStream `lookupPolicy.local` 덕분이라 같은 네임스페이스에서만 동작한다. 이미지 저장소 경로는 values로 뺀다
   - `studyroom-secret`은 차트 밖에서 `team1-dev` · `team1-prod`에 같은 이름으로 각각 만든다 (값은 환경별로 다르게)
-- [ ] **`web` · `vision` 무중단 롤링 설정:** 현재 `replicas: 1`인 `studyroom-web`을 `replicas: 2`로 늘리고, `web` · `vision`에 `rollingUpdate.maxUnavailable: 0` 추가
-- [ ] **`PodDisruptionBudget` 추가:** `studyroom-api`용 PDB(`minAvailable: 1`) 추가
-- [ ] **환경 분리:** `values-dev.yaml` · `values-prod.yaml` 작성 (이미지 태그, 레플리카 수, Route 호스트, 리소스 분리; 비밀값은 Secret 외부 관리 유지)
+- [x] **`web` · `vision` 롤링 설정:** `studyroom-web`을 `replicas: 2`로 늘리고, `web` · `vision`에 `rollingUpdate.maxUnavailable: 0` 추가. web 종료 전 10초 대기·nginx graceful shutdown 및 종료 유예 60초, vision 종료 전 5초 대기 설정
+- [x] **`PodDisruptionBudget` 추가:** `studyroom-api`용 PDB(`minAvailable: 1`) 추가. 활성 시 `api.replicas > minAvailable` 검증
+- [x] **환경 분리:** `values-dev.yaml` · `values-prod.yaml` 작성 (이미지 태그, 레플리카 수, Route 호스트, 리소스 override 지원; 비밀값은 Secret 외부 관리 유지). `team1` 빌드 이미지 전체 경로 참조, 배포 대상 `team1-dev` · `team1-prod`
   - Argo CD Application 대상 네임스페이스는 dev → `team1-dev`, prod → `team1-prod`
-- [ ] **로컬·클러스터 검증:** `helm template` / `helm upgrade --install`로 `dev` 배포 성공 확인 (`team1-dev`에서 확인)
+- [x] **로컬 검증:** dev/prod `helm lint --strict`, `helm template` 및 회귀 테스트 전체 통과. 리뷰 후 숫자 태그 거부·ConfigMap 체크섬·PDB 경계 조건·롤링 오류 기록 및 Python `-O` 검증 보강. [검증 가이드](../charts/studypals/README.md)
+- [x] **#5 환경변수 설정 구현:** API Deployment `env`로 `APP_VERSION` · `GIT_SHA` 주입. SHA 태그 자동 사용, 다른 태그는 `api.gitSha`로 명시
+- [x] **서버 검증:** `team13` 계정으로 `team1-dev` 대상 리소스 16개 `oc apply --dry-run=server` 통과
+- [x] **실제 클러스터 배포:** `team1`에서 소스 SHA `2a08326`의 web/api/vision 빌드·태깅, `team1-dev` 이미지 pull 권한·외부 Secret 준비 후 Helm 설치 성공. Deployment 5개 가용, PVC 2개 Bound, 전체 Pod `restricted-v2`, Route 및 API/vision health 200 확인
+- [x] **기능 smoke test:** 테스트 계정 2개의 가입·로그인·방 생성·동시 입장·채팅 전달·퇴장 및 API 발급 JWT로 vision JPEG 추론 성공 (테스트 계정 2개·비활성 방 1개 잔존)
+- [x] **web 저부하 롤링 검증:** 동일 digest의 시험 태그로 업데이트 후 SHA 태그 복원. 종료 보완 후 90초 동안 `/` 및 `/api/healthz` 각 145건, 총 290건 실패 0. 고부하·기존 사용자 세션 유지 검증은 별도
+- [ ] **#5 API 응답 검증:** PR #6이 포함된 실제 API 이미지 배포 후 내부 `/api/version` 응답과 태그·SHA 일치 확인
 
 ### 3.2 ArgoCD GitOps 연동 및 승격·롤백 (`S2-6`, `S3-8`) — 팀원B · **필수**
 - [ ] **ArgoCD Application 구성:**
