@@ -70,7 +70,16 @@
 
 ### 2.2 피크 부하 완화 보완 — 팀원A
 - [ ] **방 목록 응답 캐시:** 5초 폴링(`GET /api/rooms`) 부하를 줄이기 위해 Redis에 짧은 TTL 캐시 적용
-- [ ] **nginx 연결 재사용:** `web/nginx/api-proxy.conf`에 `upstream` 블록과 `keepalive` 설정 추가
+- [x] **nginx 연결 재사용 (#16):** `web/nginx/api-proxy.conf`의 `/api/` 프록시를 `upstream` 블록 + `keepalive`로 변경
+  - `upstream`은 http 컨텍스트에만 둘 수 있어 `api-proxy.conf`(server 컨텍스트)가 아닌 `web/nginx/upstream.conf`(`nginx.d`)에 둔다. 이름은 `studyroom-api-pool`(`_`가 든 이름이 Host로 가면 Tomcat이 400으로 거절)
+  - 워커마다 유휴 연결 16개, 연결 수명 `keepalive_time 2s` · 유휴 `keepalive_timeout 1s`, 연결당 요청 `keepalive_requests 100`(Tomcat 기본값과 같음)
+  - 연결 수명을 짧게 둔 이유: Endpoint가 빠진 뒤에도 이미 맺은 연결은 종료 중인 파드로 계속 간다. 수명 + 유휴 시간(3초)을 api preStop(`sleep 5`)보다 짧게 둬서 SIGTERM 전에 그 연결이 모두 닫히게 한다 (남는 2초는 Endpoint 제거 반영 시간). **api preStop을 줄이면 이 값도 함께 줄인다**
+  - `/vision/`은 keepalive를 쓰지 않는다. HPA로 파드 수가 자주 바뀌고 uvicorn keep-alive가 5초로 짧다
+  - 로컬 연결 재사용 검증(`ubi9/nginx-124` 이미지): 변경 전에는 요청마다 api 연결 1개(`Connection: close`). 변경 후 8초 부하에서 초당 약 800요청 6511건에 연결 87개, 초당 약 180요청 1420건에 78개, 초당 약 20요청 156건에 18개
+  - 로컬 롤링 종료 검증: api 컨테이너 2개 앞에 kube-proxy 대신 HAProxy(TCP)를 두고 "drain(Endpoint 제거) → 5초(preStop) → SIGTERM"을 부하 중에 반복
+    - 최종 설정: 초당 20~800요청에서 7번, 약 2만 2천 요청(POST 75%) 중 502 · 503 0건. SIGTERM 시점에 종료 파드로 남은 연결이 매번 0개
+    - 연결 수명 제한 전(유휴 30초, 수명 1시간): 10번, 약 5만 요청 중 실패는 0건이었지만 초당 20~180요청에서는 종료 파드 연결이 2~8개 남아 있었다
+  - 남은 확인: 실제 클러스터에서 부하를 건 채 `studyroom-api` 롤링 배포 시 `POST`(하트비트 · 채팅) 502가 없는지 확인 (실제 Endpoint 제거 반영 시간이 2초 안인지 포함)
 - [ ] **시연용 디자인 변경 준비:** Showcase에서 "눈에 보이는 버그/UI 수정 배포"를 시연할 프론트엔드 변경사항 준비
 
 ---
