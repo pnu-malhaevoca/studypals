@@ -1,4 +1,10 @@
 {{- if .Values.api.pdb.enabled }}
+{{- if not (regexMatch "^[0-9]+$" (.Values.api.pdb.minAvailable | toString)) }}
+{{- fail "api.pdb.minAvailable must be a non-negative integer" }}
+{{- end }}
+{{- if le (.Values.api.replicas | int) (.Values.api.pdb.minAvailable | int) }}
+{{- fail "api.pdb.minAvailable must be less than api.replicas; reduce minAvailable, increase replicas, or disable api.pdb.enabled" }}
+{{- end }}
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:

@@ -18,6 +18,8 @@ spec:
       component: api
   template:
     metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/app-configmap.yaml") . | sha256sum }}
       labels:
         app: studyroom
         component: api

@@ -1,4 +1,7 @@
 {{- define "studypals.image" -}}
+{{- if kindIs "float64" .tag -}}
+{{- fail (printf "%s: image.tag must be a quoted string" .repository) -}}
+{{- end -}}
 {{- printf "%s:%s" (required "image.repository is required" .repository) (required "image.tag is required" .tag | toString) -}}
 {{- end -}}
 
