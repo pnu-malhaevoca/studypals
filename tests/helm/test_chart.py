@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 
 import yaml
@@ -12,15 +13,17 @@ CHART = ROOT / "charts/studypals"
 HELM = os.environ.get("HELM_BIN", "helm")
 
 
-def render(environment="dev", *overrides):
+def render(environment="dev", *overrides, values_files=()):
     command = [
         HELM, "template", f"studypals-{environment}", str(CHART),
         "--namespace", f"team1-{environment}",
         "--values", str(CHART / f"values-{environment}.yaml"),
     ]
+    for values_file in values_files:
+        command.extend(["--values", str(values_file)])
     for value in overrides:
         key, content = value.split("=", 1)
-        # Exercise Helm's numeric coercion as well as normal quoted SHA tags.
+        # CLI --set produces integers; YAML float coercion is tested via files.
         typed = key.endswith((".enabled", ".replicas")) or content.isdecimal()
         flag = "--set" if typed else "--set-string"
         command.extend([flag, value])
@@ -75,6 +78,67 @@ class ChartTest(unittest.TestCase):
         env = {entry["name"]: entry["value"] for entry in container(render("dev", "api.image.tag=latest"), "api")["env"]}
         self.assertEqual(env, {"APP_VERSION": "latest", "GIT_SHA": "unknown"})
 
+    def test_unquoted_numeric_tags_in_values_fail(self):
+        cases = [("api", tag) for tag in ("1234567", "1234e56", "0123456")]
+        cases += [(component, "1234567") for component in ("web", "vision", "postgres", "redis")]
+        with tempfile.TemporaryDirectory() as directory:
+            values_file = Path(directory) / "numeric-tag.yaml"
+            for component, tag in cases:
+                with self.subTest(component=component, tag=tag):
+                    values_file.write_text(f"{component}:\n  image:\n    tag: {tag}\n")
+                    with self.assertRaises(subprocess.CalledProcessError) as caught:
+                        render(values_files=[values_file])
+                    self.assertIn("image.tag must be a quoted string", caught.exception.stderr)
+
+    def test_quoted_numeric_tags_in_values_are_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            values_file = Path(directory) / "quoted-tag.yaml"
+            for tag in ("1234567", "1234e56", "0123456"):
+                with self.subTest(tag=tag):
+                    values_file.write_text(f'api:\n  image:\n    tag: "{tag}"\n')
+                    api = container(render(values_files=[values_file]), "api")
+                    self.assertTrue(api["image"].endswith(":" + tag))
+                    env = {entry["name"]: entry["value"] for entry in api["env"]}
+                    self.assertEqual(env, {"APP_VERSION": tag, "GIT_SHA": tag})
+
+    def test_config_changes_roll_api_pods(self):
+        def checksum(objects):
+            return objects[("Deployment", "studyroom-api")]["spec"]["template"]["metadata"]["annotations"]["checksum/config"]
+
+        original = checksum(render())
+        self.assertRegex(original, r"^[0-9a-f]{64}$")
+        for override in ("config.COOKIE_SECURE=false", "config.DB_HOST=another-postgres"):
+            with self.subTest(override=override):
+                self.assertNotEqual(original, checksum(render("dev", override)))
+        self.assertEqual(original, checksum(render("dev", "web.image.tag=abcdef1")))
+
+    def test_prod_uses_pinned_image_tags(self):
+        objects = render("prod")
+        for component in ("web", "api", "vision"):
+            with self.subTest(component=component):
+                self.assertRegex(container(objects, component)["image"], r":[0-9a-f]{7,40}$")
+
+    def test_pdb_rejects_settings_that_block_all_disruptions(self):
+        for overrides in (("api.replicas=1",), ("api.pdb.minAvailable=2",)):
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(subprocess.CalledProcessError) as caught:
+                    render("dev", *overrides)
+                self.assertIn("api.pdb.minAvailable must be less than api.replicas", caught.exception.stderr)
+        for value in ("-1", "50%"):
+            with self.subTest(minAvailable=value):
+                with self.assertRaises(subprocess.CalledProcessError) as caught:
+                    render("dev", f"api.pdb.minAvailable={value}")
+                self.assertIn("api.pdb.minAvailable must be a non-negative integer", caught.exception.stderr)
+        objects = render("dev", "api.replicas=1", "api.pdb.minAvailable=0")
+        self.assertEqual(objects[("PodDisruptionBudget", "studyroom-api")]["spec"]["minAvailable"], 0)
+        objects = render("dev", "api.replicas=1", "api.pdb.enabled=false")
+        self.assertNotIn(("PodDisruptionBudget", "studyroom-api"), objects)
+
+    def test_redis_probe_does_not_put_password_in_cli_arguments(self):
+        command = container(render(), "redis")["readinessProbe"]["exec"]["command"]
+        self.assertIn('REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping', command[-1])
+        self.assertNotIn("redis-cli -a", command[-1])
+
     def test_service_selectors_and_named_ports(self):
         objects = render()
         for name in ("web", "api", "vision", "postgres", "redis"):
@@ -119,6 +183,7 @@ class ChartTest(unittest.TestCase):
         web_pod = objects[("Deployment", "studyroom-web")]["spec"]["template"]["spec"]
         self.assertEqual(web_pod["terminationGracePeriodSeconds"], 60)
         self.assertEqual(container(objects, "web")["lifecycle"]["preStop"]["exec"]["command"], ["sh", "-c", "sleep 10; nginx -s quit"])
+        self.assertEqual(container(objects, "vision")["lifecycle"]["preStop"]["exec"]["command"], ["sh", "-c", "sleep 5"])
         self.assertEqual(objects[("PodDisruptionBudget", "studyroom-api")]["spec"]["minAvailable"], 1)
         for name in ("web", "api", "vision", "postgres", "redis"):
             spec = container(objects, name)

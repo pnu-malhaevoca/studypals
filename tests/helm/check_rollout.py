@@ -4,7 +4,40 @@ import json
 from pathlib import Path
 import subprocess
 import time
+import urllib.error
 import urllib.request
+
+
+def check_request(host, path, timeout):
+    # urlopen includes connection setup and response headers, not just connect().
+    stage = "request"
+    status_code = None
+    try:
+        with urllib.request.urlopen("https://" + host + path, timeout=timeout) as response:
+            stage = "response"
+            status_code = response.status
+            if status_code != 200:
+                raise ValueError(f"expected HTTP 200, received {status_code}")
+            stage = "read"
+            body = response.read()
+            if path.endswith("healthz"):
+                stage = "validate"
+                payload = json.loads(body)
+                if not isinstance(payload, dict) or payload.get("ok") is not True:
+                    raise ValueError("health response must contain ok: true")
+    except urllib.error.HTTPError as exc:
+        failure = {
+            "stage": "response", "error": type(exc).__name__,
+            "status_code": exc.code, "message": str(exc),
+        }
+        exc.close()
+        return failure
+    except Exception as exc:
+        failure = {"stage": stage, "error": type(exc).__name__, "message": str(exc)}
+        if status_code is not None:
+            failure["status_code"] = status_code
+        return failure
+    return None
 
 
 def main():
@@ -34,20 +67,14 @@ def main():
         for path, count in counts.items():
             count["requests"] += 1
             request_started = time.monotonic()
-            stage = "connect"
             try:
-                with urllib.request.urlopen("https://" + host + path, timeout=args.timeout) as response:
-                    stage = "read"
-                    body = response.read()
-                    assert response.status == 200, response.status
-                    if path.endswith("healthz"):
-                        assert json.loads(body)["ok"] is True
-            except Exception as exc:
-                count["failures"] += 1
-                errors.append({
-                    "path": path, "stage": stage, "error": type(exc).__name__,
-                    "elapsed_seconds": round(time.monotonic() - started, 3),
-                })
+                failure = check_request(host, path, args.timeout)
+                if failure is not None:
+                    count["failures"] += 1
+                    errors.append({
+                        "path": path, **failure,
+                        "elapsed_seconds": round(time.monotonic() - started, 3),
+                    })
             finally:
                 latency = round((time.monotonic() - request_started) * 1000, 1)
                 count["max_latency_ms"] = max(count["max_latency_ms"], latency)
