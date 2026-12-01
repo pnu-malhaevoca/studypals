@@ -1,6 +1,7 @@
 """Read-only HTTPS checks; run in parallel with a dev Helm upgrade."""
 import argparse
 import json
+import math
 from pathlib import Path
 import subprocess
 import time
@@ -48,8 +49,8 @@ def main():
     parser.add_argument("--timeout", type=float, default=5)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    if min(args.duration, args.interval, args.timeout) <= 0:
-        parser.error("duration, interval and timeout must be positive")
+    if any(not math.isfinite(value) or value <= 0 for value in (args.duration, args.interval, args.timeout)):
+        parser.error("duration, interval and timeout must be finite and positive")
 
     host = subprocess.check_output([
         "oc", "get", "route", "studyroom", "-n", args.namespace,
@@ -63,7 +64,10 @@ def main():
     }
     errors = []
     started = time.monotonic()
-    while time.monotonic() - started < args.duration:
+    # A valid short duration must still produce a measurement for each endpoint.
+    first_pass = True
+    while first_pass or time.monotonic() - started < args.duration:
+        first_pass = False
         for path, count in counts.items():
             count["requests"] += 1
             request_started = time.monotonic()
@@ -78,7 +82,9 @@ def main():
             finally:
                 latency = round((time.monotonic() - request_started) * 1000, 1)
                 count["max_latency_ms"] = max(count["max_latency_ms"], latency)
-        time.sleep(args.interval)
+        remaining = args.duration - (time.monotonic() - started)
+        if remaining > 0:
+            time.sleep(min(args.interval, remaining))
     result = {
         "namespace": args.namespace,
         "duration_seconds": round(time.monotonic() - started, 3),

@@ -23,6 +23,9 @@ web은 종료 전 10초 동안 엔드포인트 변경 전파를 기다리고 `ng
 API Pod 템플릿의 `checksum/config`는 렌더링된 ConfigMap을 해시한다.
 `config.COOKIE_SECURE` · `config.DB_HOST` 등을 바꾸면 Pod 템플릿도 바뀌어 기존 API 파드가 새 설정으로 교체된다.
 차트 밖에서 관리하는 Secret의 값 변경에는 이 체크섬이 적용되지 않는다.
+API의 HTTP 컨테이너 포트는 `config.PORT`와 연동한다. Service의 외부 포트는 계속 8080이며,
+이름이 `http`인 컨테이너 포트를 대상으로 연결하므로 nginx 설정은 유지된다.
+`config.PORT`는 1~65535의 정수이며, 별도 Actuator 포트 8081과 겹치면 렌더링을 거부한다.
 
 api PDB가 켜져 있으면 `minAvailable`은 0 이상의 정수이며 `api.replicas`보다 작아야 한다.
 조건을 만족하지 않으면 렌더링을 실패시켜 자발적 중단이 모두 차단되는 설정을 예방한다.
@@ -42,6 +45,9 @@ prod 승격 시에는 검증한 이미지 태그를 고정해 커밋한다.
 **YAML의 이미지 태그에는 항상 따옴표를 쓴다.** `tag: 1234567`, `tag: 1234e56`, `tag: 0123456`처럼
 따옴표 없는 값은 Helm의 YAML 파싱에서 숫자·지수·8진수로 변형될 수 있어 렌더링 단계에서 거부한다.
 `tag: "1234567"`처럼 작성하고 CLI에서도 `--set-string api.image.tag=1234567`을 사용한다.
+명시적으로 설정하는 `api.gitSha`도 문자열이어야 한다 (`gitSha: "1234567"`).
+숫자나 boolean 값은 거부하고, CLI에서는 `--set-string api.gitSha=1234567`을 사용한다.
+빈 문자열이나 null이면 기존처럼 이미지의 SHA 태그를 사용한다.
 
 ## 1. 로컬 테스트 (클러스터 불필요)
 
@@ -63,7 +69,7 @@ python3 -m venv /tmp/studypals-helm-tests
 /tmp/studypals-helm-tests/bin/python -m unittest discover -s tests/helm -v
 ```
 
-기대 결과: lint 모두 성공, 테스트 21개 통과. Helm 경로가 PATH에 없으면 테스트 실행 시 `HELM_BIN=/경로/helm`을 지정한다.
+기대 결과: lint 모두 성공, 테스트 28개 통과. Helm 경로가 PATH에 없으면 테스트 실행 시 `HELM_BIN=/경로/helm`을 지정한다.
 테스트는 다음을 확인한다.
 
 - dev/prod 리소스 구성, 외부에서 관리할 리소스가 포함되지 않는지
@@ -75,6 +81,7 @@ python3 -m venv /tmp/studypals-helm-tests
 - 롤링 설정, PDB, 리소스 한도, OpenShift 보안 설정 유지
 - HPA 활성·비활성 및 환경별 override 반영
 - 롤링 측정의 502/503·네트워크 오류·본문 읽기 실패·잘못된 health 응답 구분 및 실패 집계
+- API 포트 설정과 Service 연결 일치, 명시적 Git SHA의 문자열 보존, 롤링 측정 인수 검증
 
 최적화 모드에서도 잘못된 HTTP/health 응답이 실패로 집계되는지 확인할 수 있다.
 
@@ -238,6 +245,8 @@ TLS 검증을 유지하고 요청 시간 제한은 5초다. `failures`와 `error
 실패에는 예외 이름과 `message`를 기록하고, HTTP 응답을 받았다면 `status_code`도 기록한다.
 `stage`는 요청 및 헤더 수신(`request`), HTTP 상태 확인(`response`), 본문 수신(`read`),
 health 내용 검증(`validate`)을 구분한다. 예를 들어 502/503은 `response` 단계와 해당 상태 코드로 기록된다.
+측정 시간·간격·타임아웃은 유한한 양수만 허용한다. NaN·무한대는 클러스터 조회 전에 거부하며,
+아주 짧은 측정 시간을 지정해도 각 엔드포인트를 최소 한 번 확인한다.
 고부하 상황이나 실제 사용자 세션 유지까지 보장하는 부하 테스트는 아니다.
 
 PR에는 lint/자동 테스트 결과, 서버 dry-run 결과, 배포 namespace·실제 태그,
@@ -278,3 +287,6 @@ ArgoCD 연결 이후에는 Git의 values 변경으로 배포한다. 승격·Git 
 - PDB의 레플리카 수 검증과 롤링 측정의 상태 코드·오류 메시지·명시적 실패 처리 추가
 - dev/prod strict lint 및 렌더링, 회귀 테스트 21개와 Python `-O` 모드 검증
 - 이 항목은 로컬 검증 기록이며, 위 11월 30일 클러스터 검증 기록과 구분한다
+
+자체 리뷰 후 API 포트 연동, 명시적 Git SHA 숫자 파싱 거부, 측정 인수·최소 요청 보장을 추가했다.
+추가 수정은 회귀 테스트 28개 및 Python `-O`, dev/prod strict lint와 렌더링으로 로컬 검증했다.
