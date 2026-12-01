@@ -109,7 +109,7 @@
   - 등록은 Argo CD UI 또는 `argocd app create -f`로 한다 (AppProject `team1-dev` / `team1-prod`). `team1` 네임스페이스에 `oc apply`로 만든 Application은 동기화되지 않을 가능성이 높다 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md))
 - [x] **CI 없이 동작 확인:** BuildConfig(`oc start-build`)로 이미지를 빌드하고 `values-dev.yaml` 태그를 직접 커밋 → ArgoCD가 `dev`에 자동 반영되는지 확인 (필수 요건 단독 충족). 2026-12-01 #20 `85f3b7e` 배포, `/api/version` 응답 확인. prod 수동 승격(#23)도 확인
 - [ ] **자동 승격 파이프라인 (`S3-8`):** `dev` 배포 후 `/api/healthz`, `/api/version` 스모크 테스트 통과 시 `values-prod.yaml` 태그를 자동 승격
-- [ ] **롤백 검증 (`M6`):** 의도적 에러 버전 배포 → `git revert` 커밋 → 5분 이내 원복 확인 (Flyway 마이그레이션 실패 시 PostgreSQL 트랜잭션 롤백 동작 포함)
+- [ ] **롤백 검증 (`M6`):** 의도적 에러 버전 배포 → `git revert` 커밋 → 3분 이내 원복 확인 (Flyway 마이그레이션 실패 시 PostgreSQL 트랜잭션 롤백 동작 포함)
   - 2026-12-01 정상 버전 간 `git revert` 롤백 절차는 #21로 확인 (머지 → 완료 약 2분 25초, webhook 연결 전). webhook 연결 후 #25 롤백은 머지 → 완료 1분 0초 ([argocd/README.md](../argocd/README.md)). 에러 버전 · 알림 포함 시나리오는 남음
 
 ### 3.3 CI 파이프라인 구축 (`S2-5`) — 팀원B · 가산점
@@ -181,7 +181,7 @@
   - `M3` 부하 중 배포 실패율: 1% 미만
   - `M4` 공부시간 끊김: 15초 공백 0명
   - `M5` 피크 p95 응답 시간: B2 한계 2배 접속자에서 500ms 이하
-  - `M6` 복구 시간(MTTR): 알림 1분 이내, `git revert` 복구 5분 이내
+  - `M6` 복구 시간(MTTR): 알림 1분 이내, `git revert` 복구 3분 이내
 - [ ] **Before / After 비교표 작성:** `PRD.md` 및 발표 자료에 실측 수치 반영
 - [ ] **DoD 최종 점검:** 모든 컨테이너 `requests`/`limits`, `restricted-v2` SCC, ConfigMap/Secret 분리, `README.md`·`PRD.md` 최신화 확인
 - [ ] **Showcase 시연 리허설:** `PRD.md` 11장의 "기말 전날 밤 11시" 7단계 시나리오 리허설

@@ -118,8 +118,8 @@ flowchart LR
    - CI 구축 전에는 `oc start-build`로 빌드한 뒤 같은 `deploy` 커밋을 `Release/dev-<SHA>` 브랜치 PR로 올린다.
 3. **prod 승격:** Sprint 2에는 `Release/prod-<SHA>` 브랜치에서 `deploy : prod 이미지 태그 <SHA>` 커밋을 PR로 올려 approve 받아 머지한다. Sprint 3부터는 dev 스모크 테스트(`/api/healthz`, `/api/version`) 통과 시 CI가 자동으로 올린다.
 4. **롤백:** 문제 된 `deploy` 커밋을 `git revert`해서 `Release/{dev|prod}-<돌아갈 SHA>` 브랜치로 PR 올린다. ArgoCD가 이전 태그로 되돌린다.
-   - ArgoCD 기본 Git 폴링 주기는 약 3분(+ jitter)이라 변경 감지에만 최대 4분 가까이 걸린다 (2026-12-01 폴링 실측: dev 머지 → 반영 완료 2분 25초 ~ 3분 6초, prod 승격 #23은 감지에만 4분 22초). M6(5분 내 복구)에 여유를 두려고 GitHub push webhook을 Argo CD에 연결했다 (2026-12-01). webhook이 실패하면 Argo CD UI에서 앱 **REFRESH**를 눌러 바로 감지시킨다.
-   - **한계:** `main` 보호 규칙상 롤백용 `Release/` PR도 `PR 규칙 검사` 액션 실행과 리뷰어 1명 approve를 거쳐야 머지된다. 시연 때는 리뷰어가 바로 대기해서 5분 안에 맞출 수 있지만, GitHub Actions 큐 지연이나 리뷰어 부재가 겹치면 5분을 넘길 수 있는 어쩔 수 없는 한계가 있다.
+   - ArgoCD 기본 Git 폴링 주기는 약 3분(+ jitter)이라 변경 감지에만 최대 4분 가까이 걸린다 (2026-12-01 폴링 실측: dev 머지 → 반영 완료 2분 25초 ~ 3분 6초, prod 승격 #23은 감지에만 4분 22초). M6(3분 내 복구)를 맞추려고 GitHub push webhook을 Argo CD에 연결했다 (2026-12-01). webhook이 실패하면 Argo CD UI에서 앱 **REFRESH**를 눌러 바로 감지시킨다.
+   - **한계:** `main` 보호 규칙상 롤백용 `Release/` PR도 `PR 규칙 검사` 액션 실행과 리뷰어 1명 approve를 거쳐야 머지된다. 시연 때는 리뷰어가 바로 대기해서 3분 안에 맞출 수 있지만, GitHub Actions 큐 지연이나 리뷰어 부재가 겹치면 3분을 넘길 수 있는 어쩔 수 없는 한계가 있다.
 
 ## 5. 규칙 강제 장치
 
