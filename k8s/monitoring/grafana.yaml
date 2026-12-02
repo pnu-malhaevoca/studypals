@@ -51,6 +51,16 @@ data:
         editable: false
         jsonData:
           timeInterval: 15s
+      # 알림 메일 링크가 여는 화면 (Alerting → Alert groups). Alertmanager는 로그인이 없어 Route로 열지 않는다
+      - name: Alertmanager
+        uid: studypals-alertmanager
+        type: alertmanager
+        access: proxy
+        url: http://studypals-alertmanager.team1.svc:9093
+        editable: false
+        jsonData:
+          implementation: prometheus
+          handleGrafanaManagedAlerts: false
 ---
 apiVersion: v1
 kind: ConfigMap
