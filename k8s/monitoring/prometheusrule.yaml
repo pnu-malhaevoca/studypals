@@ -1,0 +1,34 @@
+# 알림 규칙 (#38, M6: 잘못된 배포를 알림 1분 이내에 알아채기)
+# api 5xx 비율이 1%를 넘는 상태가 30초 이어지면 알림을 낸다
+#   수집 15초 + 규칙 평가 15초 간격 + for 30초 + Alertmanager group_wait 10초 → 1분 안에 발송
+# 받는 곳은 alertmanager-email.yaml.example 참고
+#
+# 적용: oc -n team1 apply -f k8s/monitoring/prometheusrule.yaml
+apiVersion: monitoring.rhobs/v1
+kind: PrometheusRule
+metadata:
+  name: studypals-alerts
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    monitoring.studypals/stack: studypals
+spec:
+  groups:
+    - name: studypals-api
+      # 기본 평가 간격(30초)으로는 1분 목표가 빠듯해서 줄인다
+      interval: 15s
+      rules:
+        - alert: StudypalsApiHigh5xxRate
+          expr: |
+            (
+              sum by (namespace) (rate(http_server_requests_seconds_count{job="studyroom-api", status=~"5.."}[1m]))
+              /
+              sum by (namespace) (rate(http_server_requests_seconds_count{job="studyroom-api"}[1m]))
+            ) > 0.01
+          for: 30s
+          labels:
+            severity: critical
+            team: studypals
+          annotations:
+            summary: "{{ $labels.namespace }} api 5xx 에러율 {{ $value | humanizePercentage }}"
+            description: "최근 1분 동안 api 응답 중 5xx 비율이 1%(M3 목표)를 넘었습니다. 방금 배포한 버전이 원인이면 Argo CD 이력에서 되돌리세요."
