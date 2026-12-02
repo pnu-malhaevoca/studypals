@@ -142,7 +142,10 @@
   - [x] 정의 작성: [.tekton/pull-request.yaml](../.tekton/pull-request.yaml) (Pipelines as Code, 연결 방법은 [.tekton/README.md](../.tekton/README.md))
   - 바뀐 경로(`api/` · `vision/` · `web/` · `.tekton/`)에 해당하는 작업만 돌고, 문서 · `Release/` PR은 바로 통과한다. 필수 체크로 걸어도 롤백 PR이 테스트 · 빌드를 기다리지 않는다
   - `api` 통합 테스트는 Testcontainers 대신 postgres · redis sidecar에 붙는다 (`TEST_DB_URL`이 있으면 sidecar, 없으면 로컬처럼 Testcontainers)
-  - [ ] 클러스터에서 직접 실행해 `git-clone` · `buildah` 공용 Task 파라미터(`SKIP_PUSH`)와 sidecar 기동 확인 (README 3장)
+  - [x] 클러스터에서 직접 실행해 `git-clone` · `buildah` 공용 Task 파라미터(`SKIP_PUSH`)와 sidecar 기동 확인 (README 3장)
+    - 2026-12-02 `team1`, `c3be8db`: 다섯 작업 전부 성공, 약 3분 30초 (`api-test` 2분 51초가 가장 김, sidecar DB로 통과, 이미지 push 없음). 공용 Task 버전 `git-clone` 0.4.1 · `buildah` 0.8.0
+    - 같은 커밋을 `main` 기준으로 돌리면 다섯 작업 모두 건너뛰고 31초에 성공 (문서 · `Release/` PR 경로)
+    - 두 실행은 검증 기록으로 `team1`에 남겨 둔다: `studypals-pr-manual-t7nzh`(전체 실행) · `studypals-pr-manual-qmmvr`(건너뛰기). 수동 실행이라 `max-keep-runs` 정리 대상이 아니고 PVC를 1Gi씩 잡고 있다. 지울 때는 `oc -n team1 delete pipelinerun <이름>` (PVC도 같이 지워짐)
   - [ ] 트리거 연결 후 PR status 확인 → `main` Ruleset 필수 체크에 등록
 - [ ] **`main` 머지 파이프라인:**
   - `web` · `api` · `vision` · `admin` 이미지 빌드 및 커밋 SHA 태그 푸시
