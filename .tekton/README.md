@@ -34,7 +34,7 @@ flowchart LR
 | `.tekton/` | 전부 (파이프라인 정의 자체를 검증) |
 | 그 밖 (`docs/`, `charts/`, `argocd/` 등) | 없음. 바로 통과 |
 
-- 건너뛴 작업이 있어도 PipelineRun은 성공으로 끝나고 status도 성공으로 올라간다. 그래서 브랜치 보호 필수 체크로 걸어도 문서 PR이나 `Release/` PR(이미지 태그만 바꾸는 배포 · 롤백)은 clone과 변경 확인만 하고 통과해 M6 복구 시간을 크게 늘리지 않는다.
+- 건너뛴 작업이 있어도 PipelineRun은 성공으로 끝나고 status도 성공으로 올라간다. 그래서 브랜치 보호 필수 체크로 걸어도 문서 PR이나 `Release/` PR(이미지 태그만 바꾸는 배포 · 롤백)은 clone과 변경 확인만 하고 통과해 M6 복구 시간을 크게 늘리지 않는다 (2026-12-02 실측: 전부 건너뛰면 31초, 전부 돌면 약 3분 30초).
 - 바뀐 파일 목록을 못 구하면 건너뛰지 않고 전부 검사한다.
 - 같은 PR에 새 커밋이 오면 이전 실행은 취소된다(`cancel-in-progress`). 실행 기록은 최근 5개만 남긴다(`max-keep-runs`).
 
@@ -102,6 +102,9 @@ sed -e 's|^  name: studypals-pr$|  generateName: studypals-pr-|' \
 
 oc -n team1 get pipelineruns -w
 ```
+
+- 이미 `main`에 들어간 커밋은 `main`과 차이가 없어서 다섯 작업을 모두 건너뛴다. 전부 돌려 보려면 `target_branch`에 없는 브랜치 이름(예: `manual-full-check`)을 넣는다. 바뀐 파일 목록을 못 구하면 전부 검사하는 경로를 탄다.
+- 아직 머지하지 않은 브랜치의 커밋은 `main` 그대로 두면 PR과 똑같이 바뀐 폴더만 돈다.
 
 직접 만든 실행은 `max-keep-runs` 정리 대상이 아니므로 확인 후 `oc -n team1 delete pipelinerun <이름>`으로 지운다.
 

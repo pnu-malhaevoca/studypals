@@ -58,10 +58,11 @@
   - `api`에 이미지 태그(`APP_VERSION`)와 Git 커밋 SHA(`GIT_SHA`)를 반환하는 엔드포인트 구현 (환경변수로 주입)
   - M1(배포 리드타임) 측정 및 관리자 대시보드 현재 버전 표시에 사용
   - 외부 Route에서는 nginx가 404로 막으므로, 클러스터 안에서 `studyroom-api:8080/api/version`으로 호출
-- [ ] **k8s 환경변수 주입 (`S2-7` 후속, #5):** 3.1 Helm 차트 작업과 함께 진행
+- [x] **k8s 환경변수 주입 (`S2-7` 후속, #5):** 3.1 Helm 차트 작업과 함께 진행
   - Helm `api` Deployment `env`에 `APP_VERSION`(`.Values.api.image.tag`)과 `GIT_SHA` 주입 (`app-configmap.yaml`에는 넣지 않음: 이미지와 무관한 고정값이 되고 이미지 `ENV`를 덮어씀)
   - `GIT_SHA`는 이미지 태그가 커밋 SHA면 같은 값, 아니면 빌드 인자(`ARG GIT_SHA`)나 OpenShift `OPENSHIFT_BUILD_COMMIT` 사용
   - 배포 후 `/api/version`이 `dev` / `unknown`이 아닌 실제 태그·SHA를 반환하는지 확인
+    - 2026-12-02 `team1-dev`(이미지 `85f3b7e`) 클러스터 안에서 `{"appVersion":"85f3b7e","gitSha":"85f3b7e"}` 응답 확인
 - [x] **JSON 구조화 로그 적용 (`S3-5`, #4):**
   - `api`: Spring Boot 내장 구조화 로그(`logging.structured.format.console: logstash`, 의존성 추가 없음) + 요청 로그 필터(`RequestLoggingFilter`). `trace_id` · `span_id`는 Micrometer Tracing(OTel bridge)이 요청마다 만든다 (exporter 없음). Actuator(`:8081`) 프로브는 남기지 않음
   - `vision`: `log_config.json`으로 uvicorn 로그까지 JSON 한 줄, 접근 로그는 `AccessLogMiddleware`가 남긴다. `/vision/healthz` · `/metrics`는 제외, 요청 본문 · 이미지 바이트 · 쿠키 · 쿼리 문자열은 남기지 않음
@@ -112,7 +113,7 @@
 - [x] **실제 클러스터 배포:** `team1`에서 소스 SHA `2a08326`의 web/api/vision 빌드·태깅, `team1-dev` 이미지 pull 권한·외부 Secret 준비 후 Helm 설치 성공. Deployment 5개 가용, PVC 2개 Bound, 전체 Pod `restricted-v2`, Route 및 API/vision health 200 확인
 - [x] **기능 smoke test:** 테스트 계정 2개의 가입·로그인·방 생성·동시 입장·채팅 전달·퇴장 및 API 발급 JWT로 vision JPEG 추론 성공 (테스트 계정 2개·비활성 방 1개 잔존)
 - [x] **web 저부하 롤링 검증:** 동일 digest의 시험 태그로 업데이트 후 SHA 태그 복원. 종료 보완 후 90초 동안 `/` 및 `/api/healthz` 각 145건, 총 290건 실패 0. 고부하·기존 사용자 세션 유지 검증은 별도
-- [ ] **#5 API 응답 검증:** PR #6이 포함된 실제 API 이미지 배포 후 내부 `/api/version` 응답과 태그·SHA 일치 확인
+- [x] **#5 API 응답 검증:** PR #6이 포함된 실제 API 이미지 배포 후 내부 `/api/version` 응답과 태그·SHA 일치 확인 (2026-12-02, 2.1 참고)
 
 ### 3.2 ArgoCD GitOps 연동 및 승격·롤백 (`S2-6`, `S3-8`) — 팀원B · **필수**
 - [x] **ArgoCD Application 구성:** 2026-12-01 dev · prod 등록 완료 ([argocd/](../argocd/README.md), #17)
@@ -141,7 +142,10 @@
   - [x] 정의 작성: [.tekton/pull-request.yaml](../.tekton/pull-request.yaml) (Pipelines as Code, 연결 방법은 [.tekton/README.md](../.tekton/README.md))
   - 바뀐 경로(`api/` · `vision/` · `web/` · `.tekton/`)에 해당하는 작업만 돌고, 문서 · `Release/` PR은 바로 통과한다. 필수 체크로 걸어도 롤백 PR이 테스트 · 빌드를 기다리지 않는다
   - `api` 통합 테스트는 Testcontainers 대신 postgres · redis sidecar에 붙는다 (`TEST_DB_URL`이 있으면 sidecar, 없으면 로컬처럼 Testcontainers)
-  - [ ] 클러스터에서 직접 실행해 `git-clone` · `buildah` 공용 Task 파라미터(`SKIP_PUSH`)와 sidecar 기동 확인 (README 3장)
+  - [x] 클러스터에서 직접 실행해 `git-clone` · `buildah` 공용 Task 파라미터(`SKIP_PUSH`)와 sidecar 기동 확인 (README 3장)
+    - 2026-12-02 `team1`, `c3be8db`: 다섯 작업 전부 성공, 약 3분 30초 (`api-test` 2분 51초가 가장 김, sidecar DB로 통과, 이미지 push 없음). 공용 Task 버전 `git-clone` 0.4.1 · `buildah` 0.8.0
+    - 같은 커밋을 `main` 기준으로 돌리면 다섯 작업 모두 건너뛰고 31초에 성공 (문서 · `Release/` PR 경로)
+    - 두 실행은 검증 기록으로 `team1`에 남겨 둔다: `studypals-pr-manual-t7nzh`(전체 실행) · `studypals-pr-manual-qmmvr`(건너뛰기). 수동 실행이라 `max-keep-runs` 정리 대상이 아니고 PVC를 1Gi씩 잡고 있다. 지울 때는 `oc -n team1 delete pipelinerun <이름>` (PVC도 같이 지워짐)
   - [ ] 트리거 연결 후 PR status 확인 → `main` Ruleset 필수 체크에 등록
 - [ ] **`main` 머지 파이프라인:**
   - `web` · `api` · `vision` · `admin` 이미지 빌드 및 커밋 SHA 태그 푸시
