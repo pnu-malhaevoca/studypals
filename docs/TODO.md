@@ -43,6 +43,7 @@
 - [ ] **k6 부하 스크립트 작성:**
   - 가상 학생 시나리오: 회원가입/로그인 → 방 입장 → 3초 간격 하트비트 반복
   - 측정 항목: `http_req_failed` 비율, `http_req_duration` p95, **가상 학생별 하트비트 간격 > 15초 발생 인원 수** 커스텀 메트릭 기록
+  - 클러스터에서 돌릴 이미지: `team1/k6:2.4.0` (3.3 k6 이미지 미러링). 스크립트는 k6 2.x 기준으로 작성
 - [ ] **B1 (수동 배포):** 코드 1줄 수정 → `gen_configmaps.py` → `oc apply` → `oc rollout restart` → 새 버전 확인까지 3회 반복 측정 (회당 소요 시간, 빠뜨린 단계·실패 횟수 기록)
 - [ ] **B2 (처리 한계):** k6 가상 학생 수를 단계적으로 늘려 p95 > 1초 또는 에러율 > 1%가 되는 동시 접속자 수 기록
 - [ ] **B3 (부하 중 배포):** B2 한계의 70% 부하를 유지하면서 `oc rollout restart` 실행 → 실패 요청 비율 및 15초 공백 인원 기록
@@ -134,9 +135,13 @@
 - [ ] **트리거 연결:** GitHub 웹훅 → Tekton Triggers(`EventListener` + Route) 또는 Pipelines as Code로 PR · `main` 푸시 이벤트 수신
   - 클러스터에 GitHub App이 없으므로 Pipelines as Code는 webhook 방식: `team1`에 `Repository`(`git_provider.secret` = 이 저장소 전용 GitHub fine-grained 토큰, `webhook_secret`) + 저장소 webhook(`openshift-pipelines/pipelines-as-code-info`의 `controller-url`). 결과는 commit status로 보고되므로 브랜치 보호 필수 체크에 그 이름을 등록 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 4장)
   - 토큰은 만든 사람 계정에 묶이고 만료되므로 만든 사람 · 만료일을 여기에 기록
-- [ ] **이미지 레지스트리 준비:** 내부 레지스트리(ImageStream) 사용. 이미지는 `team1`에서 빌드하므로(3.1) `team1`에서 `system:serviceaccounts:team1-dev` · `system:serviceaccounts:team1-prod`에 `system:image-puller` 권한 부여 (두 권한 모두 부여 완료, prod는 2026-12-01 #17)
+- [x] **이미지 레지스트리 준비:** 내부 레지스트리(ImageStream) 사용. 이미지는 `team1`에서 빌드하므로(3.1) `team1`에서 `system:serviceaccounts:team1-dev` · `system:serviceaccounts:team1-prod`에 `system:image-puller` 권한 부여 (두 권한 모두 부여 완료, prod는 2026-12-01 #17)
+  - 2026-12-02 `team1` RoleBinding `system:image-puller`(`team1-dev`) · `system:image-puller-0`(`team1-prod`) 확인
 - [ ] **Git 쓰기 권한:** `values-dev.yaml` 태그 커밋용 GitHub 토큰(또는 Deploy key)을 Secret으로 등록
-- [ ] **k6 이미지 미러링:** Docker Hub pull 제한 회피를 위해 k6 이미지를 팀 레지스트리로 복사
+- [x] **k6 이미지 미러링:** Docker Hub pull 제한 회피를 위해 k6 이미지를 팀 레지스트리로 복사
+  - 2026-12-02 `team1`에 ImageStream `k6`([k8s/k6-imagestream.yaml](../k8s/k6-imagestream.yaml))로 `grafana/k6:2.4.0`을 가져옴. 레이어는 처음 받을 때 내부 레지스트리가 보관하고(`referencePolicy: Local`), 주기적 재가져오기는 끔
+  - 쓸 때는 `image-registry.openshift-image-registry.svc:5000/team1/k6:2.4.0` (`team1`에서는 `k6:2.4.0`). `team1-dev` · `team1-prod`도 image-puller 권한으로 받을 수 있다
+  - 확인: `team1`에서 이 이미지로 `k6 version` 파드 실행 → `k6 v2.4.0`, `restricted-v2` · 임의 UID로 정상 종료. 버전을 올릴 때는 파일의 태그를 바꿔 `oc -n team1 apply -f k8s/k6-imagestream.yaml`
 - [ ] **PR 파이프라인 (#8):** `./gradlew test`, `vision` `pytest`, `web`/`api`/`vision` Containerfile 빌드 검증
   - [x] 정의 작성: [.tekton/pull-request.yaml](../.tekton/pull-request.yaml) (Pipelines as Code, 연결 방법은 [.tekton/README.md](../.tekton/README.md))
   - 바뀐 경로(`api/` · `vision/` · `web/` · `.tekton/`)에 해당하는 작업만 돌고, 문서 · `Release/` PR은 바로 통과한다. 필수 체크로 걸어도 롤백 PR이 테스트 · 빌드를 기다리지 않는다
