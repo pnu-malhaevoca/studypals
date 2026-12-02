@@ -87,7 +87,8 @@ studypals/
 ├── charts/studypals/ Helm 차트 및 dev/prod values
 ├── k8s/            기존 OpenShift 매니페스트 · BuildConfig · Secret 예제
 ├── tests/helm/     Helm 렌더링 검증 테스트
-├── .tekton/        Tekton PR 파이프라인 (Pipelines as Code)
+├── .tekton/        Tekton 파이프라인: PR 검사 · main 머지 후 이미지 빌드와 dev 배포 커밋 (Pipelines as Code)
+├── argocd/         Argo CD Application 정의 (dev · prod)
 ├── docs/           설계 문서 (STACK_MIGRATION_PLAN.md)
 ├── images/         README 스크린샷
 └── compose.yaml    로컬 개발용 PostgreSQL 16 · Redis 7
@@ -153,6 +154,15 @@ JWT_SECRET=local-dev-secret-key-at-least-32-bytes python -m pytest
 
 ## 5. OpenShift (ROSA) 빌드 및 배포
 
+### CI/CD 흐름
+
+평소 배포는 사람이 클러스터에 명령을 치지 않고 Git으로 합니다. 자세한 규칙은 [CONTRIBUTING.md](docs/CONTRIBUTING.md) 4장에 있습니다.
+
+1. PR을 열면 Tekton PR 파이프라인이 바뀐 서비스의 테스트와 Containerfile 빌드를 확인합니다 ([.tekton/README.md](.tekton/README.md)).
+2. `api/` · `vision/` · `web/`이 바뀐 PR이 `main`에 머지되면 main 머지 파이프라인이 세 이미지를 커밋 SHA 태그로 빌드하고, `values-dev.yaml` 태그를 바꾸는 `deploy` 커밋을 올립니다.
+3. Argo CD가 그 커밋을 보고 `team1-dev`에 반영합니다 ([argocd/README.md](argocd/README.md)).
+4. prod는 `Release/prod-<SHA>` PR을 머지해 승격하고, 롤백은 `deploy` 커밋을 `git revert`한 PR로 합니다.
+
 ### Helm 배포 (dev/prod)
 
 애플리케이션 배포는 `charts/studypals/`에 패키징했습니다. `team1`에서 이미지를 빌드하고
@@ -168,7 +178,7 @@ helm template studypals-dev charts/studypals \
 
 ### 기존 매니페스트 배포 방식
 
-아래는 기존 `k8s/` 직접 배포 절차입니다. Helm을 설치한 네임스페이스에는 이 방식으로 중복 적용하지 않습니다.
+아래는 기존 `k8s/` 직접 배포 절차입니다. Helm을 설치한 네임스페이스에는 이 방식으로 중복 적용하지 않습니다. 파이프라인이 멈췄을 때 이미지만 손으로 빌드하려면 1번의 `oc start-build`만 씁니다.
 
 `k8s/secret.yaml.example`을 `k8s/secret.yaml`로 복사하고 비밀번호·`JWT_SECRET` 값을 운영 환경에 맞게 채운 뒤 실행합니다. (`k8s/secret.yaml`은 git에 올리지 않습니다.)
 
@@ -202,9 +212,8 @@ curl -s "https://${HOST}/vision/healthz"
 
 ## 6. 다음 단계 (Sprint 2~3 예정)
 
-[docs/STACK_MIGRATION_PLAN.md](docs/STACK_MIGRATION_PLAN.md) 기준 스택 전환 이후 단계에서는 아래 DevOps 고도화를 진행합니다.
+[docs/STACK_MIGRATION_PLAN.md](docs/STACK_MIGRATION_PLAN.md) 기준 스택 전환 이후 단계에서는 아래 DevOps 고도화를 진행합니다. Helm 차트, Argo CD GitOps 배포(**필수**), Tekton CI(**가산점**)는 연결을 마쳤고 진행 상황은 [docs/TODO.md](docs/TODO.md)에 있습니다.
 
-- 구현한 Helm 차트에 ArgoCD 기반 GitOps 배포(**필수**) 연결 및 dev → prod 승격
-- Tekton 기반 OpenShift Pipelines CI 파이프라인(테스트 · 이미지 빌드, **가산점**)
+- dev 스모크 테스트 후 prod 자동 승격, 에러 버전 롤백 검증
 - `api` HPA, Prometheus · Grafana 대시보드 및 알림, JSON 구조화 로그 · LokiStack
 - 관리자 대시보드 및 k6 부하 시나리오를 통한 Before/After (M1~M5) 측정

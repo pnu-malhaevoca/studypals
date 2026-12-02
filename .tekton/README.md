@@ -1,6 +1,11 @@
-# Tekton PR 파이프라인 (`S2-5`, #8)
+# Tekton 파이프라인 (`S2-5`)
 
-`main` 대상 PR을 열거나 커밋을 올리면 Pipelines as Code(PaC)가 PR 브랜치의 [pull-request.yaml](pull-request.yaml)을 `team1`에서 실행하고, 결과를 PR의 commit status로 올린다. 이미지는 빌드만 확인하고 push하지 않는다. SHA 태그 push와 `values-dev.yaml` 갱신은 `main` 머지 파이프라인(TODO 3.3)이 맡는다.
+Pipelines as Code(PaC)가 이 폴더의 PipelineRun을 `team1`에서 실행한다.
+
+| 파일 | 언제 | 하는 일 |
+| --- | --- | --- |
+| [pull-request.yaml](pull-request.yaml) (#8) | `main` 대상 PR을 열거나 커밋을 올릴 때 | 테스트와 이미지 빌드만 확인하고 push하지 않는다. 결과는 PR의 commit status로 올라간다 (1 ~ 5장) |
+| [push-main.yaml](push-main.yaml) | `main`에 앱 코드(`api/` · `vision/` · `web/`)가 머지될 때 | 이미지를 커밋 SHA 태그로 빌드 · push하고 `values-dev.yaml` 태그를 바꾸는 `deploy` 커밋을 `main`에 올린다 (6장) |
 
 PaC는 이 폴더의 `.yaml` · `.yml`만 읽으므로 이 문서는 실행에 영향을 주지 않는다.
 
@@ -43,14 +48,16 @@ flowchart LR
 클러스터에 GitHub App이 없어서 webhook 방식으로 붙인다 ([ROSA_ENV_CHECK.md](../docs/ROSA_ENV_CHECK.md) 4장). 저장소 admin과 `team1` admin 권한이 필요하다.
 
 1. **GitHub 토큰:** Settings → Developer settings → Fine-grained tokens에서 이 저장소만 고르고 권한을 준다.
-   - Contents: Read, Metadata: Read, Pull requests: Read and write, Commit statuses: Read and write
+   - Resource owner `pnu-malhaevoca`, Repository access는 Only select repositories → `studypals`
+   - Repository permissions (PaC v0.50.3 문서 기준): Administration · Contents · Metadata는 Read-only, Commit statuses · Pull requests · Webhooks는 Read and write
    - 토큰은 만든 사람 계정에 묶이고 만료된다. **만든 사람 · 만료일을 [TODO.md](../docs/TODO.md) 3.3에 적는다.** 만료되면 PR status가 안 올라오니 그 전에 Secret 값을 바꾼다.
-2. **Secret 만들기 (`team1`):** webhook secret은 아무 긴 문자열이면 된다. 둘 다 채팅 · 문서 · 커밋에 남기지 않는다.
+2. **Secret 만들기 (`team1`):** webhook secret은 임의 문자열로 만든다. 토큰과 webhook secret은 채팅 · 문서 · 커밋에 남기지 않는다. 아래처럼 `read -s`로 받으면 셸 기록에도 남지 않는다 (zsh).
 
-   ```bash
+   ```zsh
+   read -s "TOKEN?GitHub 토큰: " && echo && \
    oc -n team1 create secret generic studypals-pac \
-     --from-literal=provider.token='<GitHub 토큰>' \
-     --from-literal=webhook.secret="$(openssl rand -hex 20)"
+     --from-literal=provider.token="$TOKEN" \
+     --from-literal=webhook.secret="$(openssl rand -hex 20)" && unset TOKEN
    ```
 
 3. **Repository 만들기 (`team1`):**
@@ -63,8 +70,6 @@ flowchart LR
      name: studypals
    spec:
      url: https://github.com/pnu-malhaevoca/studypals
-     # 공용 노드라 동시에 도는 PipelineRun 수를 묶어 둔다. 넘치면 대기열에 쌓인다.
-     concurrency_limit: 2
      git_provider:
        secret:
          name: studypals-pac
@@ -75,18 +80,27 @@ flowchart LR
    EOF
    ```
 
+   `concurrency_limit`은 넣지 않는다. 두 파이프라인이 쓰는 `cancel-in-progress`와 같이 쓸 수 없다 (PaC 문서).
+
 4. **GitHub webhook:** 저장소 Settings → Webhooks → Add webhook
    - Payload URL: `oc -n openshift-pipelines get cm pipelines-as-code-info -o jsonpath='{.data.controller-url}'` 결과 (공개 저장소라 문서에는 적지 않는다)
    - Content type `application/json`, Secret은 2번의 `webhook.secret` 값 (`oc -n team1 get secret studypals-pac -o jsonpath='{.data.webhook\.secret}' | base64 -d`)
-   - 이벤트: Pull requests, Pushes, Issue comments (`/retest` 댓글로 다시 돌릴 때 쓴다)
+   - 이벤트: Commit comments, Issue comments, Pull requests, Pushes (PaC 문서의 목록 그대로)
+   - webhook 방식에서는 `/retest` · `/ok-to-test` 댓글이 지원되지 않는다. 다시 돌리려면 새 커밋을 push한다
    - 웹 콘솔 Developer → Pipelines → Repositories → Create 화면이나 `tkn pac create repository`로 3 · 4번을 한 번에 해도 된다.
 5. **확인:** 아무 `api/` 변경 PR을 열어 PR 화면에 status가 뜨는지 본다. 웹 콘솔 `team1` → Pipelines → PipelineRuns에서 단계별 로그를 볼 수 있다.
-6. **필수 체크 등록:** 첫 실행 뒤 PR 화면에 뜨는 status 이름(PipelineRun 이름 `studypals-pr`이 들어간다)을 그대로 `main` Ruleset → Require status checks에 추가한다 ([CONTRIBUTING.md](../docs/CONTRIBUTING.md) 5장).
+   - 2026-12-02 연결 완료. #34에 커밋을 올려 자동 실행 확인 (다섯 작업 성공, 3분)
+   - 결과는 status와 함께 PR 댓글로도 남는다. 댓글은 토큰 주인 계정 이름으로 달린다 (지금은 팀원A). status 링크와 댓글에는 클러스터 콘솔 주소가 들어간다 (PaC가 자동으로 넣음)
+6. **필수 체크 등록:** status 이름은 `Pipelines as Code CI / studypals-pr`이다. `main` Ruleset → Require status checks에 추가한다 ([CONTRIBUTING.md](../docs/CONTRIBUTING.md) 5장). 2026-12-02 등록함
+   - 등록 전에 열린 PR에 `main`을 merge하라고 알린다. PR 파이프라인 도입 전에 딴 브랜치는 `.tekton/`이 없어 status가 안 올라와 막힌다
+   - webhook 연결 전에 열린 PR은 status가 없어 막힌다. PR을 닫았다 다시 열면 PaC가 돈다
+   - 클러스터 · PaC가 멈추거나 토큰이 만료되면 모든 머지가 막힌다. 관리자도 우회할 수 없으니 그때는 필수 체크를 잠시 뺀다
 
 ### 보안
 
 - PR 코드(Gradle 빌드 스크립트, 테스트)가 `team1`의 `pipeline` SA로 실행된다. 이 SA는 `team1`에 `edit` 권한이 있다.
-- PaC는 저장소 collaborator · org 멤버의 PR만 자동으로 실행한다. 외부 fork PR은 멤버가 `/ok-to-test` 댓글을 달아야 돈다. 코드를 읽어 보기 전에는 달지 않는다.
+- PaC는 저장소 owner · collaborator · org 멤버(그리고 `OWNERS` 파일에 있는 사람)의 PR만 실행한다. 그 밖의 사람이 연 PR은 `Pending` status만 올라가고 돌지 않는다. webhook 방식이라 `/ok-to-test`로 허락할 수도 없으니, 필요하면 팀원이 코드를 읽어 본 뒤 자기 브랜치로 옮겨 PR을 다시 연다.
+- `team1`에는 PaC 토큰(`studypals-pac`)과 `main`에 바로 push할 수 있는 Deploy key(`studypals-deploy-key`, 6장)가 있다. `pipeline` SA는 이 Secret들을 읽을 수 있으므로, 위 실행 제한이 곧 Secret 보호선이다.
 - 테스트용 DB 비밀번호와 `JWT_SECRET`은 테스트 전용 값이다. 실제 Secret(`studyroom-secret`)은 쓰지 않는다.
 
 ## 3. webhook 없이 직접 돌려 보기
@@ -137,3 +151,61 @@ docker rm -f ci-pg ci-redis
 - Gradle · pip 캐시가 없어서 매번 의존성을 새로 받는다. `api`가 바뀐 PR은 테스트와 이미지 빌드에서 Gradle이 두 번 돈다.
 - 작업 공간은 실행마다 1Gi PVC(`gp3-csi`)를 새로 만든다. PVC 생성 · 연결 시간이 실행마다 붙는다.
 - `charts/`만 바뀐 PR은 아무 검사도 돌지 않는다. Helm 렌더링 테스트(`tests/helm/`)를 붙이려면 `changes`에 `charts/` 규칙과 작업을 추가한다.
+
+## 6. main 머지 파이프라인 ([push-main.yaml](push-main.yaml))
+
+```mermaid
+flowchart LR
+    M["main push<br/>api/ · vision/ · web/ 변경"] --> F["fetch-repository"]
+    M --> V["version<br/>SHA 앞 7자리"]
+    F --> B["api · vision · web build<br/>buildah → team1 ImageStream"]
+    V --> B
+    B --> U["update-dev-values<br/>deploy 커밋 → main"]
+    U -->|"Argo CD webhook"| D["team1-dev 반영"]
+```
+
+- **언제 도나:** `main` push 중 `api/` · `vision/` · `web/`이 바뀐 것만 (`on-path-change`). 이 파이프라인이 올리는 `deploy` 커밋과 `Release/` 머지는 `charts/`만 바꾸므로 다시 돌지 않는다. 문서 머지도 돌지 않는다.
+- **이미지:** 바뀐 서비스와 상관없이 세 이미지를 모두 같은 태그(`<SHA 7자리>`)로 빌드해 `team1`의 `studypals-{api,vision,web}`에 push한다. web만 고쳐도 `/api/version`이 새 태그를 돌려줘야 관리자 대시보드 버전 표시와 M1 측정이 맞기 때문이다.
+- **deploy 커밋:** 세 이미지가 다 올라간 뒤 `values-dev.yaml`의 태그 세 개와 맨 위 주석을 바꿔 `main`에 push한다. 메시지는 CONTRIBUTING 2장 형식이고, 본문에 M1용 정보를 남긴다.
+
+  ```
+  deploy : dev 이미지 태그 a1b2c3d
+
+  Source-Commit: <머지 커밋 전체 SHA>
+  Source-Committed-At: <머지 시각, UTC>
+  ```
+
+  - `main`이 그 사이 바뀌어 push가 거절되면 최신 `main`을 다시 받아 3번까지 다시 시도한다. `--force`는 쓰지 않는다.
+  - 머지가 연달아 오면 앞선 실행은 취소된다(`cancel-in-progress`). 옛 실행이 늦게 끝나 새 태그를 덮어쓰는 일을 막는다.
+  - prod 승격은 이 파이프라인이 하지 않는다. 지금처럼 `Release/prod-<SHA>` PR로 한다 (CONTRIBUTING 4장).
+
+### Deploy key 준비 (처음 한 번)
+
+`main` 보호 규칙을 우회할 수 있는 건 Deploy key뿐이다 (Ruleset 우회 목록에 `DeployKey` 등록돼 있음, CONTRIBUTING 5장). 저장소 admin이 **자기 터미널에서** 실행한다. 개인키는 `team1` Secret에만 남기고 로컬 사본은 지운다.
+
+```zsh
+d=$(mktemp -d) && \
+ssh-keygen -q -t ed25519 -N "" -C "studypals-ci" -f "$d/id_ed25519" && \
+gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$d/known_hosts" && \
+gh api repos/pnu-malhaevoca/studypals/keys -F read_only=false \
+  -f title="studypals-ci (Tekton main 파이프라인, team1 Secret studypals-deploy-key)" \
+  -f key="$(cat "$d/id_ed25519.pub")" --jq '.id' && \
+oc -n team1 create secret generic studypals-deploy-key \
+  --from-file=id_ed25519="$d/id_ed25519" --from-file=known_hosts="$d/known_hosts" && \
+rm -rf "$d"
+```
+
+- `known_hosts`는 GitHub이 공개한 호스트 키(`/meta` API)로 만들고, 파이프라인은 `StrictHostKeyChecking=yes`로 확인한다.
+- 키를 바꾸거나 회수할 때는 저장소 Settings → Deploy keys에서 지우고 `oc -n team1 delete secret studypals-deploy-key` 후 다시 만든다.
+- 파드는 임의 UID로 떠서 ssh가 사용자 정보를 못 찾는다(`No user exists for uid`). 스크립트가 `nss_wrapper`로 임시 passwd 항목을 만들어 해결한다.
+
+### 직접 돌려 보기
+
+webhook 없이 3장과 같은 방식으로 만든다. **실제로 이미지를 push하고 `main`에 deploy 커밋을 올려 dev가 바뀐다.**
+
+```bash
+sed -e 's|^  name: studypals-main$|  generateName: studypals-main-|' \
+    -e 's|{{ repo_url }}|https://github.com/pnu-malhaevoca/studypals|' \
+    -e "s|{{ revision }}|$(git rev-parse origin/main)|" \
+    .tekton/push-main.yaml | oc -n team1 create -f -
+```
