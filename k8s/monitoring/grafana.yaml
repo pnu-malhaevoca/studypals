@@ -1,0 +1,182 @@
+# team1 Grafana (#38, TODO 4.2)
+# - 저장소는 컨테이너 안(emptyDir, 내장 SQLite). 파드가 다시 뜨면 UI에서 만든 변경은 사라진다
+#   데이터소스 · 대시보드는 ConfigMap 프로비저닝으로 저장소에서 관리한다
+# - 이미지는 Docker Hub pull 제한을 피하려고 team1 ImageStream으로 가져온다 (k6와 같은 방식)
+# - 관리자 계정은 저장소에 두지 않고 Secret으로 따로 만든다 (아래 명령)
+#
+# 준비 (한 번만):
+#   oc -n team1 create secret generic studypals-grafana-admin \
+#     --from-literal=GF_SECURITY_ADMIN_USER=admin \
+#     --from-literal=GF_SECURITY_ADMIN_PASSWORD="$(openssl rand -base64 18)"
+# 적용: oc -n team1 apply -f k8s/monitoring/grafana.yaml
+# 비밀번호 확인: oc -n team1 extract secret/studypals-grafana-admin --to=-
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: grafana
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    component: grafana
+spec:
+  lookupPolicy:
+    local: true
+  tags:
+    - name: "13.3.2"
+      from:
+        kind: DockerImage
+        name: docker.io/grafana/grafana:13.3.2
+      referencePolicy:
+        type: Local
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: studypals-grafana-datasources
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    component: grafana
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: studypals-prometheus
+        type: prometheus
+        access: proxy
+        url: http://studypals-prometheus.team1.svc:9090
+        isDefault: true
+        editable: false
+        jsonData:
+          timeInterval: 15s
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: studypals-grafana
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    component: grafana
+  annotations:
+    # ImageStream 태그를 컨테이너 이미지로 풀어 준다
+    image.openshift.io/triggers: '[{"from":{"kind":"ImageStreamTag","name":"grafana:13.3.2"},"fieldPath":"spec.template.spec.containers[?(@.name==\"grafana\")].image"}]'
+spec:
+  replicas: 1
+  # emptyDir SQLite라 두 파드가 같이 뜰 일이 없게 한다
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: studypals-monitoring
+      component: grafana
+  template:
+    metadata:
+      labels:
+        app: studypals-monitoring
+        component: grafana
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: grafana
+          image: grafana:13.3.2
+          ports:
+            - name: http
+              containerPort: 3000
+          envFrom:
+            - secretRef:
+                name: studypals-grafana-admin
+          env:
+            - name: GF_PATHS_DATA
+              value: /var/lib/grafana
+            - name: GF_PATHS_LOGS
+              value: /var/log/grafana
+            - name: GF_USERS_ALLOW_SIGN_UP
+              value: "false"
+            - name: GF_AUTH_ANONYMOUS_ENABLED
+              value: "false"
+            # 바깥(grafana.com)으로 나가는 호출을 끈다
+            - name: GF_ANALYTICS_REPORTING_ENABLED
+              value: "false"
+            - name: GF_ANALYTICS_CHECK_FOR_UPDATES
+              value: "false"
+            - name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES
+              value: "false"
+            - name: GF_PLUGINS_PREINSTALL_DISABLED
+              value: "true"
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/grafana
+            - name: logs
+              mountPath: /var/log/grafana
+            - name: datasources
+              mountPath: /etc/grafana/provisioning/datasources
+              readOnly: true
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: logs
+          emptyDir: {}
+        - name: datasources
+          configMap:
+            name: studypals-grafana-datasources
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: studypals-grafana
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    component: grafana
+spec:
+  selector:
+    app: studypals-monitoring
+    component: grafana
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: studypals-grafana
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    component: grafana
+spec:
+  to:
+    kind: Service
+    name: studypals-grafana
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
