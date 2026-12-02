@@ -38,10 +38,19 @@ api:
   # Set a quoted string for non-SHA tags. Otherwise GIT_SHA uses the SHA image.tag.
   # Never fill this with the chart commit SHA unless that built the API image.
   gitSha: ""
+  # Used only when api.autoscaling.enabled is false.
   replicas: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    # DB connection budget: each API pod holds a HikariCP pool of 10.
+    # (maxReplicas + 1 rolling-update surge pod) x 10 must stay under PostgreSQL max_connections (100).
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
   pdb:
     enabled: true
-    # Non-negative integer strictly smaller than api.replicas when enabled.
+    # Non-negative integer strictly smaller than the minimum API pod count
+    # (api.autoscaling.minReplicas, or api.replicas when autoscaling is disabled).
     minAvailable: 1
   resources:
     requests:

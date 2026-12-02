@@ -1,0 +1,31 @@
+{{- if .Values.api.autoscaling.enabled }}
+{{- $min := .Values.api.autoscaling.minReplicas | toString }}
+{{- $max := .Values.api.autoscaling.maxReplicas | toString }}
+{{- if not (and (regexMatch "^[0-9]+$" $min) (regexMatch "^[0-9]+$" $max)) }}
+{{- fail "api.autoscaling.minReplicas and api.autoscaling.maxReplicas must be integers" }}
+{{- end }}
+{{- if or (lt ($min | int) 1) (lt ($max | int) ($min | int)) }}
+{{- fail "api.autoscaling requires 1 <= minReplicas <= maxReplicas" }}
+{{- end }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: studyroom-api
+  labels:
+    app: studyroom
+    component: api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: studyroom-api
+  minReplicas: {{ .Values.api.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.api.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.api.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}
