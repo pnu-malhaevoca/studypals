@@ -131,7 +131,8 @@
 - [x] **GitHub Branch Protection 설정:** `main` 머지 시 PR 리뷰 1명 이상 필수. 파이프라인 결과를 GitHub 상태 체크로 보고할 수 있으면 CI 통과도 필수로 설정 (DoD 준수)
   - 결과: Ruleset `main 보호`로 적용 (2026-11-30, #1). approve 1명, 필수 체크 `rules`(PR 규칙 검사), force push · 삭제 차단, 우회는 Deploy key만. 자세한 설정은 [CONTRIBUTING.md](CONTRIBUTING.md) 5장
   - Tekton CI 체크는 아직 없으므로 아래 트리거 연결 때 필수 체크에 추가한다
-- [ ] **트리거 연결:** GitHub 웹훅 → Tekton Triggers(`EventListener` + Route) 또는 Pipelines as Code로 PR · `main` 푸시 이벤트 수신
+- [x] **트리거 연결:** GitHub 웹훅 → Tekton Triggers(`EventListener` + Route) 또는 Pipelines as Code로 PR · `main` 푸시 이벤트 수신
+  - 2026-12-02 Pipelines as Code webhook 방식으로 연결: `team1` Repository `studypals` + Secret `studypals-pac` + 저장소 webhook(Pull requests · Pushes · Issue comments · Commit comments). 토큰은 팀원A 발급(fine-grained, 이 저장소만), **만료 2027-01-01**. 그 전에 새 토큰으로 Secret `provider.token`을 바꾼다 ([.tekton/README.md](../.tekton/README.md) 2장)
   - 클러스터에 GitHub App이 없으므로 Pipelines as Code는 webhook 방식: `team1`에 `Repository`(`git_provider.secret` = 이 저장소 전용 GitHub fine-grained 토큰, `webhook_secret`) + 저장소 webhook(`openshift-pipelines/pipelines-as-code-info`의 `controller-url`). 결과는 commit status로 보고되므로 브랜치 보호 필수 체크에 그 이름을 등록 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 4장)
   - 토큰은 만든 사람 계정에 묶이고 만료되므로 만든 사람 · 만료일을 여기에 기록
 - [ ] **이미지 레지스트리 준비:** 내부 레지스트리(ImageStream) 사용. 이미지는 `team1`에서 빌드하므로(3.1) `team1`에서 `system:serviceaccounts:team1-dev` · `system:serviceaccounts:team1-prod`에 `system:image-puller` 권한 부여 (두 권한 모두 부여 완료, prod는 2026-12-01 #17)
@@ -147,6 +148,10 @@
   - `web` · `api` · `vision` · `admin` 이미지 빌드 및 커밋 SHA 태그 푸시
   - `values-dev.yaml`의 이미지 태그를 새 SHA로 자동 업데이트 및 커밋
   - 머지 시각 기록 (M1 리드타임 측정용)
+  - 정의: [.tekton/push-main.yaml](../.tekton/push-main.yaml) (#33). `api/` · `vision/` · `web/`이 바뀐 push에만 돌고, 세 이미지를 SHA 7자리 태그로 빌드 · push한 뒤 `deploy` 커밋을 Deploy key로 `main`에 push. 머지 시각은 `deploy` 커밋 본문 `Source-Committed-At`에 남긴다
+  - Deploy key: 2026-12-02 등록 (쓰기, 개인키는 `team1` Secret `studypals-deploy-key`에만 있음). 조직 설정에서 Deploy key가 꺼져 있어 켰다 (`deploy_keys_enabled_for_repositories`)
+  - [x] 빌드 · push 부분 직접 실행: 2026-12-02 `c3be8db` 세 이미지 push 성공, 약 2분 20초
+  - [ ] 전체 실행: `deploy` 커밋 → Argo CD dev 반영 확인
 
 ---
 
