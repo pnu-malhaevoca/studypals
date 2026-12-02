@@ -8,7 +8,8 @@
 #   oc -n team1 create secret generic studypals-grafana-admin \
 #     --from-literal=GF_SECURITY_ADMIN_USER=admin \
 #     --from-literal=GF_SECURITY_ADMIN_PASSWORD="$(openssl rand -base64 18)"
-# 적용: oc -n team1 apply -f k8s/monitoring/grafana.yaml
+# 적용: oc -n team1 apply -k k8s/monitoring/dashboards  (대시보드 ConfigMap, 먼저)
+#       oc -n team1 apply -f k8s/monitoring/grafana.yaml
 # 비밀번호 확인: oc -n team1 extract secret/studypals-grafana-admin --to=-
 apiVersion: image.openshift.io/v1
 kind: ImageStream
@@ -50,6 +51,27 @@ data:
         editable: false
         jsonData:
           timeInterval: 15s
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: studypals-grafana-dashboard-provider
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    component: grafana
+data:
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: studypals
+        folder: studypals
+        type: file
+        disableDeletion: true
+        allowUiUpdates: false
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana-dashboards
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -137,6 +159,12 @@ spec:
             - name: datasources
               mountPath: /etc/grafana/provisioning/datasources
               readOnly: true
+            - name: dashboard-provider
+              mountPath: /etc/grafana/provisioning/dashboards
+              readOnly: true
+            - name: dashboards
+              mountPath: /var/lib/grafana-dashboards
+              readOnly: true
       volumes:
         - name: data
           emptyDir: {}
@@ -145,6 +173,13 @@ spec:
         - name: datasources
           configMap:
             name: studypals-grafana-datasources
+        - name: dashboard-provider
+          configMap:
+            name: studypals-grafana-dashboard-provider
+        # k8s/monitoring/dashboards에서 만든다 (oc apply -k)
+        - name: dashboards
+          configMap:
+            name: studypals-grafana-dashboards
 ---
 apiVersion: v1
 kind: Service
