@@ -83,7 +83,7 @@ flowchart LR
 studypals/
 ├── api/            Spring Boot 3.5 (Java 21, Gradle, Flyway, Actuator/Prometheus)
 ├── vision/         FastAPI + OpenCV YuNet ONNX 얼굴 감지 서비스 + pytest
-├── web/            nginx 설정(api-proxy.conf, limit-zone.conf) 및 프론트엔드 정적 파일
+├── web/            nginx 설정(api-proxy.conf, limit-zone.conf, upstream.conf) 및 프론트엔드 정적 파일
 ├── charts/studypals/ Helm 차트 및 dev/prod values
 ├── k8s/            기존 OpenShift 매니페스트 · BuildConfig · Secret 예제
 ├── tests/helm/     Helm 렌더링 검증 테스트

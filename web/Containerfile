@@ -1,6 +1,7 @@
 FROM registry.access.redhat.com/ubi9/nginx-124
 
 COPY nginx/limit-zone.conf /opt/app-root/etc/nginx.d/limit-zone.conf
+COPY nginx/upstream.conf /opt/app-root/etc/nginx.d/upstream.conf
 COPY nginx/api-proxy.conf /opt/app-root/etc/nginx.default.d/api-proxy.conf
 COPY *.html *.css *.js /opt/app-root/src/
 

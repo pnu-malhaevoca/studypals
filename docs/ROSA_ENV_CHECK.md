@@ -143,8 +143,8 @@ Operator와 기동 중인 서버는 없다. `openshift` 네임스페이스에 �
 
 B에서 섞이는 곳 (현재 `k8s/` 기준)
 - Service selector가 `app: studyroom`, `component: <이름>`뿐이라, dev용 `studyroom-api` Service가 prod의 api 파드까지 고른다. 모든 Service와 Deployment에 릴리스 라벨(예: `app.kubernetes.io/instance`)을 넣어야 한다
-- 이름이 고정돼 있다: ConfigMap `studyroom-config`, PVC `studyroom-postgres-data` · `studyroom-redis-data`, Route `studyroom`, `web/nginx/api-proxy.conf`의 `studyroom-api:8080` · `studyroom-vision:8000`, `k8s/app-configmap.yaml`의 `studyroom-postgres` · `studyroom-redis`
-- 특히 nginx 설정은 `web/Containerfile`이 이미지 안에 복사한다. dev와 prod가 같은 이미지(같은 태그 승격)를 쓰므로, 차트가 ConfigMap으로 `api-proxy.conf`를 덮어써서 릴리스마다 다른 주소를 넣어야 한다
+- 이름이 고정돼 있다: ConfigMap `studyroom-config`, PVC `studyroom-postgres-data` · `studyroom-redis-data`, Route `studyroom`, `web/nginx/upstream.conf`의 `studyroom-api:8080`, `web/nginx/api-proxy.conf`의 `studyroom-vision:8000`, `k8s/app-configmap.yaml`의 `studyroom-postgres` · `studyroom-redis`
+- 특히 nginx 설정은 `web/Containerfile`이 이미지 안에 복사한다. dev와 prod가 같은 이미지(같은 태그 승격)를 쓰므로, 차트가 ConfigMap으로 `upstream.conf` · `api-proxy.conf`를 덮어써서 릴리스마다 다른 주소를 넣어야 한다
 - postgres · redis와 PVC도 릴리스마다 따로 둬야 dev 데이터가 prod에 섞이지 않는다
 - 관리자 대시보드의 [방 죽이기] 같은 버튼이 의도한 릴리스의 파드만 고르도록 라벨로 걸러야 한다
 
