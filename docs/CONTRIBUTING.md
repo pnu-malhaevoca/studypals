@@ -111,7 +111,7 @@ flowchart LR
     P -->|"ArgoCD"| PROD["ROSA prod"]
 ```
 
-1. **PR 오픈 시** GitHub Actions `PR 규칙 검사`가 브랜치명, PR 제목, 이슈 제목, 커밋 메시지, Co-authored-by를 확인한다. Tekton CI 붙으면 `./gradlew test`, `pytest`, Containerfile 빌드 체크도 같이 돈다.
+1. **PR 오픈 시** GitHub Actions `PR 규칙 검사`가 브랜치명, PR 제목, 이슈 제목, 커밋 메시지, Co-authored-by를 확인한다. Tekton PR 파이프라인([.tekton/](../.tekton/README.md))은 바뀐 경로에 따라 `./gradlew test`, `pytest`, Containerfile 빌드를 확인한다 (클러스터 webhook 연결 후 동작).
 2. **`main` 머지 시** Tekton이 `main` 최신 SHA 태그로 이미지를 빌드·푸시하고, `values-dev.yaml` 태그를 바꾸는 `deploy : dev 이미지 태그 <SHA>` 커밋을 `main`에 바로 올린다. ArgoCD가 이걸 보고 dev를 맞춘다.
    - `deploy` 커밋은 코드 변경이 아니므로 CI 트리거에서 제외해 무한 빌드를 막는다.
    - CI는 `main` 보호 규칙을 우회해 push해야 하므로 Ruleset Bypass에 등록된 **Deploy key**(쓰기 권한 SSH 키)를 쓴다 (5장 참고). 개인 토큰(PAT)은 Bypass 대상이 아니라서 push가 막힌다. 머지가 겹쳐 push 거절당하면 `git pull --rebase` 후 다시 올리고 `--force`는 안 쓴다.
@@ -134,7 +134,7 @@ flowchart LR
 | 항목 | 값 |
 |---|---|
 | Require a pull request before merging | 켜기, Required approvals **1**, Allowed merge methods: Merge · Rebase. Dismiss stale approvals는 끄기 (approve 후 추가 커밋 시 재승인 불필요) |
-| Require status checks to pass | `rules` (PR 규칙 검사). Tekton CI 추가 시 같이 넣음 |
+| Require status checks to pass | `rules` (PR 규칙 검사). Tekton PR 파이프라인 연결 후 그 status도 같이 넣음 ([.tekton/README.md](../.tekton/README.md) 2장) |
 | Block force pushes, Restrict deletions | 켜기 |
 | Bypass list | **Deploy key**. CI가 `deploy` 커밋을 `main`에 바로 올릴 때만 쓴다. 키는 CI 구축 때 Settings → Deploy keys에 쓰기 권한으로 등록하고, 개인키는 Tekton Secret으로만 보관한다 |
 

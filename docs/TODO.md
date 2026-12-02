@@ -128,7 +128,12 @@
 - [ ] **이미지 레지스트리 준비:** 내부 레지스트리(ImageStream) 사용. 이미지는 `team1`에서 빌드하므로(3.1) `team1`에서 `system:serviceaccounts:team1-dev` · `system:serviceaccounts:team1-prod`에 `system:image-puller` 권한 부여 (두 권한 모두 부여 완료, prod는 2026-12-01 #17)
 - [ ] **Git 쓰기 권한:** `values-dev.yaml` 태그 커밋용 GitHub 토큰(또는 Deploy key)을 Secret으로 등록
 - [ ] **k6 이미지 미러링:** Docker Hub pull 제한 회피를 위해 k6 이미지를 팀 레지스트리로 복사
-- [ ] **PR 파이프라인:** `./gradlew test`, `vision` `pytest`, `web`/`api`/`vision` Containerfile 빌드 검증
+- [ ] **PR 파이프라인 (#8):** `./gradlew test`, `vision` `pytest`, `web`/`api`/`vision` Containerfile 빌드 검증
+  - [x] 정의 작성: [.tekton/pull-request.yaml](../.tekton/pull-request.yaml) (Pipelines as Code, 연결 방법은 [.tekton/README.md](../.tekton/README.md))
+  - 바뀐 경로(`api/` · `vision/` · `web/` · `.tekton/`)에 해당하는 작업만 돌고, 문서 · `Release/` PR은 바로 통과한다. 필수 체크로 걸어도 롤백 PR이 테스트 · 빌드를 기다리지 않는다
+  - `api` 통합 테스트는 Testcontainers 대신 postgres · redis sidecar에 붙는다 (`TEST_DB_URL`이 있으면 sidecar, 없으면 로컬처럼 Testcontainers)
+  - [ ] 클러스터에서 직접 실행해 `git-clone` · `buildah` 공용 Task 파라미터(`SKIP_PUSH`)와 sidecar 기동 확인 (README 3장)
+  - [ ] 트리거 연결 후 PR status 확인 → `main` Ruleset 필수 체크에 등록
 - [ ] **`main` 머지 파이프라인:**
   - `web` · `api` · `vision` · `admin` 이미지 빌드 및 커밋 SHA 태그 푸시
   - `values-dev.yaml`의 이미지 태그를 새 SHA로 자동 업데이트 및 커밋

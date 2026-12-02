@@ -1,0 +1,317 @@
+# PR 파이프라인 (S2-5, #8): main 대상 PR마다 테스트와 Containerfile 빌드를 검증한다.
+# Pipelines as Code가 PR 브랜치의 이 파일을 읽어 team1에서 실행하고 결과를 commit status로 올린다.
+# 연결 방법 · 로컬 확인은 .tekton/README.md 참고.
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: studypals-pr
+  annotations:
+    pipelinesascode.tekton.dev/on-event: "[pull_request]"
+    pipelinesascode.tekton.dev/on-target-branch: "[main]"
+    # 같은 PR에 새 커밋이 오면 이전 실행은 취소하고, 최근 5개만 남긴다 (공용 노드).
+    pipelinesascode.tekton.dev/cancel-in-progress: "true"
+    pipelinesascode.tekton.dev/max-keep-runs: "5"
+spec:
+  params:
+    - name: repo_url
+      value: "{{ repo_url }}"
+    - name: revision
+      value: "{{ revision }}"
+    - name: target_branch
+      value: "{{ target_branch }}"
+  timeouts:
+    pipeline: 45m
+  taskRunTemplate:
+    serviceAccountName: pipeline
+  workspaces:
+    - name: source
+      volumeClaimTemplate:
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 1Gi
+  pipelineSpec:
+    params:
+      - name: repo_url
+      - name: revision
+      - name: target_branch
+    workspaces:
+      - name: source
+    tasks:
+      - name: fetch-repository
+        taskRef:
+          resolver: cluster
+          params:
+            - name: kind
+              value: task
+            - name: name
+              value: git-clone
+            - name: namespace
+              value: openshift-pipelines
+        params:
+          - name: URL
+            value: $(params.repo_url)
+          - name: REVISION
+            value: $(params.revision)
+          # 0 = 전체 기록. changes가 main과 갈라진 지점을 찾는다 (저장소가 작아서 부담 없음).
+          - name: DEPTH
+            value: "0"
+        workspaces:
+          - name: output
+            workspace: source
+
+      # 바뀐 경로만 검사한다. 문서 PR과 이미지 태그만 바꾸는 Release/ PR(롤백 포함)은
+      # 아래 작업을 모두 건너뛰고 바로 통과해서, 필수 체크로 걸어도 복구 시간(M6)을 늘리지 않는다.
+      - name: changes
+        runAfter: ["fetch-repository"]
+        params:
+          - name: target_branch
+            value: $(params.target_branch)
+        workspaces:
+          - name: source
+            workspace: source
+        taskSpec:
+          params:
+            - name: target_branch
+          workspaces:
+            - name: source
+          results:
+            - name: api
+            - name: vision
+            - name: web
+          steps:
+            - name: diff
+              image: registry.access.redhat.com/ubi9/python-312
+              workingDir: $(workspaces.source.path)
+              computeResources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              env:
+                - name: TARGET_BRANCH
+                  value: $(params.target_branch)
+              script: |
+                #!/usr/bin/env bash
+                set -u
+                g() { git -c safe.directory='*' -c core.quotePath=false "$@"; }
+
+                if g fetch --quiet --no-tags origin "+refs/heads/$TARGET_BRANCH:refs/remotes/origin/$TARGET_BRANCH" \
+                  && base=$(g merge-base HEAD "origin/$TARGET_BRANCH") \
+                  && changed=$(g diff --name-only "$base" HEAD); then
+                  echo "origin/$TARGET_BRANCH(${base:0:7}) 이후 바뀐 파일:"
+                  printf '%s\n' "$changed" | sed 's/^/  /'
+                else
+                  # 변경 목록을 못 구하면 건너뛰지 않고 전부 검사한다.
+                  echo "바뀐 파일을 구하지 못해 전부 검사합니다"
+                  changed=".tekton/"
+                fi
+
+                # mark <결과 파일> <이름> <경로 정규식>: 파이프라인 정의가 바뀌면 전부 다시 돌린다.
+                mark() {
+                  if printf '%s\n' "$changed" | grep -qE "^($3|\.tekton/)"; then
+                    printf true > "$1"; echo "$2: 검사"
+                  else
+                    printf false > "$1"; echo "$2: 변경 없음, 건너뜀"
+                  fi
+                }
+                mark "$(results.api.path)" api 'api/'
+                mark "$(results.vision.path)" vision 'vision/'
+                mark "$(results.web.path)" web 'web/'
+
+      - name: api-test
+        when:
+          - input: $(tasks.changes.results.api)
+            operator: in
+            values: ["true"]
+        workspaces:
+          - name: source
+            workspace: source
+        taskSpec:
+          workspaces:
+            - name: source
+          # 파드에 Docker가 없어 Testcontainers 대신 sidecar DB를 쓴다 (StudyPalsIntegrationTest).
+          # 이미지는 Helm 차트와 같은 sclorg 이미지 (Docker Hub pull 제한 · 임의 UID 대응).
+          sidecars:
+            - name: postgres
+              image: quay.io/sclorg/postgresql-16-c9s:20250108
+              env:
+                - name: POSTGRESQL_USER
+                  value: studypals
+                - name: POSTGRESQL_PASSWORD
+                  value: studypals
+                - name: POSTGRESQL_DATABASE
+                  value: studypals
+              # 초기화 중 임시 서버는 소켓으로만 받으므로 TCP로 확인해야 실제 기동 후에 테스트가 시작된다.
+              readinessProbe:
+                exec:
+                  command: ["pg_isready", "-h", "127.0.0.1", "-U", "studypals", "-d", "studypals"]
+                periodSeconds: 2
+                failureThreshold: 60
+              computeResources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  memory: 512Mi
+            - name: redis
+              image: quay.io/sclorg/redis-7-c9s:20250108
+              readinessProbe:
+                exec:
+                  command: ["sh", "-c", "redis-cli -h 127.0.0.1 ping | grep -q PONG"]
+                periodSeconds: 2
+                failureThreshold: 30
+              computeResources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+          steps:
+            - name: gradle-test
+              image: registry.access.redhat.com/ubi9/openjdk-21
+              workingDir: $(workspaces.source.path)/api
+              computeResources:
+                requests:
+                  cpu: 500m
+                  memory: 1Gi
+                limits:
+                  cpu: "2"
+                  memory: 3Gi
+              env:
+                - name: GRADLE_USER_HOME
+                  value: /tmp/gradle
+                - name: TEST_DB_URL
+                  value: jdbc:postgresql://127.0.0.1:5432/studypals
+                - name: TEST_DB_USERNAME
+                  value: studypals
+                - name: TEST_DB_PASSWORD
+                  value: studypals
+                - name: TEST_REDIS_HOST
+                  value: 127.0.0.1
+                - name: TEST_REDIS_PORT
+                  value: "6379"
+              script: |
+                #!/usr/bin/env bash
+                set -eu
+                sh gradlew test --no-daemon
+
+      - name: vision-test
+        when:
+          - input: $(tasks.changes.results.vision)
+            operator: in
+            values: ["true"]
+        workspaces:
+          - name: source
+            workspace: source
+        taskSpec:
+          workspaces:
+            - name: source
+          steps:
+            - name: pytest
+              image: registry.access.redhat.com/ubi9/python-312
+              workingDir: $(workspaces.source.path)/vision
+              computeResources:
+                requests:
+                  cpu: 200m
+                  memory: 512Mi
+                limits:
+                  memory: 1Gi
+              env:
+                # app.py가 import할 때 설정을 읽는다. 테스트 전용 값 (api 테스트 설정과 같음).
+                - name: JWT_SECRET
+                  value: c3R1ZHlwYWxzLWRldi1vbmx5LWp3dC1zZWNyZXQta2V5LTI1Ni1iaXRzLWxvbmc=
+                # 같은 작업 공간을 읽는 vision 이미지 빌드와 겹치지 않게 캐시 파일을 남기지 않는다.
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: "1"
+              script: |
+                #!/usr/bin/env bash
+                set -eu
+                python -m venv /tmp/venv
+                /tmp/venv/bin/pip install --quiet --no-cache-dir -r requirements-dev.txt
+                /tmp/venv/bin/python -m pytest -p no:cacheprovider
+
+      # Containerfile 빌드만 확인하고 push는 하지 않는다 (main 머지 파이프라인이 SHA 태그로 push).
+      # IMAGE를 localhost/로 둬서 SKIP_PUSH가 빠져도 내부 레지스트리에 올라가지 않는다.
+      - name: api-build
+        when:
+          - input: $(tasks.changes.results.api)
+            operator: in
+            values: ["true"]
+        taskRef:
+          resolver: cluster
+          params:
+            - name: kind
+              value: task
+            - name: name
+              value: buildah
+            - name: namespace
+              value: openshift-pipelines
+        params:
+          - name: IMAGE
+            value: localhost/studypals-api:pr
+          - name: CONTEXT
+            value: ./api
+          - name: DOCKERFILE
+            value: ./api/Containerfile
+          - name: SKIP_PUSH
+            value: "true"
+        workspaces:
+          - name: source
+            workspace: source
+
+      - name: vision-build
+        when:
+          - input: $(tasks.changes.results.vision)
+            operator: in
+            values: ["true"]
+        taskRef:
+          resolver: cluster
+          params:
+            - name: kind
+              value: task
+            - name: name
+              value: buildah
+            - name: namespace
+              value: openshift-pipelines
+        params:
+          - name: IMAGE
+            value: localhost/studypals-vision:pr
+          - name: CONTEXT
+            value: ./vision
+          - name: DOCKERFILE
+            value: ./vision/Containerfile
+          - name: SKIP_PUSH
+            value: "true"
+        workspaces:
+          - name: source
+            workspace: source
+
+      - name: web-build
+        when:
+          - input: $(tasks.changes.results.web)
+            operator: in
+            values: ["true"]
+        taskRef:
+          resolver: cluster
+          params:
+            - name: kind
+              value: task
+            - name: name
+              value: buildah
+            - name: namespace
+              value: openshift-pipelines
+        params:
+          - name: IMAGE
+            value: localhost/studypals-web:pr
+          - name: CONTEXT
+            value: ./web
+          - name: DOCKERFILE
+            value: ./web/Containerfile
+          - name: SKIP_PUSH
+            value: "true"
+        workspaces:
+          - name: source
+            workspace: source

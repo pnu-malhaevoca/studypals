@@ -87,6 +87,7 @@ studypals/
 ├── charts/studypals/ Helm 차트 및 dev/prod values
 ├── k8s/            기존 OpenShift 매니페스트 · BuildConfig · Secret 예제
 ├── tests/helm/     Helm 렌더링 검증 테스트
+├── .tekton/        Tekton PR 파이프라인 (Pipelines as Code)
 ├── docs/           설계 문서 (STACK_MIGRATION_PLAN.md)
 ├── images/         README 스크린샷
 └── compose.yaml    로컬 개발용 PostgreSQL 16 · Redis 7
@@ -136,6 +137,14 @@ cd studypals/api
 cd studypals/vision
 pip install -r requirements.txt
 JWT_SECRET=local-dev-secret-key-at-least-32-bytes uvicorn app:app --host 0.0.0.0 --port 8000
+```
+
+테스트 실행:
+
+```bash
+cd studypals/vision
+pip install -r requirements-dev.txt
+JWT_SECRET=local-dev-secret-key-at-least-32-bytes python -m pytest
 ```
 
 컨테이너와 같은 JSON 한 줄 로그로 보려면 `--log-config log_config.json --no-access-log`를 붙입니다. `api`는 로컬에서도 항상 JSON 로그를 출력합니다.
