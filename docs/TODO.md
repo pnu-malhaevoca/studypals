@@ -133,7 +133,7 @@
 도구는 Tekton 기반 OpenShift Pipelines로 확정했다 (S2-1, `PRD.md` 13장, 고른 이유는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 6장). 클러스터 안에서 빌드하므로 arm64 맥 → amd64 노드 문제와 외부 레지스트리 시크릿이 없다. 내부 레지스트리는 외부 주소가 없어서 클러스터 밖 CI는 이미지를 올릴 수 없다. 공용 Task(`buildah`, `git-clone`, `git-cli`, `argocd-task-sync-and-wait` 등)를 쓸 수 있다.
 - [x] **GitHub Branch Protection 설정:** `main` 머지 시 PR 리뷰 1명 이상 필수. 파이프라인 결과를 GitHub 상태 체크로 보고할 수 있으면 CI 통과도 필수로 설정 (DoD 준수)
   - 결과: Ruleset `main 보호`로 적용 (2026-11-30, #1). approve 1명, 필수 체크 `rules`(PR 규칙 검사), force push · 삭제 차단, 우회는 Deploy key만. 자세한 설정은 [CONTRIBUTING.md](CONTRIBUTING.md) 5장
-  - Tekton PR 파이프라인 status 이름은 `Pipelines as Code CI / studypals-pr` (2026-12-02 확인). 필수 체크 등록은 며칠 안정적으로 도는 걸 본 뒤 한다. 그때까지는 리뷰어가 이 status가 성공인지 보고 approve한다 (CONTRIBUTING 3장)
+  - 2026-12-02 Tekton PR 파이프라인 status `Pipelines as Code CI / studypals-pr`를 필수 체크에 추가 (Ruleset `main 보호`, 팀원A). 이미 열려 있던 #29 · #31은 PR을 닫았다 다시 열어 PaC를 돌렸다. 클러스터 · PaC 장애나 토큰 만료 때는 이 체크를 잠시 뺀다 (CONTRIBUTING 5장)
 - [x] **트리거 연결:** GitHub 웹훅 → Tekton Triggers(`EventListener` + Route) 또는 Pipelines as Code로 PR · `main` 푸시 이벤트 수신
   - 2026-12-02 Pipelines as Code webhook 방식으로 연결: `team1` Repository `studypals` + Secret `studypals-pac` + 저장소 webhook(Pull requests · Pushes · Issue comments · Commit comments). 토큰은 팀원A 발급(fine-grained, 이 저장소만), **만료 2027-01-01**. 그 전에 새 토큰으로 Secret `provider.token`을 바꾼다 ([.tekton/README.md](../.tekton/README.md) 2장)
   - 확인: #34에 커밋을 올려 PR 파이프라인이 webhook으로 자동 실행됨 (다섯 작업 성공, 3분). PR status `Pipelines as Code CI / studypals-pr` success, 결과 댓글은 토큰 주인(팀원A) 계정으로 달린다
