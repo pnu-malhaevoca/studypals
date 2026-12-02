@@ -1,6 +1,11 @@
-# Tekton PR 파이프라인 (`S2-5`, #8)
+# Tekton 파이프라인 (`S2-5`)
 
-`main` 대상 PR을 열거나 커밋을 올리면 Pipelines as Code(PaC)가 PR 브랜치의 [pull-request.yaml](pull-request.yaml)을 `team1`에서 실행하고, 결과를 PR의 commit status로 올린다. 이미지는 빌드만 확인하고 push하지 않는다. SHA 태그 push와 `values-dev.yaml` 갱신은 `main` 머지 파이프라인(TODO 3.3)이 맡는다.
+Pipelines as Code(PaC)가 이 폴더의 PipelineRun을 `team1`에서 실행한다.
+
+| 파일 | 언제 | 하는 일 |
+| --- | --- | --- |
+| [pull-request.yaml](pull-request.yaml) (#8) | `main` 대상 PR을 열거나 커밋을 올릴 때 | 테스트와 이미지 빌드만 확인하고 push하지 않는다. 결과는 PR의 commit status로 올라간다 (1 ~ 5장) |
+| [push-main.yaml](push-main.yaml) | `main`에 앱 코드(`api/` · `vision/` · `web/`)가 머지될 때 | 이미지를 커밋 SHA 태그로 빌드 · push하고 `values-dev.yaml` 태그를 바꾸는 `deploy` 커밋을 `main`에 올린다 (6장) |
 
 PaC는 이 폴더의 `.yaml` · `.yml`만 읽으므로 이 문서는 실행에 영향을 주지 않는다.
 
@@ -142,3 +147,60 @@ docker rm -f ci-pg ci-redis
 - 작업 공간은 실행마다 1Gi PVC(`gp3-csi`)를 새로 만든다. PVC 생성 · 연결 시간이 실행마다 붙는다.
 - `charts/`만 바뀐 PR은 아무 검사도 돌지 않는다. Helm 렌더링 테스트(`tests/helm/`)를 붙이려면 `changes`에 `charts/` 규칙과 작업을 추가한다.
 
+## 6. main 머지 파이프라인 ([push-main.yaml](push-main.yaml))
+
+```mermaid
+flowchart LR
+    M["main push<br/>api/ · vision/ · web/ 변경"] --> F["fetch-repository"]
+    M --> V["version<br/>SHA 앞 7자리"]
+    F --> B["api · vision · web build<br/>buildah → team1 ImageStream"]
+    V --> B
+    B --> U["update-dev-values<br/>deploy 커밋 → main"]
+    U -->|"Argo CD webhook"| D["team1-dev 반영"]
+```
+
+- **언제 도나:** `main` push 중 `api/` · `vision/` · `web/`이 바뀐 것만 (`on-path-change`). 이 파이프라인이 올리는 `deploy` 커밋과 `Release/` 머지는 `charts/`만 바꾸므로 다시 돌지 않는다. 문서 머지도 돌지 않는다.
+- **이미지:** 바뀐 서비스와 상관없이 세 이미지를 모두 같은 태그(`<SHA 7자리>`)로 빌드해 `team1`의 `studypals-{api,vision,web}`에 push한다. web만 고쳐도 `/api/version`이 새 태그를 돌려줘야 관리자 대시보드 버전 표시와 M1 측정이 맞기 때문이다.
+- **deploy 커밋:** 세 이미지가 다 올라간 뒤 `values-dev.yaml`의 태그 세 개와 맨 위 주석을 바꿔 `main`에 push한다. 메시지는 CONTRIBUTING 2장 형식이고, 본문에 M1용 정보를 남긴다.
+
+  ```
+  deploy : dev 이미지 태그 a1b2c3d
+
+  Source-Commit: <머지 커밋 전체 SHA>
+  Source-Committed-At: <머지 시각, UTC>
+  ```
+
+  - `main`이 그 사이 바뀌어 push가 거절되면 최신 `main`을 다시 받아 3번까지 다시 시도한다. `--force`는 쓰지 않는다.
+  - 머지가 연달아 오면 앞선 실행은 취소된다(`cancel-in-progress`). 옛 실행이 늦게 끝나 새 태그를 덮어쓰는 일을 막는다.
+  - prod 승격은 이 파이프라인이 하지 않는다. 지금처럼 `Release/prod-<SHA>` PR로 한다 (CONTRIBUTING 4장).
+
+### Deploy key 준비 (처음 한 번)
+
+`main` 보호 규칙을 우회할 수 있는 건 Deploy key뿐이다 (Ruleset 우회 목록에 `DeployKey` 등록돼 있음, CONTRIBUTING 5장). 저장소 admin이 **자기 터미널에서** 실행한다. 개인키는 `team1` Secret에만 남기고 로컬 사본은 지운다.
+
+```zsh
+d=$(mktemp -d) && \
+ssh-keygen -q -t ed25519 -N "" -C "studypals-ci" -f "$d/id_ed25519" && \
+gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$d/known_hosts" && \
+gh api repos/pnu-malhaevoca/studypals/keys -F read_only=false \
+  -f title="studypals-ci (Tekton main 파이프라인, team1 Secret studypals-deploy-key)" \
+  -f key="$(cat "$d/id_ed25519.pub")" --jq '.id' && \
+oc -n team1 create secret generic studypals-deploy-key \
+  --from-file=id_ed25519="$d/id_ed25519" --from-file=known_hosts="$d/known_hosts" && \
+rm -rf "$d"
+```
+
+- `known_hosts`는 GitHub이 공개한 호스트 키(`/meta` API)로 만들고, 파이프라인은 `StrictHostKeyChecking=yes`로 확인한다.
+- 키를 바꾸거나 회수할 때는 저장소 Settings → Deploy keys에서 지우고 `oc -n team1 delete secret studypals-deploy-key` 후 다시 만든다.
+- 파드는 임의 UID로 떠서 ssh가 사용자 정보를 못 찾는다(`No user exists for uid`). 스크립트가 `nss_wrapper`로 임시 passwd 항목을 만들어 해결한다.
+
+### 직접 돌려 보기
+
+webhook 없이 3장과 같은 방식으로 만든다. **실제로 이미지를 push하고 `main`에 deploy 커밋을 올려 dev가 바뀐다.**
+
+```bash
+sed -e 's|^  name: studypals-main$|  generateName: studypals-main-|' \
+    -e 's|{{ repo_url }}|https://github.com/pnu-malhaevoca/studypals|' \
+    -e "s|{{ revision }}|$(git rev-parse origin/main)|" \
+    .tekton/push-main.yaml | oc -n team1 create -f -
+```
