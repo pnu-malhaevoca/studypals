@@ -56,6 +56,7 @@ public class RoomCleanupScheduler {
         try {
             final LocalDateTime threshold = LocalDateTime.now().minusDays(IDLE_DAYS);
             final List<Room> candidates = roomRepository.findAllByLastActiveAtBefore(threshold);
+            boolean deleted = false;
             for (final Room room : candidates) {
                 if (roomPresenceService.getActiveMemberCount(room.getId()) > 0) {
                     continue;
@@ -65,7 +66,11 @@ public class RoomCleanupScheduler {
                 roomConvenience.evictRoomCache(room.getId());
                 redisTemplate.delete(RoomPresenceService.PRESENCE_KEY_PREFIX + room.getId());
                 redisTemplate.delete(RoomPresenceService.CHAT_KEY_PREFIX + room.getId());
+                deleted = true;
                 log.info("3일 이상 비어 있던 방 정리 완료: roomId={}", room.getId());
+            }
+            if (deleted) {
+                roomConvenience.evictRoomListCache();
             }
         } finally {
             lockRedisUtil.unlock(CLEANUP_LOCK_KEY, token);

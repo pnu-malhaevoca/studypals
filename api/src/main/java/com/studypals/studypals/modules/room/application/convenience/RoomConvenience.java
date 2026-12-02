@@ -7,11 +7,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.studypals.studypals.global.util.CacheEvictEvent;
 import com.studypals.studypals.global.util.CacheRedisUtil;
 import com.studypals.studypals.modules.room.application.dto.response.RoomInfoCache;
+import com.studypals.studypals.modules.room.application.dto.response.RoomListCache;
 import com.studypals.studypals.modules.room.domain.Room;
 import com.studypals.studypals.modules.room.domain.dao.RoomAccessRepository;
 import com.studypals.studypals.modules.room.domain.dao.RoomRepository;
 import com.studypals.studypals.modules.room.exception.RoomException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -25,6 +27,10 @@ public class RoomConvenience {
     private static final String ROOM_CACHE_PREFIX = "cache:room:";
     private static final String ROOM_ALLOWED_PREFIX = "cache:room:allowed:";
     private static final long ROOM_CACHE_TTL_HOURS = 1L;
+
+    // 방 목록은 5초마다 폴링되므로 그보다 짧게 둔다. 접속자 수는 최대 이만큼 늦게 반영된다.
+    private static final String ROOM_LIST_CACHE_KEY = "cache:room:list";
+    private static final long ROOM_LIST_CACHE_TTL_SECONDS = 3L;
 
     private final RoomRepository roomRepository;
     private final RoomAccessRepository roomAccessRepository;
@@ -88,6 +94,23 @@ public class RoomConvenience {
     public void evictRoomCache(final Long roomId) {
         eventPublisher.publishEvent(new CacheEvictEvent(ROOM_CACHE_PREFIX + roomId));
         stringRedisTemplate.delete(ROOM_ALLOWED_PREFIX + roomId);
+    }
+
+    // 다른 getCached~와 달리 캐시가 없을 때 목록을 만드는 방법을 받는다. 목록에는 RoomPresenceService의 접속자 수가
+    // 필요한데, RoomPresenceService가 이 클래스에 의존하므로 여기서 직접 호출하면 순환 의존이 된다.
+    public RoomListCache getCachedRoomList(final Supplier<RoomListCache> roomListLoader) {
+        final Object cached = cacheRedisUtil.get(ROOM_LIST_CACHE_KEY);
+        if (cached != null) {
+            return objectMapper.convertValue(cached, RoomListCache.class);
+        }
+        final RoomListCache roomList = roomListLoader.get();
+        cacheRedisUtil.set(ROOM_LIST_CACHE_KEY, roomList, ROOM_LIST_CACHE_TTL_SECONDS, TimeUnit.SECONDS);
+        return roomList;
+    }
+
+    // 커밋 전에 지우면 그사이 다른 요청이 커밋 전 목록을 다시 캐시할 수 있어 커밋 후에 지운다.
+    public void evictRoomListCache() {
+        eventPublisher.publishEvent(new CacheEvictEvent(ROOM_LIST_CACHE_KEY));
     }
 
     private RoomInfoCache getCachedRoomInfo(final Long roomId) {

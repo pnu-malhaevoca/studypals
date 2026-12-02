@@ -1,7 +1,7 @@
 package com.studypals.studypals.modules.room.application.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.studypals.studypals.modules.room.domain.Room;
+import com.studypals.studypals.modules.room.application.dto.response.RoomListCache.RoomSnapshot;
 import java.util.List;
 
 public record RoomListResponse(
@@ -18,14 +18,14 @@ public record RoomListResponse(
             String code
     ) {
 
-        public static RoomListItem of(final Room room, final int count, final boolean includeCode) {
+        public static RoomListItem of(final RoomSnapshot room, final boolean includeCode) {
             return new RoomListItem(
-                    room.getId(),
-                    room.getName(),
-                    room.getMaxMembers(),
+                    room.id(),
+                    room.name(),
+                    room.max(),
                     room.isPrivate(),
-                    count,
-                    includeCode ? room.getCode() : null
+                    room.count(),
+                    includeCode ? room.code() : null
             );
         }
     }

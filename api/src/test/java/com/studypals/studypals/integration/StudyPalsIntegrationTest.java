@@ -2,6 +2,7 @@ package com.studypals.studypals.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.studypals.studypals.global.util.CacheRedisUtil;
 import com.studypals.studypals.modules.member.application.MemberCommandService;
 import com.studypals.studypals.modules.member.application.MemberCommandService.SessionResult;
 import com.studypals.studypals.modules.member.application.dto.request.CharacterUpdateRequest;
@@ -26,9 +27,12 @@ import com.studypals.studypals.modules.planner.domain.dao.DailyPlanTaskRepositor
 import com.studypals.studypals.modules.planner.domain.dao.TaskRepository;
 import com.studypals.studypals.modules.room.application.RoomCommandService;
 import com.studypals.studypals.modules.room.application.RoomPresenceService;
+import com.studypals.studypals.modules.room.application.RoomQueryService;
 import com.studypals.studypals.modules.room.application.dto.request.HeartbeatRequest;
 import com.studypals.studypals.modules.room.application.dto.request.RoomCreateRequest;
 import com.studypals.studypals.modules.room.application.dto.response.HeartbeatResponse;
+import com.studypals.studypals.modules.room.application.dto.response.RoomListResponse;
+import com.studypals.studypals.modules.room.application.dto.response.RoomListResponse.RoomListItem;
 import com.studypals.studypals.modules.room.application.dto.response.RoomResponse;
 import com.studypals.studypals.modules.study.application.StudyRecordService;
 import java.time.LocalDate;
@@ -57,6 +61,8 @@ class StudyPalsIntegrationTest {
     @Container
     static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine")
             .withExposedPorts(6379);
+
+    private static final String ROOM_LIST_CACHE_KEY = "cache:room:list";
 
     @DynamicPropertySource
     static void registerProperties(final DynamicPropertyRegistry registry) {
@@ -87,6 +93,12 @@ class StudyPalsIntegrationTest {
 
     @Autowired
     private RoomPresenceService roomPresenceService;
+
+    @Autowired
+    private RoomQueryService roomQueryService;
+
+    @Autowired
+    private CacheRedisUtil cacheRedisUtil;
 
     @Autowired
     private MemberRepository memberRepository;
@@ -197,5 +209,49 @@ class StudyPalsIntegrationTest {
         assertThat(heartbeat.members()).hasSize(1);
         assertThat(heartbeat.members().getFirst().seat()).isEqualTo(0);
         assertThat(heartbeat.seatTaken()).isFalse();
+    }
+
+    @Test
+    @DisplayName("[성공] Redis에 캐시된 방 목록에서도 비공개 방은 권한 있는 회원에게만 코드와 함께 보인다.")
+    void Redis에_캐시된_방_목록에서도_비공개_방은_권한_있는_회원에게만_코드와_함께_보인다() {
+        final Long ownerId = memberCommandService.signUp(
+                new SignUpRequest("listowner1", "password123", "방장")).user().id();
+        final Long otherId = memberCommandService.signUp(
+                new SignUpRequest("listother1", "password123", "다른회원")).user().id();
+        final RoomResponse privateRoom = roomCommandService.createRoom(
+                ownerId, new RoomCreateRequest("비밀방", 6, true));
+        final Long privateRoomId = privateRoom.room().id();
+
+        // 방 생성이 캐시를 지웠으므로 한 번 조회해 다시 채운 뒤, 두 회원 모두 Redis에서 꺼낸 목록으로 확인한다.
+        roomQueryService.listRooms(ownerId);
+        assertThat(cacheRedisUtil.get(ROOM_LIST_CACHE_KEY)).isNotNull();
+        final RoomListResponse otherList = roomQueryService.listRooms(otherId);
+        final RoomListResponse ownerList = roomQueryService.listRooms(ownerId);
+
+        assertThat(otherList.rooms()).extracting(RoomListItem::id).doesNotContain(privateRoomId);
+        assertThat(ownerList.rooms())
+                .filteredOn(item -> item.id().equals(privateRoomId))
+                .singleElement()
+                .satisfies(item -> {
+                    assertThat(item.isPrivate()).isTrue();
+                    assertThat(item.code()).isEqualTo(privateRoom.room().code());
+                });
+    }
+
+    @Test
+    @DisplayName("[성공] 방을 만들면 방 목록 캐시가 지워져 다음 조회에 새 방이 바로 보인다.")
+    void 방을_만들면_방_목록_캐시가_지워져_다음_조회에_새_방이_바로_보인다() {
+        final Long memberId = memberCommandService.signUp(
+                new SignUpRequest("listuser1", "password123", "목록테스터")).user().id();
+        roomQueryService.listRooms(memberId);
+        assertThat(cacheRedisUtil.get(ROOM_LIST_CACHE_KEY)).isNotNull();
+
+        final RoomResponse created = roomCommandService.createRoom(
+                memberId, new RoomCreateRequest("새 방", 4, false));
+
+        assertThat(cacheRedisUtil.get(ROOM_LIST_CACHE_KEY)).isNull();
+        assertThat(roomQueryService.listRooms(memberId).rooms())
+                .extracting(RoomListItem::id)
+                .contains(created.room().id());
     }
 }
