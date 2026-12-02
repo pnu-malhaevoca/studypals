@@ -101,14 +101,16 @@
 - [ ] **#5 API 응답 검증:** PR #6이 포함된 실제 API 이미지 배포 후 내부 `/api/version` 응답과 태그·SHA 일치 확인
 
 ### 3.2 ArgoCD GitOps 연동 및 승격·롤백 (`S2-6`, `S3-8`) — 팀원B · **필수**
-- [ ] **ArgoCD Application 구성:**
+- [x] **ArgoCD Application 구성:** 2026-12-01 dev · prod 등록 완료 ([argocd/](../argocd/README.md), #17)
   - `studypals-dev`: `values-dev.yaml` 추적, AppProject · 대상 네임스페이스 `team1-dev`, 자동 동기화(`automated`, `selfHeal: true`, `prune: true`)
-  - `studypals-prod`: `values-prod.yaml` 추적, AppProject · 대상 네임스페이스 `team1-prod` (Sprint 2는 승격 PR 머지로 반영)
+  - `studypals-prod`: `values-prod.yaml` 추적, AppProject · 대상 네임스페이스 `team1-prod`, 자동 동기화 (Sprint 2는 승격 PR 머지로 반영)
+  - GitHub push webhook → Argo CD `/api/webhook` 연결 (폴링 최대 약 4분 대기 제거)
   - Application 매니페스트도 저장소에 커밋해 GitOps 구성 자체를 Git으로 관리
   - 등록은 Argo CD UI 또는 `argocd app create -f`로 한다 (AppProject `team1-dev` / `team1-prod`). `team1` 네임스페이스에 `oc apply`로 만든 Application은 동기화되지 않을 가능성이 높다 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md))
-- [ ] **CI 없이 동작 확인:** BuildConfig(`oc start-build`)로 이미지를 빌드하고 `values-dev.yaml` 태그를 직접 커밋 → ArgoCD가 `dev`에 자동 반영되는지 확인 (필수 요건 단독 충족)
+- [x] **CI 없이 동작 확인:** BuildConfig(`oc start-build`)로 이미지를 빌드하고 `values-dev.yaml` 태그를 직접 커밋 → ArgoCD가 `dev`에 자동 반영되는지 확인 (필수 요건 단독 충족). 2026-12-01 #20 `85f3b7e` 배포, `/api/version` 응답 확인. prod 수동 승격(#23)도 확인
 - [ ] **자동 승격 파이프라인 (`S3-8`):** `dev` 배포 후 `/api/healthz`, `/api/version` 스모크 테스트 통과 시 `values-prod.yaml` 태그를 자동 승격
 - [ ] **롤백 검증 (`M6`):** 의도적 에러 버전 배포 → `git revert` 커밋 → 3분 이내 원복 확인 (Flyway 마이그레이션 실패 시 PostgreSQL 트랜잭션 롤백 동작 포함)
+  - 2026-12-01 정상 버전 간 `git revert` 롤백 절차는 #21로 확인 (머지 → 완료 약 2분 25초, webhook 연결 전). webhook 연결 후 #25 롤백은 머지 → 완료 1분 0초 ([argocd/README.md](../argocd/README.md)). 에러 버전 · 알림 포함 시나리오는 남음
 
 ### 3.3 CI 파이프라인 구축 (`S2-5`) — 팀원B · 가산점
 도구는 Tekton 기반 OpenShift Pipelines로 확정했다 (S2-1, `PRD.md` 13장, 고른 이유는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 6장). 클러스터 안에서 빌드하므로 arm64 맥 → amd64 노드 문제와 외부 레지스트리 시크릿이 없다. 내부 레지스트리는 외부 주소가 없어서 클러스터 밖 CI는 이미지를 올릴 수 없다. 공용 Task(`buildah`, `git-clone`, `git-cli`, `argocd-task-sync-and-wait` 등)를 쓸 수 있다.
@@ -116,7 +118,7 @@
 - [ ] **트리거 연결:** GitHub 웹훅 → Tekton Triggers(`EventListener` + Route) 또는 Pipelines as Code로 PR · `main` 푸시 이벤트 수신
   - 클러스터에 GitHub App이 없으므로 Pipelines as Code는 webhook 방식: `team1`에 `Repository`(`git_provider.secret` = 이 저장소 전용 GitHub fine-grained 토큰, `webhook_secret`) + 저장소 webhook(`openshift-pipelines/pipelines-as-code-info`의 `controller-url`). 결과는 commit status로 보고되므로 브랜치 보호 필수 체크에 그 이름을 등록 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 4장)
   - 토큰은 만든 사람 계정에 묶이고 만료되므로 만든 사람 · 만료일을 여기에 기록
-- [ ] **이미지 레지스트리 준비:** 내부 레지스트리(ImageStream) 사용. 이미지는 `team1`에서 빌드하므로(3.1) `team1`에서 `system:serviceaccounts:team1-dev` · `system:serviceaccounts:team1-prod`에 `system:image-puller` 권한 부여
+- [ ] **이미지 레지스트리 준비:** 내부 레지스트리(ImageStream) 사용. 이미지는 `team1`에서 빌드하므로(3.1) `team1`에서 `system:serviceaccounts:team1-dev` · `system:serviceaccounts:team1-prod`에 `system:image-puller` 권한 부여 (두 권한 모두 부여 완료, prod는 2026-12-01 #17)
 - [ ] **Git 쓰기 권한:** `values-dev.yaml` 태그 커밋용 GitHub 토큰(또는 Deploy key)을 Secret으로 등록
 - [ ] **k6 이미지 미러링:** Docker Hub pull 제한 회피를 위해 k6 이미지를 팀 레지스트리로 복사
 - [ ] **PR 파이프라인:** `./gradlew test`, `vision` `pytest`, `web`/`api`/`vision` Containerfile 빌드 검증

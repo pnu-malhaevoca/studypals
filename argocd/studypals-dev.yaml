@@ -1,0 +1,34 @@
+# team1-dev 배포 Application. main의 values-dev.yaml을 그대로 따라간다.
+# 등록: Argo CD UI → + NEW APP → EDIT AS YAML 에 붙여넣기 (또는 argocd app create -f)
+# 이름은 기존 Helm 릴리스 이름(studypals-dev)과 같게 둔다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: studypals-dev
+  namespace: openshift-gitops
+spec:
+  project: team1-dev
+  source:
+    repoURL: https://github.com/pnu-malhaevoca/studypals.git
+    targetRevision: main
+    path: charts/studypals
+    helm:
+      releaseName: studypals-dev
+      valueFiles:
+        - values-dev.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: team1-dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - PruneLast=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 1m
+  revisionHistoryLimit: 10

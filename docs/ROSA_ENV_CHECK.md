@@ -99,7 +99,7 @@ AppProject `team1` 규칙 (Argo CD UI → Settings → Projects → `team1`, 202
 | Namespace resource deny list | `ResourceQuota`, `LimitRange` | 이 둘만 차단. Role · RoleBinding · NetworkPolicy · ServiceMonitor 등 앱 리소스는 모두 허용 |
 | 수정 권한 | 없음 | 팀 계정으로 수정 시 `permission denied: projects, update` |
 
-AppProject `team1-dev` · `team1-prod`: 조교가 dev · prod용으로 따로 만들었다. 목록에서만 확인했고, 각 프로젝트의 Destinations(같은 이름의 네임스페이스로 보임) · Source repositories · 리소스 규칙은 첫 배포 전에 확인한다 (7장).
+AppProject `team1-dev` · `team1-prod`: 조교가 dev · prod용으로 따로 만들었다 (2026-12-01 확인). 두 프로젝트 모두 Source repositories `*`, Destinations는 `https://kubernetes.default.svc`의 같은 이름 네임스페이스 하나, Cluster resource allow list 비어 있음(클러스터 범위 리소스 불가), Namespace resource deny list `ResourceQuota` · `LimitRange`. 공개 저장소라 Repositories 등록 없이 동작한다.
 
 ### Pipelines as Code
 
@@ -189,8 +189,8 @@ PRD 13장에서 S2-1 권한 확인 후 CI 도구를 확정하기로 했고, 이�
 
 ## 7. 남은 확인
 
-- [ ] **Argo CD 첫 동기화 (필수):** 첫 dev 배포(S2-6, TODO 3.2) 때 AppProject `team1-dev`로 `team1-dev` 대상 Application을 실제로 만들어 동기화되는지 확인한다. 처음에는 수동 동기화로 시작한다
-- [ ] **AppProject `team1-dev` · `team1-prod` 규칙:** Argo CD UI → Settings → Projects에서 두 프로젝트를 열어 Destinations가 각각 `team1-dev` / `team1-prod`인지, Source repositories가 우리 저장소를 허용하는지(`*` 등), 리소스 규칙이 `team1`과 같은지 확인한다 (첫 배포 전)
+- [x] **Argo CD 첫 동기화 (필수):** 2026-12-01 `studypals-dev`(AppProject `team1-dev`) · `studypals-prod`(AppProject `team1-prod`)를 UI로 등록해 동기화 확인. dev는 기존 Helm 리소스를 수동 동기화로 인수한 뒤 자동 동기화로 전환 ([argocd/README.md](../argocd/README.md))
+- [x] **AppProject `team1-dev` · `team1-prod` 규칙:** 2026-12-01 확인. Destinations 각각 `team1-dev` / `team1-prod`, Source repositories `*`, 리소스 규칙은 `team1`과 같음 (3장)
 - [ ] **부하 테스트 상한:** 같은 메일로 문의했지만 답변에 없었다. 시연 전에 다시 문의한다 (동시 가상 사용자 수 · 파드 수 · 테스트 시간 상한과 피할 시간대)
 - [ ] **COO MonitoringStack:** 실제로 만들어 Prometheus가 뜨는지, 리소스를 얼마나 쓰는지 확인한다 (TODO 4.2)
 - [ ] **UWM 활성 여부 (선택):** 웹 콘솔 Observe → Metrics에서 `team1` 메트릭이 조회되는지 본다. Argo CD는 UWM `ServiceMonitor`도 만들 수 있어서, UWM이 켜져 있고 조교가 허용하면 COO 대신 쓸 수도 있다 (TODO 4.2)
