@@ -2,8 +2,9 @@
 
 [PRD.md](PRD.md)를 기준으로 **이미 완료된 1단계 스택 전환 이후** 실제로 수행해야 할 작업과 세부 체크리스트를 정리한 문서입니다.
 
-> **현재 완료 상태 요약 (S2-0 · S2-3 · S3-1 완료):**
-> Spring Boot 3.5 `api` 전환, PostgreSQL 16 + Redis 7 이원화, Redis 분산 락(`LockRedisUtil`), `graceful shutdown` + `preStop` + `:8081` 프로브, `vision` 서비스(FastAPI + YuNet, `vision-hpa.yaml`), 방 안 채팅(3초 하트비트 + Redis Stream), `Containerfile` 3종, `k8s/` 매니페스트 17개 작성 완료.
+> **현재 완료 상태 요약 (2026-12-02):**
+> - 스택 전환(S2-0 · S2-3 · S3-1): Spring Boot 3.5 `api` 전환, PostgreSQL 16 + Redis 7 이원화, Redis 분산 락(`LockRedisUtil`), `graceful shutdown` + `preStop` + `:8081` 프로브, `vision` 서비스(FastAPI + YuNet, `vision-hpa.yaml`), 방 안 채팅(3초 하트비트 + Redis Stream), `Containerfile` 3종, `k8s/` 매니페스트 17개 작성 완료.
+> - 배포 자동화: Helm 차트(S2-4, dev 검증), Argo CD GitOps(S2-6, dev · prod 자동 동기화 + webhook), Tekton CI(S2-5: PR 파이프라인과 main 머지 파이프라인 동작 확인, Pipelines as Code webhook 연결). main에 앱 코드가 머지되면 이미지 빌드 → `deploy` 커밋 → dev 반영까지 사람 손 없이 이어진다 (#33 머지 후).
 
 ---
 
@@ -29,13 +30,13 @@
   - LokiStack / Tempo — 미설치 시 로깅·트레이싱 범위 조정
     - 결과: LokiStack(Logging 6.7) 있고 그룹 `team1`에 앱 로그 조회 권한 있음. Tempo 없음 → 09 트레이싱 제외
 - [ ] **남은 확인 (S2-1 후속):** 자세한 내용은 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 7장
-  - [ ] **Argo CD 첫 동기화 (필수):** 첫 dev 배포(3.2) 때 AppProject `team1-dev`로 `team1-dev` 대상 Application을 실제로 만들어 동기화되는지 확인. 처음에는 수동 동기화로 시작
-  - [ ] **AppProject `team1-dev` · `team1-prod` 규칙:** Argo CD UI에서 두 프로젝트의 Destinations(각자 같은 이름의 네임스페이스) · Source repositories · 리소스 규칙 확인 (첫 배포 전)
+  - [x] **Argo CD 첫 동기화 (필수):** 첫 dev 배포(3.2) 때 AppProject `team1-dev`로 `team1-dev` 대상 Application을 실제로 만들어 동기화되는지 확인. 처음에는 수동 동기화로 시작 (2026-12-01 dev · prod 등록 · 동기화, [argocd/README.md](../argocd/README.md))
+  - [x] **AppProject `team1-dev` · `team1-prod` 규칙:** Argo CD UI에서 두 프로젝트의 Destinations(각자 같은 이름의 네임스페이스) · Source repositories · 리소스 규칙 확인 (첫 배포 전) (2026-12-01 확인, ROSA_ENV_CHECK 7장)
   - [ ] **부하 테스트 상한:** 메일로 문의했지만 답변에 없었음. 시연 전에 다시 문의 (동시 가상 사용자 수 · 파드 수 · 테스트 시간 상한과 피할 시간대)
   - [ ] **COO MonitoringStack:** 실제로 만들어 Prometheus가 뜨는지와 리소스 사용량 확인 (4.2)
   - [ ] **UWM 활성 여부 (선택):** 웹 콘솔 Observe → Metrics에서 `team1` 메트릭 조회 여부 확인. Argo CD는 UWM `ServiceMonitor`도 만들 수 있어 대안이 될 수 있음 (4.2)
   - [ ] **LokiStack 조회:** 첫 배포 후 웹 콘솔 Observe → Logs에서 `team1-dev` · `team1-prod` 앱 로그가 보이는지 확인. 새 네임스페이스에는 `workshop=pnu2026` 라벨이 없어서, 안 보이면 이 라벨이 로그 수집에 쓰이는지 조교에게 문의 (4.3)
-  - [ ] **restricted-v2 SCC:** 첫 dev 배포(`team1-dev`) 때 모든 파드가 그대로 뜨는지 확인
+  - [x] **restricted-v2 SCC:** 첫 dev 배포(`team1-dev`) 때 모든 파드가 그대로 뜨는지 확인 (Helm 첫 배포 때 전체 Pod `restricted-v2`로 기동, 3.1 "실제 클러스터 배포")
 
 ### 1.2 중간 과제 기준선 측정 (`S2-2` · `B1~B4`) — 팀원C
 스택 전환 후 비교할 **Before 기준선**을 중간 과제 원본(`students/202355536/k8s/`)으로 먼저 측정한다.
@@ -75,6 +76,7 @@
   - 요청당 조회: DB 3번(회원 · 방 목록 · 접근 권한) + 방 개수만큼 Redis → 캐시 적중 시 DB 1번(접근 권한, 비공개 방이 없으면 생략) + Redis 1번. 회원은 `@LoginMember` 대신 토큰의 회원 id만 쓰고, 트랜잭션을 걸지 않아 캐시 적중 시 DB 커넥션을 빌리지 않는다
   - 방 생성 · 비활성 방 정리 때는 커밋 후 캐시를 지운다. 커밋 전에 목록을 다시 만들기 시작한 요청과 겹치면 옛 목록이 다시 쓰여 최대 3초 늦게 보일 수 있다. 접속자 수도 최대 3초 늦게 반영된다
   - 캐시 만료 순간 여러 요청이 동시에 목록을 다시 만들 수 있다(도입 전에는 모든 요청이 이 작업을 했다). 부하 테스트에서 만료 시점 지연이 튀면 접속자 수 조회를 Redis 파이프라인으로 묶는 것부터 검토
+  - dev 반영: 2026-12-02 `c3be8db` (main 머지 파이프라인 첫 실행, 3.3)
 - [x] **nginx 연결 재사용 (#16):** `web/nginx/api-proxy.conf`의 `/api/` 프록시를 `upstream` 블록 + `keepalive`로 변경
   - `upstream`은 http 컨텍스트에만 둘 수 있어 `api-proxy.conf`(server 컨텍스트)가 아닌 `web/nginx/upstream.conf`(`nginx.d`)에 둔다. 이름은 `studyroom-api-pool`(`_`가 든 이름이 Host로 가면 Tomcat이 400으로 거절)
   - 워커마다 유휴 연결 16개, 연결 수명 `keepalive_time 2s` · 유휴 `keepalive_timeout 1s`, 연결당 요청 `keepalive_requests 100`(Tomcat 기본값과 같음)
@@ -85,6 +87,7 @@
     - 최종 설정: 초당 20~800요청에서 7번, 약 2만 2천 요청(POST 75%) 중 502 · 503 0건. SIGTERM 시점에 종료 파드로 남은 연결이 매번 0개
     - 연결 수명 제한 전(유휴 30초, 수명 1시간): 10번, 약 5만 요청 중 실패는 0건이었지만 초당 20~180요청에서는 종료 파드 연결이 2~8개 남아 있었다
   - 남은 확인: 실제 클러스터에서 부하를 건 채 `studyroom-api` 롤링 배포 시 `POST`(하트비트 · 채팅) 502가 없는지 확인 (실제 Endpoint 제거 반영 시간이 2초 안인지 포함)
+  - dev 반영: 2026-12-02 `c3be8db` (main 머지 파이프라인 첫 실행, 3.3). 위 남은 확인은 이제 dev에서 할 수 있다
 - [ ] **시연용 디자인 변경 준비:** Showcase에서 "눈에 보이는 버그/UI 수정 배포"를 시연할 프론트엔드 변경사항 준비
 
 ---
@@ -130,9 +133,10 @@
 도구는 Tekton 기반 OpenShift Pipelines로 확정했다 (S2-1, `PRD.md` 13장, 고른 이유는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 6장). 클러스터 안에서 빌드하므로 arm64 맥 → amd64 노드 문제와 외부 레지스트리 시크릿이 없다. 내부 레지스트리는 외부 주소가 없어서 클러스터 밖 CI는 이미지를 올릴 수 없다. 공용 Task(`buildah`, `git-clone`, `git-cli`, `argocd-task-sync-and-wait` 등)를 쓸 수 있다.
 - [x] **GitHub Branch Protection 설정:** `main` 머지 시 PR 리뷰 1명 이상 필수. 파이프라인 결과를 GitHub 상태 체크로 보고할 수 있으면 CI 통과도 필수로 설정 (DoD 준수)
   - 결과: Ruleset `main 보호`로 적용 (2026-11-30, #1). approve 1명, 필수 체크 `rules`(PR 규칙 검사), force push · 삭제 차단, 우회는 Deploy key만. 자세한 설정은 [CONTRIBUTING.md](CONTRIBUTING.md) 5장
-  - Tekton CI 체크는 아직 없으므로 아래 트리거 연결 때 필수 체크에 추가한다
+  - Tekton PR 파이프라인 status 이름은 `Pipelines as Code CI / studypals-pr` (2026-12-02 확인). 필수 체크 등록은 며칠 안정적으로 도는 걸 본 뒤 한다. 그때까지는 리뷰어가 이 status가 성공인지 보고 approve한다 (CONTRIBUTING 3장)
 - [x] **트리거 연결:** GitHub 웹훅 → Tekton Triggers(`EventListener` + Route) 또는 Pipelines as Code로 PR · `main` 푸시 이벤트 수신
   - 2026-12-02 Pipelines as Code webhook 방식으로 연결: `team1` Repository `studypals` + Secret `studypals-pac` + 저장소 webhook(Pull requests · Pushes · Issue comments · Commit comments). 토큰은 팀원A 발급(fine-grained, 이 저장소만), **만료 2027-01-01**. 그 전에 새 토큰으로 Secret `provider.token`을 바꾼다 ([.tekton/README.md](../.tekton/README.md) 2장)
+  - 확인: #34에 커밋을 올려 PR 파이프라인이 webhook으로 자동 실행됨 (다섯 작업 성공, 3분). PR status `Pipelines as Code CI / studypals-pr` success, 결과 댓글은 토큰 주인(팀원A) 계정으로 달린다
   - 클러스터에 GitHub App이 없으므로 Pipelines as Code는 webhook 방식: `team1`에 `Repository`(`git_provider.secret` = 이 저장소 전용 GitHub fine-grained 토큰, `webhook_secret`) + 저장소 webhook(`openshift-pipelines/pipelines-as-code-info`의 `controller-url`). 결과는 commit status로 보고되므로 브랜치 보호 필수 체크에 그 이름을 등록 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 4장)
   - 토큰은 만든 사람 계정에 묶이고 만료되므로 만든 사람 · 만료일을 여기에 기록
 - [ ] **이미지 레지스트리 준비:** 내부 레지스트리(ImageStream) 사용. 이미지는 `team1`에서 빌드하므로(3.1) `team1`에서 `system:serviceaccounts:team1-dev` · `system:serviceaccounts:team1-prod`에 `system:image-puller` 권한 부여 (두 권한 모두 부여 완료, prod는 2026-12-01 #17)
