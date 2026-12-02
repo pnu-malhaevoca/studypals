@@ -5,6 +5,7 @@
 > **현재 완료 상태 요약 (2026-12-02):**
 > - 스택 전환(S2-0 · S2-3 · S3-1): Spring Boot 3.5 `api` 전환, PostgreSQL 16 + Redis 7 이원화, Redis 분산 락(`LockRedisUtil`), `graceful shutdown` + `preStop` + `:8081` 프로브, `vision` 서비스(FastAPI + YuNet, `vision-hpa.yaml`), 방 안 채팅(3초 하트비트 + Redis Stream), `Containerfile` 3종, `k8s/` 매니페스트 17개 작성 완료.
 > - 배포 자동화: Helm 차트(S2-4, dev 검증), Argo CD GitOps(S2-6, dev · prod 자동 동기화 + webhook), Tekton CI(S2-5: PR 파이프라인과 main 머지 파이프라인 동작 확인, Pipelines as Code webhook 연결). main에 앱 코드가 머지되면 이미지 빌드 → `deploy` 커밋 → dev 반영까지 사람 손 없이 이어진다 (#33 머지 후).
+> - 모니터링(S3-4, #38): `team1`에 COO Prometheus · Alertmanager · Grafana. dev · prod `api` · `vision` 수집, 서비스 현황 대시보드(플랫폼 메트릭 포함), 5xx 메일 알림. [k8s/monitoring/README.md](../k8s/monitoring/README.md)
 
 ---
 
@@ -33,8 +34,10 @@
   - [x] **Argo CD 첫 동기화 (필수):** 첫 dev 배포(3.2) 때 AppProject `team1-dev`로 `team1-dev` 대상 Application을 실제로 만들어 동기화되는지 확인. 처음에는 수동 동기화로 시작 (2026-12-01 dev · prod 등록 · 동기화, [argocd/README.md](../argocd/README.md))
   - [x] **AppProject `team1-dev` · `team1-prod` 규칙:** Argo CD UI에서 두 프로젝트의 Destinations(각자 같은 이름의 네임스페이스) · Source repositories · 리소스 규칙 확인 (첫 배포 전) (2026-12-01 확인, ROSA_ENV_CHECK 7장)
   - [ ] **부하 테스트 상한:** 메일로 문의했지만 답변에 없었음. 시연 전에 다시 문의 (동시 가상 사용자 수 · 파드 수 · 테스트 시간 상한과 피할 시간대)
-  - [ ] **COO MonitoringStack:** 실제로 만들어 Prometheus가 뜨는지와 리소스 사용량 확인 (4.2)
-  - [ ] **UWM 활성 여부 (선택):** 웹 콘솔 Observe → Metrics에서 `team1` 메트릭 조회 여부 확인. Argo CD는 UWM `ServiceMonitor`도 만들 수 있어 대안이 될 수 있음 (4.2)
+  - [x] **COO MonitoringStack:** 실제로 만들어 Prometheus가 뜨는지와 리소스 사용량 확인 (4.2)
+    - 2026-12-02 `team1`에 MonitoringStack `studypals` 생성, `Available=True`. Prometheus request CPU 160m · 메모리 434Mi(사이드카 포함), 사용량 CPU 5m · 메모리 90Mi (트래픽 거의 없을 때)
+  - [x] **UWM 활성 여부 (선택):** 웹 콘솔 Observe → Metrics에서 `team1` 메트릭 조회 여부 확인. Argo CD는 UWM `ServiceMonitor`도 만들 수 있어 대안이 될 수 있음 (4.2)
+    - COO로 확정해 UWM은 따로 확인하지 않았다. 플랫폼 메트릭은 클러스터 모니터링 `thanos-querier` 네임스페이스 조회 포트로 Grafana에서 읽는다 (4.2)
   - [x] **LokiStack 조회:** 첫 배포 후 웹 콘솔 Observe → Logs에서 `team1-dev` · `team1-prod` 앱 로그가 보이는지 확인. 새 네임스페이스에는 `workshop=pnu2026` 라벨이 없어서, 안 보이면 이 라벨이 로그 수집에 쓰이는지 조교에게 문의 (4.3)
     - 2026-12-02 두 네임스페이스 모두 보인다 (`team1-dev` api 접근 로그, `team1-prod` redis 로그). 라벨 없이도 수집되므로 문의할 필요 없음. 쿼리는 `{ kubernetes_namespace_name="team1-dev" } | json`처럼 네임스페이스를 지정해야 한다
   - [x] **restricted-v2 SCC:** 첫 dev 배포(`team1-dev`) 때 모든 파드가 그대로 뜨는지 확인 (Helm 첫 배포 때 전체 Pod `restricted-v2`로 기동, 3.1 "실제 클러스터 배포")
@@ -170,13 +173,23 @@
 - [ ] **커넥션 한도 검증:** 최대 8파드 × HikariCP 풀 10개 = 80 커넥션으로 PostgreSQL `max_connections`(100) 이내 유지 확인
 
 ### 4.2 Prometheus · Grafana 대시보드 및 알림 (`S3-4`) — 팀원C
-- [ ] **메트릭 스크래핑 설정:** Cluster Observability Operator `MonitoringStack`으로 `team1`에 Prometheus를 띄우고, `ServiceMonitor`(`monitoring.rhobs/v1`)로 `api` `:8081/actuator/prometheus`, `vision` `:8000/metrics` 수집 (UWM `ServiceMonitor`는 권한 없음, S2-1)
+매니페스트와 사용법은 [k8s/monitoring/README.md](../k8s/monitoring/README.md) (#38). 저장소는 컨테이너 안(Prometheus `emptyDir`, Grafana 내장 SQLite)으로 정했고, 파드가 다시 뜨면 메트릭 이력이 사라지므로 측정 결과는 문서로 옮긴다.
+- [x] **메트릭 스크래핑 설정:** Cluster Observability Operator `MonitoringStack`으로 `team1`에 Prometheus를 띄우고, `ServiceMonitor`(`monitoring.rhobs/v1`)로 `api` `:8081/actuator/prometheus`, `vision` `:8000/metrics` 수집 (UWM `ServiceMonitor`는 권한 없음, S2-1)
+  - 2026-12-02 `team1`에 Prometheus · Alertmanager. ServiceMonitor는 `team1`에 두고 `namespaceSelector`로 dev · prod를 고른다. Prometheus가 두 네임스페이스를 읽도록 Role · RoleBinding을 직접 만들었다 (`createClusterRoleBindings: NoClusterRoleBindings`). 수집 대상 6개(api 4 · vision 2) 모두 `up`
+  - `api`에 `http.server.requests` 히스토그램 설정 추가 (p95 계산용). 이 PR이 배포된 뒤부터 값이 나온다
   - 파드 수 · HPA 상태 · 컨테이너 CPU는 플랫폼 메트릭이라 우리 Prometheus로는 수집되지 않는다. 웹 콘솔 Observe → Metrics에서 보이는지, Grafana에서 쓰려면 어떻게 연결할지 확인
-- [ ] **Grafana 대시보드 구성:** 클러스터에 Grafana가 없으므로 `team1`에 직접 배포
+    - Grafana가 클러스터 모니터링 `thanos-querier` 네임스페이스 조회 포트(`:9092`)에 직접 질의한다. Grafana 전용 ServiceAccount에 dev · prod `view`만 주고 그 토큰을 쓴다. HPA · Deployment · 컨테이너 CPU/메모리 모두 조회됨
+- [x] **Grafana 대시보드 구성:** 클러스터에 Grafana가 없으므로 `team1`에 직접 배포
   - 동시 접속자 수(최근 20초 내 하트비트 기준), RPS, 하트비트 p95 지연(M5 ≤ 500ms)
   - HTTP `5xx` 에러율(M3 < 1%), `api` / `vision` 파드 수 및 HPA 상태
   - PostgreSQL HikariCP 활성 커넥션 수, Redis CPU·연결 수
-- [ ] **알림 설정 (`M6`):** `5xx` 에러율 임계치 초과 시 1분 이내 알림 발송 (Slack/웹훅 등) 확인
+  - 2026-12-02 Grafana 13.3.2와 "studypals 서비스 현황" 대시보드(ConfigMap 프로비저닝). "환경" 하나로 dev · prod 전환
+  - 동시 접속자는 성공한 하트비트 초당 건수 × 3으로 **추정**한다. 정확한 "최근 20초 인원"이 필요하면 api에 게이지를 따로 추가해야 한다
+  - **Redis 연결 수는 범위 밖:** Redis 자체 메트릭(`redis_exporter`)이 없다. Redis CPU와 api 쪽 Redis 명령 응답 시간만 본다
+  - 하트비트 경로 라벨(`/api/rooms/{rid}/heartbeat`)은 아직 하트비트 요청이 없어 실제 값으로 확인하지 못했다. k6 부하 테스트 때 확인
+- [x] **알림 설정 (`M6`):** `5xx` 에러율 임계치 초과 시 1분 이내 알림 발송 (Slack/웹훅 등) 확인
+  - api 5xx 비율 1% 초과가 30초 이어지면 알림(규칙 평가 15초 간격). Alertmanager → Gmail SMTP 메일, 본문에 Grafana 알림 · 대시보드 · 무음 링크
+  - 2026-12-02 테스트 알림: Alertmanager 발송 후 같은 분 안에 메일 도착. 5xx 발생부터 메일 도착까지 전체 구간은 6장 After 측정 때 잰다
 
 ### 4.3 LokiStack 로그 연동 (`S3-5`) — 팀원C
 - [ ] **로그 수집 확인:** LokiStack에서 `studyroom-api`, `studyroom-vision` JSON 로그 조회 확인
