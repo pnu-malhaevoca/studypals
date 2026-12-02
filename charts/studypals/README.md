@@ -8,12 +8,16 @@
 - `values.yaml`: 공통 설정, 이미지 저장소, requests/limits, PVC 용량
 - `values-dev.yaml`: `team1-dev` 배포 설정
 - `values-prod.yaml`: `team1-prod` 배포 설정
-- `templates/`: Deployment 5개, Service 5개, PVC 2개, ConfigMap, Route, vision HPA, api PDB
+- `templates/`: Deployment 5개, Service 5개, PVC 2개, ConfigMap, Route, HPA 2개(api · vision), api PDB
 - `tests/helm/` (저장소 루트): 렌더링된 리소스의 참조 관계와 버전 주입 등을 검증하는 테스트
 
 기존 nginx 이미지가 `studyroom-api` · `studyroom-vision` 이름을 사용하므로 이름을 유지한다.
 **네임스페이스 하나에 이 차트 릴리스 하나만 설치한다.** 환경은 릴리스 이름이 아니라 네임스페이스로 분리한다.
-HPA가 켜진 vision Deployment에는 `replicas`를 쓰지 않아 Helm/ArgoCD가 HPA의 조정을 덮어쓰지 않는다.
+HPA가 켜진 api · vision Deployment에는 `replicas`를 쓰지 않아 Helm/ArgoCD가 HPA의 조정을 덮어쓰지 않는다.
+그래서 HPA를 처음 켜는 동기화에서는 `replicas`가 빠지며 기본값 1로 한 번 줄었다가 HPA가 `minReplicas`로 되돌린다.
+줄어드는 파드도 graceful shutdown으로 요청을 마치지만, 부하 시연 중에는 이런 변경을 머지하지 않는다.
+api HPA 최대치는 DB 커넥션 한도에서 정했다. 파드마다 HikariCP 풀이 10개라 `(maxReplicas + maxSurge 1) × 10`이
+PostgreSQL `max_connections`(100)에서 관리자 예약 3개를 뺀 97 이하여야 한다 (8파드 기준 90). 테스트가 이를 확인한다.
 vision은 종료 전 5초 동안 Service 엔드포인트 변경 전파를 기다린다.
 web은 종료 전 10초 동안 엔드포인트 변경 전파를 기다리고 `nginx -s quit`으로 기존 요청을 마친다.
 종료 유예는 60초다. `maxUnavailable: 0`과 함께 설정해도 실제 무중단 여부는 환경별로 측정해야 한다.
@@ -27,7 +31,8 @@ API의 HTTP 컨테이너 포트는 `config.PORT`와 연동한다. Service의 외
 이름이 `http`인 컨테이너 포트를 대상으로 연결하므로 nginx 설정은 유지된다.
 `config.PORT`는 1~65535의 정수이며, 별도 Actuator 포트 8081과 겹치면 렌더링을 거부한다.
 
-api PDB가 켜져 있으면 `minAvailable`은 0 이상의 정수이며 `api.replicas`보다 작아야 한다.
+api PDB가 켜져 있으면 `minAvailable`은 0 이상의 정수이며 api 최소 파드 수보다 작아야 한다.
+최소 파드 수는 HPA를 켜면 `api.autoscaling.minReplicas`, 끄면 `api.replicas`다.
 조건을 만족하지 않으면 렌더링을 실패시켜 자발적 중단이 모두 차단되는 설정을 예방한다.
 단일 API 파드를 운영하려면 `api.pdb.enabled: false` 또는 의도에 맞는 `minAvailable: 0`을 설정한다.
 
@@ -69,7 +74,7 @@ python3 -m venv /tmp/studypals-helm-tests
 /tmp/studypals-helm-tests/bin/python -m unittest discover -s tests/helm -v
 ```
 
-기대 결과: lint 모두 성공, 테스트 28개 통과. Helm 경로가 PATH에 없으면 테스트 실행 시 `HELM_BIN=/경로/helm`을 지정한다.
+기대 결과: lint 모두 성공, 테스트 30개 통과. Helm 경로가 PATH에 없으면 테스트 실행 시 `HELM_BIN=/경로/helm`을 지정한다.
 테스트는 다음을 확인한다.
 
 - dev/prod 리소스 구성, 외부에서 관리할 리소스가 포함되지 않는지
@@ -79,7 +84,8 @@ python3 -m venv /tmp/studypals-helm-tests
 - prod SHA 태그 고정, PDB와 레플리카 수 검증, Redis probe의 환경변수 기반 인증
 - Service selector/포트, ConfigMap/Secret/PVC/Route 참조
 - 롤링 설정, PDB, 리소스 한도, OpenShift 보안 설정 유지
-- HPA 활성·비활성 및 환경별 override 반영
+- HPA 활성·비활성 및 환경별 override 반영, api HPA 최소·최대 파드 수 검증
+- api HPA 최대치와 롤링 추가 파드의 DB 커넥션이 PostgreSQL 한도 이내인지
 - 롤링 측정의 502/503·네트워크 오류·본문 읽기 실패·잘못된 health 응답 구분 및 실패 집계
 - API 포트 설정과 Service 연결 일치, 명시적 Git SHA의 문자열 보존, 롤링 측정 인수 검증
 
@@ -170,7 +176,7 @@ oc get pods,svc,pvc,route,hpa,pdb -n team1-dev
 서버 dry-run은 리소스 API·권한·기본 스키마 검증용이다. Deployment가 실제 Pod를 만들지는 않으므로
 SCC와 스토리지·이미지 pull 성공 여부는 설치 후 확인해야 한다.
 
-기대 결과: PVC 2개 `Bound`, Deployment 5개 가용, web/api 각각 파드 2개, vision HPA 생성,
+기대 결과: PVC 2개 `Bound`, Deployment 5개 가용, web/api 각각 파드 2개, api · vision HPA 생성,
 Route 생성, api PDB `minAvailable: 1`. HPA 지표는 metrics 수집 이후 나타날 수 있다.
 
 실패하면 다음 순서로 원인을 확인한다.

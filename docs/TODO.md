@@ -153,8 +153,12 @@
 ## 4. 오토스케일링 · 모니터링 · 로깅 (Sprint 3) — 팀원C
 
 ### 4.1 `api` HPA 및 DB 커넥션 보호 (`S3-3`) — 팀원C
-- [ ] **`api` HPA 추가:** Helm 차트에 `studyroom-api` HPA 작성 (`minReplicas: 2`, `maxReplicas: 8`, CPU 평균 사용률 기준)
-- [ ] **커넥션 한도 검증:** 최대 8파드 × HikariCP 풀 10개 = 80 커넥션으로 PostgreSQL `max_connections`(100) 이내 유지 확인
+- [ ] **`api` HPA 추가 (#35):** Helm 차트에 `studyroom-api` HPA 작성 (`minReplicas: 2`, `maxReplicas: 8`, CPU 평균 사용률 기준)
+  - [x] 차트 작성: `templates/api-hpa.yaml` (CPU 70%, vision과 같은 기준). HPA를 켜면 Deployment에 `replicas`를 쓰지 않고, PDB `minAvailable` 검증은 `minReplicas` 기준으로 한다
+  - [x] 커넥션 한도 테스트: `(maxReplicas 8 + maxSurge 1) × HikariCP 10 = 90 ≤ 97`(`max_connections` 100 − 관리자 예약 3)을 Helm 테스트로 막는다. 실측은 #36
+  - [ ] 머지 후 dev · prod에서 `oc get hpa`로 지표(TARGETS)가 잡히는지, 부하 때 늘고 끝나면 줄어드는지 확인
+  - 처음 반영될 때 Deployment에서 `replicas`가 빠지며 api가 한 번 1개로 줄었다가 HPA가 2개로 되돌린다. 부하 시연 중에는 머지하지 않는다
+- [ ] **커넥션 한도 검증 (#36):** 최대 8파드 × HikariCP 풀 10개 = 80 커넥션으로 PostgreSQL `max_connections`(100) 이내 유지 확인
 
 ### 4.2 Prometheus · Grafana 대시보드 및 알림 (`S3-4`) — 팀원C
 - [ ] **메트릭 스크래핑 설정:** Cluster Observability Operator `MonitoringStack`으로 `team1`에 Prometheus를 띄우고, `ServiceMonitor`(`monitoring.rhobs/v1`)로 `api` `:8081/actuator/prometheus`, `vision` `:8000/metrics` 수집 (UWM `ServiceMonitor`는 권한 없음, S2-1)
