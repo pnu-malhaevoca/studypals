@@ -108,7 +108,7 @@ AppProject `team1-dev` · `team1-prod`: 조교가 dev · prod용으로 따로 �
 - 컨트롤러 공개 주소(`controller-url`)는 존재한다. 주소는 같은 ConfigMap에서 확인한다 (공개 저장소라 여기에는 미기재)
 
 따라서 **webhook 방식**으로 붙인다. 필요한 권한(`Repository` 생성, 저장소 admin)은 다 있다 (TODO 3.3 트리거 연결).
-- `team1`에 `Repository`를 생성하고 `git_provider.secret`에 GitHub fine-grained 토큰(이 저장소 한정, Contents 읽기 · Pull requests · Commit statuses 읽기/쓰기, 자동 등록 시 Webhooks)과 `webhook_secret`(임의 문자열)을 넣는다
+- `team1`에 `Repository`를 생성하고 `git_provider.secret`에 GitHub fine-grained 토큰(이 저장소 한정)과 `webhook_secret`(임의 문자열)을 넣는다. 토큰 권한은 PaC v0.50.3 문서 기준 Administration · Contents · Metadata 읽기, Commit statuses · Pull requests · Webhooks 읽기/쓰기다 (2026-12-02 연결하며 확인, [.tekton/README.md](../.tekton/README.md) 2장)
 - 저장소 Settings → Webhooks에 `controller-url` 등록 (PR · push 이벤트, 동일 webhook secret). 웹 콘솔 Developer → Pipelines → Repositories → Create 화면의 webhook 설정으로도 생성 가능
 - 실행 결과는 GitHub App Checks가 아니라 commit status로 올라간다. 브랜치 보호 필수 체크에는 해당 status 이름을 넣는다
 - 토큰은 발급자 계정에 귀속되며 만료일이 있으므로 발급자와 만료일을 TODO 3.3에 기록해 둔다
@@ -185,6 +185,7 @@ PRD 13장에서 S2-1 권한 확인 후 CI 도구를 확정하기로 했고, 이�
 **트레이드오프**
 - YAML 작성량이 많고 초기 트러블슈팅이 Jenkins보다 번거롭다.
 - `api` 통합 테스트(Testcontainers)는 Task 파드에 Docker가 없어 그대로 실행되지 않는다. postgres · redis sidecar를 붙이거나 PR 테스트만 GitHub Actions로 분리해야 한다. 이미지 빌드는 Tekton이 맡으므로 역할이 충돌하지 않는다 (#8).
+  - 결과: sidecar로 해결했다. `TEST_DB_URL`이 있으면 통합 테스트가 sidecar DB에 붙는다 (#8, 2026-12-02 클러스터에서 통과)
 - *(참고로 실무 범용성 자체는 Jenkins가 더 넓다.)*
 
 ## 7. 남은 확인
@@ -195,4 +196,4 @@ PRD 13장에서 S2-1 권한 확인 후 CI 도구를 확정하기로 했고, 이�
 - [ ] **COO MonitoringStack:** 실제로 만들어 Prometheus가 뜨는지, 리소스를 얼마나 쓰는지 확인한다 (TODO 4.2)
 - [ ] **UWM 활성 여부 (선택):** 웹 콘솔 Observe → Metrics에서 `team1` 메트릭이 조회되는지 본다. Argo CD는 UWM `ServiceMonitor`도 만들 수 있어서, UWM이 켜져 있고 조교가 허용하면 COO 대신 쓸 수도 있다 (TODO 4.2)
 - [ ] **LokiStack 조회:** 첫 배포 후 웹 콘솔 Observe → Logs에서 `team1-dev` · `team1-prod` 앱 로그가 보이는지 확인한다. 새 네임스페이스에는 `team1`에 있는 `workshop=pnu2026` 라벨이 없으므로, 로그가 안 보이면 이 라벨이 로그 수집 대상 선택에 쓰이는지 조교에게 문의한다 (TODO 4.3)
-- [ ] **restricted-v2 SCC:** 첫 dev 배포(`team1-dev`) 때 모든 파드가 그대로 뜨는지 확인한다
+- [x] **restricted-v2 SCC:** 첫 dev 배포(`team1-dev`) 때 모든 파드가 그대로 뜨는지 확인한다 (Helm 첫 배포 때 전체 Pod `restricted-v2`로 기동, TODO 3.1)
