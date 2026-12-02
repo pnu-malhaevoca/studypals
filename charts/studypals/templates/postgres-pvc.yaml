@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: studyroom-postgres-data
+  annotations:
+    helm.sh/resource-policy: keep
+  labels:
+    app: studyroom
+    component: postgres
+spec:
+  {{- if ne .Values.postgres.persistence.storageClass nil }}
+  storageClassName: {{ .Values.postgres.persistence.storageClass | quote }}
+  {{- end }}
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.postgres.persistence.size | quote }}

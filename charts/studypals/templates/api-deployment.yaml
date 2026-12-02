@@ -1,0 +1,83 @@
+{{- $portError := "config.PORT must be an integer from 1 to 65535 other than actuator port 8081" -}}
+{{- if not (regexMatch "^[0-9]+$" (.Values.config.PORT | toString)) -}}
+{{- fail $portError -}}
+{{- end -}}
+{{- $apiPort := .Values.config.PORT | int -}}
+{{- if or (lt $apiPort 1) (gt $apiPort 65535) (eq $apiPort 8081) -}}
+{{- fail $portError -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: studyroom-api
+  labels:
+    app: studyroom
+    component: api
+spec:
+  replicas: {{ .Values.api.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: studyroom
+      component: api
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/app-configmap.yaml") . | sha256sum }}
+      labels:
+        app: studyroom
+        component: api
+    spec:
+      containers:
+        - name: api
+          image: {{ include "studypals.image" .Values.api.image | quote }}
+          imagePullPolicy: {{ .Values.api.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ $apiPort }}
+            - name: actuator
+              containerPort: 8081
+          env:
+            - name: APP_VERSION
+              value: {{ .Values.api.image.tag | toString | quote }}
+            - name: GIT_SHA
+              value: {{ include "studypals.apiGitSha" . | quote }}
+          envFrom:
+            - configMapRef:
+                name: studyroom-config
+            - secretRef:
+                name: {{ required "existingSecret is required" .Values.existingSecret | quote }}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: actuator
+            failureThreshold: 18
+            periodSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: actuator
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: actuator
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault

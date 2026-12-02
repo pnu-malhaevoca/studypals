@@ -111,14 +111,14 @@ flowchart LR
     P -->|"ArgoCD"| PROD["ROSA prod"]
 ```
 
-1. **PR 오픈 시** GitHub Actions `PR 규칙 검사`가 브랜치명, PR 제목, 이슈 제목, 커밋 메시지, Co-authored-by를 확인한다. Tekton CI 붙으면 `./gradlew test`, `pytest`, Containerfile 빌드 체크도 같이 돈다.
+1. **PR 오픈 시** GitHub Actions `PR 규칙 검사`가 브랜치명, PR 제목, 이슈 제목, 커밋 메시지, Co-authored-by를 확인한다. Tekton PR 파이프라인([.tekton/](../.tekton/README.md))은 바뀐 경로에 따라 `./gradlew test`, `pytest`, Containerfile 빌드를 확인한다 (클러스터 webhook 연결 후 동작).
 2. **`main` 머지 시** Tekton이 `main` 최신 SHA 태그로 이미지를 빌드·푸시하고, `values-dev.yaml` 태그를 바꾸는 `deploy : dev 이미지 태그 <SHA>` 커밋을 `main`에 바로 올린다. ArgoCD가 이걸 보고 dev를 맞춘다.
    - `deploy` 커밋은 코드 변경이 아니므로 CI 트리거에서 제외해 무한 빌드를 막는다.
    - CI는 `main` 보호 규칙을 우회해 push해야 하므로 Ruleset Bypass에 등록된 **Deploy key**(쓰기 권한 SSH 키)를 쓴다 (5장 참고). 개인 토큰(PAT)은 Bypass 대상이 아니라서 push가 막힌다. 머지가 겹쳐 push 거절당하면 `git pull --rebase` 후 다시 올리고 `--force`는 안 쓴다.
    - CI 구축 전에는 `oc start-build`로 빌드한 뒤 같은 `deploy` 커밋을 `Release/dev-<SHA>` 브랜치 PR로 올린다.
 3. **prod 승격:** Sprint 2에는 `Release/prod-<SHA>` 브랜치에서 `deploy : prod 이미지 태그 <SHA>` 커밋을 PR로 올려 approve 받아 머지한다. Sprint 3부터는 dev 스모크 테스트(`/api/healthz`, `/api/version`) 통과 시 CI가 자동으로 올린다.
 4. **롤백:** 문제 된 `deploy` 커밋을 `git revert`해서 `Release/{dev|prod}-<돌아갈 SHA>` 브랜치로 PR 올린다. ArgoCD가 이전 태그로 되돌린다.
-   - ArgoCD 기본 Git 폴링 주기가 3분이라 M6(3분 내 복구) 맞추려면 GitHub webhook을 ArgoCD에 연결해 머지 즉시 동기화되게 해야 한다.
+   - ArgoCD 기본 Git 폴링 주기는 약 3분(+ jitter)이라 변경 감지에만 최대 4분 가까이 걸린다 (2026-12-01 폴링 실측: dev 머지 → 반영 완료 2분 25초 ~ 3분 6초, prod 승격 #23은 감지에만 4분 22초). M6(3분 내 복구)를 맞추려고 GitHub push webhook을 Argo CD에 연결했다 (2026-12-01). webhook이 실패하면 Argo CD UI에서 앱 **REFRESH**를 눌러 바로 감지시킨다.
    - **한계:** `main` 보호 규칙상 롤백용 `Release/` PR도 `PR 규칙 검사` 액션 실행과 리뷰어 1명 approve를 거쳐야 머지된다. 시연 때는 리뷰어가 바로 대기해서 3분 안에 맞출 수 있지만, GitHub Actions 큐 지연이나 리뷰어 부재가 겹치면 3분을 넘길 수 있는 어쩔 수 없는 한계가 있다.
 
 ## 5. 규칙 강제 장치
@@ -134,7 +134,7 @@ flowchart LR
 | 항목 | 값 |
 |---|---|
 | Require a pull request before merging | 켜기, Required approvals **1**, Allowed merge methods: Merge · Rebase. Dismiss stale approvals는 끄기 (approve 후 추가 커밋 시 재승인 불필요) |
-| Require status checks to pass | `rules` (PR 규칙 검사). Tekton CI 추가 시 같이 넣음 |
+| Require status checks to pass | `rules` (PR 규칙 검사). Tekton PR 파이프라인 연결 후 그 status도 같이 넣음 ([.tekton/README.md](../.tekton/README.md) 2장) |
 | Block force pushes, Restrict deletions | 켜기 |
 | Bypass list | **Deploy key**. CI가 `deploy` 커밋을 `main`에 바로 올릴 때만 쓴다. 키는 CI 구축 때 Settings → Deploy keys에 쓰기 권한으로 등록하고, 개인키는 Tekton Secret으로만 보관한다 |
 

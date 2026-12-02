@@ -69,7 +69,12 @@
   - 클라이언트가 보낸 잘못된 JWT 로그는 `WARN`으로 낮춰 `level=ERROR` 필터에 섞이지 않게 함
 
 ### 2.2 피크 부하 완화 보완 — 팀원A
-- [ ] **방 목록 응답 캐시:** 5초 폴링(`GET /api/rooms`) 부하를 줄이기 위해 Redis에 짧은 TTL 캐시 적용
+- [x] **방 목록 응답 캐시 (#15):** 5초 폴링(`GET /api/rooms`) 부하를 줄이기 위해 Redis에 짧은 TTL 캐시 적용
+  - 전체 방과 접속자 수를 `cache:room:list` 한 키에 TTL 3초로 공유한다. 회원별 키는 같은 회원의 다음 요청이 5초 뒤라 거의 적중하지 않는다
+  - 비공개 방 노출 · 코드는 캐시에서 꺼낸 뒤 회원 접근 권한(`room_access`)으로 걸러 응답은 이전과 같다
+  - 요청당 조회: DB 3번(회원 · 방 목록 · 접근 권한) + 방 개수만큼 Redis → 캐시 적중 시 DB 1번(접근 권한, 비공개 방이 없으면 생략) + Redis 1번. 회원은 `@LoginMember` 대신 토큰의 회원 id만 쓰고, 트랜잭션을 걸지 않아 캐시 적중 시 DB 커넥션을 빌리지 않는다
+  - 방 생성 · 비활성 방 정리 때는 커밋 후 캐시를 지운다. 커밋 전에 목록을 다시 만들기 시작한 요청과 겹치면 옛 목록이 다시 쓰여 최대 3초 늦게 보일 수 있다. 접속자 수도 최대 3초 늦게 반영된다
+  - 캐시 만료 순간 여러 요청이 동시에 목록을 다시 만들 수 있다(도입 전에는 모든 요청이 이 작업을 했다). 부하 테스트에서 만료 시점 지연이 튀면 접속자 수 조회를 Redis 파이프라인으로 묶는 것부터 검토
 - [x] **nginx 연결 재사용 (#16):** `web/nginx/api-proxy.conf`의 `/api/` 프록시를 `upstream` 블록 + `keepalive`로 변경
   - `upstream`은 http 컨텍스트에만 둘 수 있어 `api-proxy.conf`(server 컨텍스트)가 아닌 `web/nginx/upstream.conf`(`nginx.d`)에 둔다. 이름은 `studyroom-api-pool`(`_`가 든 이름이 Host로 가면 Tomcat이 400으로 거절)
   - 워커마다 유휴 연결 16개, 연결 수명 `keepalive_time 2s` · 유휴 `keepalive_timeout 1s`, 연결당 요청 `keepalive_requests 100`(Tomcat 기본값과 같음)
@@ -92,37 +97,52 @@
 ### 3.1 Helm 차트 패키징 (`S2-4`) — 팀원B
 > **결정 (2026-11-30):** dev · prod는 별도 프로젝트 `team1-dev` · `team1-prod`로 나눈다. 조교가 두 네임스페이스와 Argo CD AppProject `team1-dev` · `team1-prod`를 만들어 줬다. `team1`은 이미지 빌드 · CI용으로 쓴다.
 
-- [ ] **`charts/studypals/` 차트 생성:** `k8s/`의 운영 매니페스트 17개(`BuildConfig` 제외)를 Helm 템플릿으로 이전
+- [x] **`charts/studypals/` 차트 생성:** `k8s/`의 운영 리소스를 Helm 템플릿으로 이전 (`BuildConfig` · `ImageStream` 및 외부 Secret 제외)
   - Argo CD AppProject `team1` 규칙상 클러스터 범위 리소스(Namespace · ClusterRole 등)와 `ResourceQuota` · `LimitRange`는 넣지 않는다 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md))
   - 리소스 이름(`studyroom-api`, `studyroom-config` 등)은 네임스페이스마다 따로 있으므로 지금처럼 고정해도 된다. `web` 이미지에 들어 있는 nginx 설정(`studyroom-api:8080`)도 그대로 쓴다
   - 이미지는 `team1`에서 빌드하고(BuildConfig · Tekton) dev · prod는 전체 경로(`image-registry.openshift-image-registry.svc:5000/team1/studypals-api:<태그>`)로 참조한다. 지금의 짧은 이름(`studypals-api:latest`)은 ImageStream `lookupPolicy.local` 덕분이라 같은 네임스페이스에서만 동작한다. 이미지 저장소 경로는 values로 뺀다
   - `studyroom-secret`은 차트 밖에서 `team1-dev` · `team1-prod`에 같은 이름으로 각각 만든다 (값은 환경별로 다르게)
-- [ ] **`web` · `vision` 무중단 롤링 설정:** 현재 `replicas: 1`인 `studyroom-web`을 `replicas: 2`로 늘리고, `web` · `vision`에 `rollingUpdate.maxUnavailable: 0` 추가
-- [ ] **`PodDisruptionBudget` 추가:** `studyroom-api`용 PDB(`minAvailable: 1`) 추가
-- [ ] **환경 분리:** `values-dev.yaml` · `values-prod.yaml` 작성 (이미지 태그, 레플리카 수, Route 호스트, 리소스 분리; 비밀값은 Secret 외부 관리 유지)
+- [x] **`web` · `vision` 롤링 설정:** `studyroom-web`을 `replicas: 2`로 늘리고, `web` · `vision`에 `rollingUpdate.maxUnavailable: 0` 추가. web 종료 전 10초 대기·nginx graceful shutdown 및 종료 유예 60초, vision 종료 전 5초 대기 설정
+- [x] **`PodDisruptionBudget` 추가:** `studyroom-api`용 PDB(`minAvailable: 1`) 추가. 활성 시 `api.replicas > minAvailable` 검증
+- [x] **환경 분리:** `values-dev.yaml` · `values-prod.yaml` 작성 (이미지 태그, 레플리카 수, Route 호스트, 리소스 override 지원; 비밀값은 Secret 외부 관리 유지). `team1` 빌드 이미지 전체 경로 참조, 배포 대상 `team1-dev` · `team1-prod`
   - Argo CD Application 대상 네임스페이스는 dev → `team1-dev`, prod → `team1-prod`
-- [ ] **로컬·클러스터 검증:** `helm template` / `helm upgrade --install`로 `dev` 배포 성공 확인 (`team1-dev`에서 확인)
+- [x] **로컬 검증:** dev/prod `helm lint --strict`, `helm template` 및 회귀 테스트 전체 통과. 리뷰 후 숫자 태그 거부·ConfigMap 체크섬·PDB 경계 조건·롤링 오류 기록 및 Python `-O` 검증 보강. [검증 가이드](../charts/studypals/README.md)
+- [x] **#5 환경변수 설정 구현:** API Deployment `env`로 `APP_VERSION` · `GIT_SHA` 주입. SHA 태그 자동 사용, 다른 태그는 `api.gitSha`로 명시
+- [x] **서버 검증:** `team13` 계정으로 `team1-dev` 대상 리소스 16개 `oc apply --dry-run=server` 통과
+- [x] **실제 클러스터 배포:** `team1`에서 소스 SHA `2a08326`의 web/api/vision 빌드·태깅, `team1-dev` 이미지 pull 권한·외부 Secret 준비 후 Helm 설치 성공. Deployment 5개 가용, PVC 2개 Bound, 전체 Pod `restricted-v2`, Route 및 API/vision health 200 확인
+- [x] **기능 smoke test:** 테스트 계정 2개의 가입·로그인·방 생성·동시 입장·채팅 전달·퇴장 및 API 발급 JWT로 vision JPEG 추론 성공 (테스트 계정 2개·비활성 방 1개 잔존)
+- [x] **web 저부하 롤링 검증:** 동일 digest의 시험 태그로 업데이트 후 SHA 태그 복원. 종료 보완 후 90초 동안 `/` 및 `/api/healthz` 각 145건, 총 290건 실패 0. 고부하·기존 사용자 세션 유지 검증은 별도
+- [ ] **#5 API 응답 검증:** PR #6이 포함된 실제 API 이미지 배포 후 내부 `/api/version` 응답과 태그·SHA 일치 확인
 
 ### 3.2 ArgoCD GitOps 연동 및 승격·롤백 (`S2-6`, `S3-8`) — 팀원B · **필수**
-- [ ] **ArgoCD Application 구성:**
+- [x] **ArgoCD Application 구성:** 2026-12-01 dev · prod 등록 완료 ([argocd/](../argocd/README.md), #17)
   - `studypals-dev`: `values-dev.yaml` 추적, AppProject · 대상 네임스페이스 `team1-dev`, 자동 동기화(`automated`, `selfHeal: true`, `prune: true`)
-  - `studypals-prod`: `values-prod.yaml` 추적, AppProject · 대상 네임스페이스 `team1-prod` (Sprint 2는 승격 PR 머지로 반영)
+  - `studypals-prod`: `values-prod.yaml` 추적, AppProject · 대상 네임스페이스 `team1-prod`, 자동 동기화 (Sprint 2는 승격 PR 머지로 반영)
+  - GitHub push webhook → Argo CD `/api/webhook` 연결 (폴링 최대 약 4분 대기 제거)
   - Application 매니페스트도 저장소에 커밋해 GitOps 구성 자체를 Git으로 관리
   - 등록은 Argo CD UI 또는 `argocd app create -f`로 한다 (AppProject `team1-dev` / `team1-prod`). `team1` 네임스페이스에 `oc apply`로 만든 Application은 동기화되지 않을 가능성이 높다 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md))
-- [ ] **CI 없이 동작 확인:** BuildConfig(`oc start-build`)로 이미지를 빌드하고 `values-dev.yaml` 태그를 직접 커밋 → ArgoCD가 `dev`에 자동 반영되는지 확인 (필수 요건 단독 충족)
+- [x] **CI 없이 동작 확인:** BuildConfig(`oc start-build`)로 이미지를 빌드하고 `values-dev.yaml` 태그를 직접 커밋 → ArgoCD가 `dev`에 자동 반영되는지 확인 (필수 요건 단독 충족). 2026-12-01 #20 `85f3b7e` 배포, `/api/version` 응답 확인. prod 수동 승격(#23)도 확인
 - [ ] **자동 승격 파이프라인 (`S3-8`):** `dev` 배포 후 `/api/healthz`, `/api/version` 스모크 테스트 통과 시 `values-prod.yaml` 태그를 자동 승격
 - [ ] **롤백 검증 (`M6`):** 의도적 에러 버전 배포 → `git revert` 커밋 → 3분 이내 원복 확인 (Flyway 마이그레이션 실패 시 PostgreSQL 트랜잭션 롤백 동작 포함)
+  - 2026-12-01 정상 버전 간 `git revert` 롤백 절차는 #21로 확인 (머지 → 완료 약 2분 25초, webhook 연결 전). webhook 연결 후 #25 롤백은 머지 → 완료 1분 0초 ([argocd/README.md](../argocd/README.md)). 에러 버전 · 알림 포함 시나리오는 남음
 
 ### 3.3 CI 파이프라인 구축 (`S2-5`) — 팀원B · 가산점
 도구는 Tekton 기반 OpenShift Pipelines로 확정했다 (S2-1, `PRD.md` 13장, 고른 이유는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 6장). 클러스터 안에서 빌드하므로 arm64 맥 → amd64 노드 문제와 외부 레지스트리 시크릿이 없다. 내부 레지스트리는 외부 주소가 없어서 클러스터 밖 CI는 이미지를 올릴 수 없다. 공용 Task(`buildah`, `git-clone`, `git-cli`, `argocd-task-sync-and-wait` 등)를 쓸 수 있다.
-- [ ] **GitHub Branch Protection 설정:** `main` 머지 시 PR 리뷰 1명 이상 필수. 파이프라인 결과를 GitHub 상태 체크로 보고할 수 있으면 CI 통과도 필수로 설정 (DoD 준수)
+- [x] **GitHub Branch Protection 설정:** `main` 머지 시 PR 리뷰 1명 이상 필수. 파이프라인 결과를 GitHub 상태 체크로 보고할 수 있으면 CI 통과도 필수로 설정 (DoD 준수)
+  - 결과: Ruleset `main 보호`로 적용 (2026-11-30, #1). approve 1명, 필수 체크 `rules`(PR 규칙 검사), force push · 삭제 차단, 우회는 Deploy key만. 자세한 설정은 [CONTRIBUTING.md](CONTRIBUTING.md) 5장
+  - Tekton CI 체크는 아직 없으므로 아래 트리거 연결 때 필수 체크에 추가한다
 - [ ] **트리거 연결:** GitHub 웹훅 → Tekton Triggers(`EventListener` + Route) 또는 Pipelines as Code로 PR · `main` 푸시 이벤트 수신
   - 클러스터에 GitHub App이 없으므로 Pipelines as Code는 webhook 방식: `team1`에 `Repository`(`git_provider.secret` = 이 저장소 전용 GitHub fine-grained 토큰, `webhook_secret`) + 저장소 webhook(`openshift-pipelines/pipelines-as-code-info`의 `controller-url`). 결과는 commit status로 보고되므로 브랜치 보호 필수 체크에 그 이름을 등록 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 4장)
   - 토큰은 만든 사람 계정에 묶이고 만료되므로 만든 사람 · 만료일을 여기에 기록
-- [ ] **이미지 레지스트리 준비:** 내부 레지스트리(ImageStream) 사용. 이미지는 `team1`에서 빌드하므로(3.1) `team1`에서 `system:serviceaccounts:team1-dev` · `system:serviceaccounts:team1-prod`에 `system:image-puller` 권한 부여
+- [ ] **이미지 레지스트리 준비:** 내부 레지스트리(ImageStream) 사용. 이미지는 `team1`에서 빌드하므로(3.1) `team1`에서 `system:serviceaccounts:team1-dev` · `system:serviceaccounts:team1-prod`에 `system:image-puller` 권한 부여 (두 권한 모두 부여 완료, prod는 2026-12-01 #17)
 - [ ] **Git 쓰기 권한:** `values-dev.yaml` 태그 커밋용 GitHub 토큰(또는 Deploy key)을 Secret으로 등록
 - [ ] **k6 이미지 미러링:** Docker Hub pull 제한 회피를 위해 k6 이미지를 팀 레지스트리로 복사
-- [ ] **PR 파이프라인:** `./gradlew test`, `vision` `pytest`, `web`/`api`/`vision` Containerfile 빌드 검증
+- [ ] **PR 파이프라인 (#8):** `./gradlew test`, `vision` `pytest`, `web`/`api`/`vision` Containerfile 빌드 검증
+  - [x] 정의 작성: [.tekton/pull-request.yaml](../.tekton/pull-request.yaml) (Pipelines as Code, 연결 방법은 [.tekton/README.md](../.tekton/README.md))
+  - 바뀐 경로(`api/` · `vision/` · `web/` · `.tekton/`)에 해당하는 작업만 돌고, 문서 · `Release/` PR은 바로 통과한다. 필수 체크로 걸어도 롤백 PR이 테스트 · 빌드를 기다리지 않는다
+  - `api` 통합 테스트는 Testcontainers 대신 postgres · redis sidecar에 붙는다 (`TEST_DB_URL`이 있으면 sidecar, 없으면 로컬처럼 Testcontainers)
+  - [ ] 클러스터에서 직접 실행해 `git-clone` · `buildah` 공용 Task 파라미터(`SKIP_PUSH`)와 sidecar 기동 확인 (README 3장)
+  - [ ] 트리거 연결 후 PR status 확인 → `main` Ruleset 필수 체크에 등록
 - [ ] **`main` 머지 파이프라인:**
   - `web` · `api` · `vision` · `admin` 이미지 빌드 및 커밋 SHA 태그 푸시
   - `values-dev.yaml`의 이미지 태그를 새 SHA로 자동 업데이트 및 커밋
@@ -191,7 +211,7 @@
 
 ## 7. 여유 시 확장 항목 (`P3`) — 팀원A · 팀원B · 팀원C
 
-- [ ] **트레이싱 (`09`):** `api`에 `Micrometer Tracing → OTLP → Tempo` 연동 (`web → api → postgres/redis` 구간 추적). Micrometer Tracing(OTel bridge)은 2.1 JSON 로그 작업에서 이미 추가됐으므로 OTLP exporter · 샘플링 설정 · Tempo 연결만 남음
+- ~~**트레이싱 (`09`)**~~ **제외 (S2-1):** 클러스터에 Tempo가 없다([ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 1장). Micrometer Tracing(OTel bridge)은 2.1에서 로그 `trace_id`를 만드는 데만 쓰고 OTLP exporter는 붙이지 않는다
 - [ ] **네트워크 격리 (`10`):** `NetworkPolicy` 적용 (`web → api:8080`, `web → vision:8000`, `api → postgres:5432`, `api → redis:6379`만 허용)
   - `/api/version`은 외부에서 막혀 클러스터 안에서만 호출하므로 `admin → api:8080`, 스모크 테스트(Tekton `PipelineRun` 파드) `→ api:8080`도 허용해야 함
 - [ ] **백업 (`11`):** PostgreSQL `pg_dump` · Redis AOF 백업 `CronJob` 구성

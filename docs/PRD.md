@@ -160,8 +160,9 @@ oc rollout restart deploy/studyroom-web deploy/studyroom-api
 - Redis 클러스터 · Sentinel 같은 분산 DB 수평 확장. PostgreSQL 1개 + Redis 1개 + 백업으로 한정한다
 - 여러 클러스터 · 리전, 외부 CDN
 - 랭킹 같은 새 학습 기능. 목표 아웃컴과 연결되지 않으면 넣지 않는다
+- 분산 트레이싱(Tempo). 클러스터에 Tempo가 없다 (S2-1). 요청 추적은 JSON 로그 `trace_id`로 한다
 
-**여유가 있을 때만 (P3)**: 트레이싱(Tempo), NetworkPolicy, PostgreSQL·Redis 백업 CronJob, 졸음(`DROWSY`) 판정, WebRTC P2P 캠(및 WebSocket 채팅 이관), 정적 파일 해시 캐시
+**여유가 있을 때만 (P3)**: NetworkPolicy, PostgreSQL·Redis 백업 CronJob, 졸음(`DROWSY`) 판정, WebRTC P2P 캠(및 WebSocket 채팅 이관), 정적 파일 해시 캐시
 
 ---
 
@@ -233,7 +234,7 @@ flowchart LR
         K6 --> WEB
     end
     ARGO -->|"동기화"| NS
-    MON["Prometheus · Grafana<br/>LokiStack · (Tempo)"] -.->|"수집"| API
+    MON["Prometheus · Grafana<br/>LokiStack"] -.->|"수집"| API
     MON -.->|"수집"| VIS
     ADM -.->|"지표 조회"| MON
 ```
@@ -315,7 +316,7 @@ flowchart LR
 | 06 | GitOps (ArgoCD) | **필수 (공지)** | 차트와 이미지 태그 변경을 감지해 자동 동기화(`selfHeal`). 롤백은 `git revert`. CI 없이도 동작해야 한다 | M1 · M2 · M6 | P1 (최우선) |
 | 07 | 모니터링 | 선택 | `/actuator/prometheus` · `/metrics` **완료**, Prometheus 수집, Grafana 대시보드(RPS·p95·에러율·HPA·DB 커넥션), 에러율 알림 | M3 · M5 · M6 | P2 |
 | 08 | 로깅 | 선택 | JSON 한 줄 로그(경로·상태·`latency_ms`·trace id) **완료**, LokiStack에서 에러·느린 요청 필터 | M6 | P2 |
-| 09 | 트레이싱 | 선택 | 요청별 `traceparent`(Micrometer Tracing → OTLP), Tempo로 `web → api → postgres/redis` 구간별 시간 | M5 | P3 |
+| 09 | 트레이싱 | 선택 | **제외**: 클러스터에 Tempo가 없다 (S2-1). Micrometer Tracing은 JSON 로그 `trace_id`를 만드는 데만 쓴다 | — | 제외 |
 | 10 | 네트워크 심화 | 선택 | Route edge TLS 유지, `NetworkPolicy`로 `web → api:8080`, `web → vision:8000`, `api → postgres:5432`, `api → redis:6379`만 허용 | — | P3 |
 | 11 | 고가용성 & 백업 | 선택 | 좌석 Redis 분산 락 · `api` 다중 레플리카 **완료**. PostgreSQL(`pg_dump`) · Redis AOF 백업 CronJob | M3 · M4 | P2 (백업은 P3) |
 | 12 | 클라우드 Native | 선택 | 무상태 API · 12-Factor 환경변수 분리 **완료**. `vision` HPA **완료**, `api` HPA(2~8) 추가 | M3 · M5 | P2 |
@@ -336,9 +337,9 @@ flowchart LR
 | S2-1 | ROSA 권한 · 도구 · 쿼터 확인 | **진행** | 네임스페이스 생성, `ResourceQuota`·`LimitRange`·`restricted-v2` SCC, OpenShift GitOps·Pipelines·모니터링·LokiStack 설치 여부 표로 정리. 결과는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md), dev · prod 프로젝트(`team1-dev` · `team1-prod`) 구성 완료, 남은 확인은 같은 문서 7장 | 02 | 2 |
 | S2-2 | 중간 과제 기준선 측정 | 예정 | 중간 과제(`students/202355536/k8s/`)를 ROSA에 배포, k6 시나리오 작성, B1~B4 결과 기입 | 측정 | 2 |
 | S2-3 | Containerfile (`web` · `api` · `vision`) | **완료** | 임의 UID(`1000680000:0`)에서 빌드·실행 확인, ConfigMap 코드 주입 제거 | 01 | 2 |
-| S2-4 | Helm 차트 | 예정 | `k8s/` 17개를 차트로 패키징해 dev 배포 성공, 환경별 `values` 분리 | 05 | 2 |
+| S2-4 | Helm 차트 | dev 검증 완료 | `charts/studypals/` 패키징, dev/prod values 분리, `team1-dev` 배포·health·기능 smoke test 성공. 검증 내역은 차트 README 참고 | 05 | 2 |
 | S2-5 | CI 파이프라인 (Tekton, 가산점) | 예정 | main 머지 시 테스트·이미지 푸시와 dev 태그 커밋이 자동으로 이어진다. S2-6 이후 진행 | 04 | 2 |
-| S2-6 | ArgoCD 연결 (필수) | 예정 | 태그 커밋 후 사람 손 없이 dev에 반영. Git과 클러스터가 다르면 자동으로 맞춘다. CI 없이 수동 태그 커밋으로도 동작 | 06 | 2 |
+| S2-6 | ArgoCD 연결 (필수) | 완료 (2026-12-01, dev · prod 등록, CI 없이 태그 커밋 배포 확인) | 태그 커밋 후 사람 손 없이 dev에 반영. Git과 클러스터가 다르면 자동으로 맞춘다. CI 없이 수동 태그 커밋으로도 동작 | 06 | 2 |
 | S2-7 | `/api/version` | **진행** | 엔드포인트 반영 완료. 응답에 이미지 태그와 커밋이 있고(k8s 주입 #5), CI가 머지 시각과 반영 시각을 기록한다 | M1 | 2 |
 | S2-8 | 관리자 대시보드 최소판 | 예정 | 버전 · 파드 수 표시. [접속 폭증]이 k6 Job을 실행하고 상한을 지킨다 | 대시보드 | 2 |
 | S3-1 | 좌석 처리 Redis 분산 락 · 무상태 API | **완료** | 전역 Lock 제거. 동시 입실 테스트에서 중복 좌석 0건, `api` 2개 이상으로 동작 | 11 · 12 | 3 |
@@ -348,9 +349,9 @@ flowchart LR
 | S3-5 | 구조화된 로그 | **진행** | `api` · `vision` JSON 한 줄 로그 적용 완료. LokiStack에서 5xx와 느린 요청 필터 | 08 | 3 |
 | S3-6 | 나머지 버튼 | 예정 | [배포] · [방 죽이기] · [무작위] 동작, 이벤트 기록 | 대시보드 | 3 |
 | S3-7 | `vision` 컨테이너 · HPA · 버튼 | **진행** | `vision` 서비스 및 HPA(1~4) 완료. [비전 폭증] 버튼 연동 및 부하 시연 | 01 · 12 | 3 |
-| S3-8 | prod 자동 승격 · 롤백 | 예정 | dev 스모크 테스트 통과 시 prod 반영(M1 10분 이내), revert로 3분 안에 복구(M6) | 06 | 3 |
+| S3-8 | prod 자동 승격 · 롤백 | 진행 중 (수동 승격 #23 · revert 롤백 #21 확인, 자동 승격 남음) | dev 스모크 테스트 통과 시 prod 반영(M1 10분 이내), revert로 3분 안에 복구(M6) | 06 | 3 |
 | S3-9 | After 측정 · Showcase | 예정 | B1~B4와 같은 시나리오로 M1~M6 측정, Before / After 표 작성 | 측정 | 3 |
-| P3 | 여유가 있을 때 | — | Tempo 트레이싱, `NetworkPolicy`, PostgreSQL·Redis 백업 CronJob, 졸음(`DROWSY`) 판정, WebRTC P2P 캠(및 WebSocket 채팅 이관), 정적 파일 해시 캐시 | 09 · 10 · 11 | — |
+| P3 | 여유가 있을 때 | — | `NetworkPolicy`, PostgreSQL·Redis 백업 CronJob, 졸음(`DROWSY`) 판정, WebRTC P2P 캠(및 WebSocket 채팅 이관), 정적 파일 해시 캐시 | 10 · 11 | — |
 
 ---
 
@@ -394,7 +395,7 @@ flowchart LR
 | `vision` 모델 메모리 · 로딩 시간 | OOM, 콜드 스타트 | 경량 YuNet ONNX 내장, `startupProbe`, nginx `limit_req` · `64KB` 제한 |
 | 서버 비전으로 프레임이 서버를 거침 | 개인정보 신뢰 | 320×240 저해상도, 메모리 판정 후 즉시 폐기, 사용자 안내 |
 | k6 이미지가 Docker Hub에 있음 | 다운로드 횟수 제한으로 pull 실패 | 팀 레지스트리에 복사해서 사용 |
-| 3주라는 기간 | 범위 초과 | P1 → P2 순서로 진행. 09 · 10 · 졸음 · WebRTC는 여유가 있을 때만 |
+| 3주라는 기간 | 범위 초과 | P1 → P2 순서로 진행. 10 · 졸음 · WebRTC는 여유가 있을 때만 |
 
 ---
 

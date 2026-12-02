@@ -17,14 +17,6 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
 
     List<Room> findAllByLastActiveAtBefore(final LocalDateTime threshold);
 
-    @Query("""
-            SELECT DISTINCT r FROM Room r
-            LEFT JOIN RoomAccess ra ON ra.room.id = r.id AND ra.memberId = :memberId
-            WHERE r.isPrivate = false OR ra.id IS NOT NULL
-            ORDER BY r.id DESC
-            """)
-    List<Room> findAllAccessibleRooms(@Param("memberId") final Long memberId);
-
     @Modifying(clearAutomatically = true)
     @Query("UPDATE Room r SET r.lastActiveAt = :lastActiveAt, r.updatedAt = CURRENT_TIMESTAMP WHERE r.id = :roomId")
     void updateLastActiveAt(@Param("roomId") final Long roomId,

@@ -36,9 +36,10 @@ public class RoomController {
     private final RoomPresenceService roomPresenceService;
     private final RoomChatCommandService roomChatCommandService;
 
+    // 5초마다 폴링되므로 회원 엔티티를 조회하는 @LoginMember 대신 토큰의 회원 id만 쓴다.
     @GetMapping
-    public ResponseEntity<RoomListResponse> listRooms(@LoginMember final Member member) {
-        return ResponseEntity.ok(roomQueryService.listRooms(member.getId()));
+    public ResponseEntity<RoomListResponse> listRooms(@AuthenticationPrincipal final MemberDetails memberDetails) {
+        return ResponseEntity.ok(roomQueryService.listRooms(memberDetails.memberId()));
     }
 
     @PostMapping

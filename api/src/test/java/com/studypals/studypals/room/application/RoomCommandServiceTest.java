@@ -68,6 +68,17 @@ class RoomCommandServiceTest {
     }
 
     @Test
+    @DisplayName("[성공] 방을 만들면 방 목록 캐시를 지운다.")
+    void 방을_만들면_방_목록_캐시를_지운다() {
+        final RoomCreateRequest request = new RoomCreateRequest("알고리즘 스터디", 4, false);
+        given(roomRepository.save(any(Room.class))).willReturn(RoomFixture.createPublicRoom(1L));
+
+        roomCommandService.createRoom(1L, request);
+
+        verify(roomConvenience).evictRoomListCache();
+    }
+
+    @Test
     @DisplayName("[실패] 방 정원이 4, 6, 8명이 아니면 예외가 발생한다.")
     void 방_정원이_4_6_8명이_아니면_예외가_발생한다() {
         final RoomCreateRequest request = new RoomCreateRequest("잘못된 방", 5, false);

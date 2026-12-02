@@ -72,6 +72,7 @@ public class RoomCommandService {
         );
         roomConvenience.cacheRoom(room);
         roomConvenience.addAllowedMemberCache(room.getId(), memberId);
+        roomConvenience.evictRoomListCache();
 
         return new RoomResponse(RoomItem.from(room));
     }
