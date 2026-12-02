@@ -35,7 +35,8 @@
   - [ ] **부하 테스트 상한:** 메일로 문의했지만 답변에 없었음. 시연 전에 다시 문의 (동시 가상 사용자 수 · 파드 수 · 테스트 시간 상한과 피할 시간대)
   - [ ] **COO MonitoringStack:** 실제로 만들어 Prometheus가 뜨는지와 리소스 사용량 확인 (4.2)
   - [ ] **UWM 활성 여부 (선택):** 웹 콘솔 Observe → Metrics에서 `team1` 메트릭 조회 여부 확인. Argo CD는 UWM `ServiceMonitor`도 만들 수 있어 대안이 될 수 있음 (4.2)
-  - [ ] **LokiStack 조회:** 첫 배포 후 웹 콘솔 Observe → Logs에서 `team1-dev` · `team1-prod` 앱 로그가 보이는지 확인. 새 네임스페이스에는 `workshop=pnu2026` 라벨이 없어서, 안 보이면 이 라벨이 로그 수집에 쓰이는지 조교에게 문의 (4.3)
+  - [x] **LokiStack 조회:** 첫 배포 후 웹 콘솔 Observe → Logs에서 `team1-dev` · `team1-prod` 앱 로그가 보이는지 확인. 새 네임스페이스에는 `workshop=pnu2026` 라벨이 없어서, 안 보이면 이 라벨이 로그 수집에 쓰이는지 조교에게 문의 (4.3)
+    - 2026-12-02 두 네임스페이스 모두 보인다 (`team1-dev` api 접근 로그, `team1-prod` redis 로그). 라벨 없이도 수집되므로 문의할 필요 없음. 쿼리는 `{ kubernetes_namespace_name="team1-dev" } | json`처럼 네임스페이스를 지정해야 한다
   - [x] **restricted-v2 SCC:** 첫 dev 배포(`team1-dev`) 때 모든 파드가 그대로 뜨는지 확인 (Helm 첫 배포 때 전체 Pod `restricted-v2`로 기동, 3.1 "실제 클러스터 배포")
 
 ### 1.2 중간 과제 기준선 측정 (`S2-2` · `B1~B4`) — 팀원C
@@ -179,6 +180,7 @@
 
 ### 4.3 LokiStack 로그 연동 (`S3-5`) — 팀원C
 - [ ] **로그 수집 확인:** LokiStack에서 `studyroom-api`, `studyroom-vision` JSON 로그 조회 확인
+  - 2026-12-02 `team1-dev`의 api 접근 로그가 `| json`으로 `status` · `latency_ms` · `path` · `trace_id` 필드까지 분리되는 것 확인. vision 로그는 아직 확인 안 함
 - [ ] **필터 쿼리 저장:** `status>=500`, `latency_ms>500` 지연·에러 필터 쿼리 저장 및 Grafana 대시보드 연결
   - 필드 이름은 2.1 참고. LogQL 예: `| json | status >= 500`, `| json | latency_ms > 500`, 한 요청의 로그 모아보기는 `| json | trace_id = "<값>"`
 
