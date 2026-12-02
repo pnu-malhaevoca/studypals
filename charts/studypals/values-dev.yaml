@@ -7,7 +7,9 @@ api:
   image:
     tag: "c3be8db"
   gitSha: ""
-  replicas: 2
+  autoscaling:
+    minReplicas: 2
+    maxReplicas: 8
 vision:
   image:
     tag: "c3be8db"
