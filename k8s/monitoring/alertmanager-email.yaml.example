@@ -1,0 +1,44 @@
+# 알림 메일 설정 예시 (#38, M6)
+# 공개 저장소라 실제 메일 주소는 커밋하지 않는다. 이 파일을 복사해 주소를 채운 뒤 클러스터에만 적용한다
+#
+# 1) 보내는 Gmail 계정에서 2단계 인증을 켜고 앱 비밀번호(16자리)를 만든다
+# 2) 앱 비밀번호를 Secret으로 넣는다 (명령 기록에 남지 않게 입력받는다)
+#      read -rs -p "Gmail 앱 비밀번호: " P; echo
+#      oc -n team1 create secret generic studypals-alertmanager-smtp --from-literal=password="$P"; unset P
+# 3) 복사해서 <보내는-주소> · <받는-주소>를 채우고 적용한다 (복사본은 커밋하지 않는다)
+#      cp k8s/monitoring/alertmanager-email.yaml.example /tmp/alertmanager-email.yaml
+#      oc -n team1 apply -f /tmp/alertmanager-email.yaml
+#
+# MonitoringStack의 matcherStrategy가 None이라 team1-dev · team1-prod 알림도 이 설정이 받는다
+apiVersion: monitoring.rhobs/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: studypals-email
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    monitoring.studypals/stack: studypals
+spec:
+  route:
+    receiver: email
+    matchers:
+      - name: team
+        value: studypals
+        matchType: "="
+    groupBy: [alertname, namespace]
+    groupWait: 10s
+    groupInterval: 1m
+    repeatInterval: 1h
+  receivers:
+    - name: email
+      emailConfigs:
+        - to: <받는-주소>
+          from: <보내는-주소>
+          smarthost: smtp.gmail.com:587
+          authUsername: <보내는-주소>
+          authIdentity: <보내는-주소>
+          authPassword:
+            name: studypals-alertmanager-smtp
+            key: password
+          requireTLS: true
+          sendResolved: true
