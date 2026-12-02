@@ -59,6 +59,6 @@ spec:
             {{ end }}
             <p>
               <a href="<Grafana-주소>/alerting/groups?alertmanager=Alertmanager">Grafana에서 알림 보기</a> ·
-              <a href="<Grafana-주소>/d/studypals-overview?var-namespace={{ .CommonLabels.namespace }}">서비스 현황 대시보드</a> ·
+              <a href="<Grafana-주소>/d/studypals-overview?var-env=studypals-openshift-{{ if eq .CommonLabels.namespace "team1-dev" }}dev{{ else }}prod{{ end }}">서비스 현황 대시보드</a> ·
               <a href="<Grafana-주소>/alerting/silences?alertmanager=Alertmanager">무음 처리</a>
             </p>
