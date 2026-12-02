@@ -89,7 +89,11 @@ flowchart LR
    - webhook 방식에서는 `/retest` · `/ok-to-test` 댓글이 지원되지 않는다. 다시 돌리려면 새 커밋을 push한다
    - 웹 콘솔 Developer → Pipelines → Repositories → Create 화면이나 `tkn pac create repository`로 3 · 4번을 한 번에 해도 된다.
 5. **확인:** 아무 `api/` 변경 PR을 열어 PR 화면에 status가 뜨는지 본다. 웹 콘솔 `team1` → Pipelines → PipelineRuns에서 단계별 로그를 볼 수 있다.
-6. **필수 체크 등록:** 첫 실행 뒤 PR 화면에 뜨는 status 이름(PipelineRun 이름 `studypals-pr`이 들어간다)을 그대로 `main` Ruleset → Require status checks에 추가한다 ([CONTRIBUTING.md](../docs/CONTRIBUTING.md) 5장).
+   - 2026-12-02 연결 완료. #34에 커밋을 올려 자동 실행 확인 (다섯 작업 성공, 3분)
+   - 결과는 status와 함께 PR 댓글로도 남는다. 댓글은 토큰 주인 계정 이름으로 달린다 (지금은 팀원A). status 링크와 댓글에는 클러스터 콘솔 주소가 들어간다 (PaC가 자동으로 넣음)
+6. **필수 체크 등록:** status 이름은 `Pipelines as Code CI / studypals-pr`이다. 며칠 안정적으로 도는 걸 본 뒤 `main` Ruleset → Require status checks에 추가한다 ([CONTRIBUTING.md](../docs/CONTRIBUTING.md) 5장).
+   - 등록 전에 열린 PR에 `main`을 merge하라고 알린다. PR 파이프라인 도입 전에 딴 브랜치는 `.tekton/`이 없어 status가 안 올라와 막힌다
+   - 클러스터 · PaC가 멈추거나 토큰이 만료되면 모든 머지가 막힌다. 관리자도 우회할 수 없으니 그때는 필수 체크를 잠시 뺀다
 
 ### 보안
 
