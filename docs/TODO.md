@@ -151,7 +151,10 @@
   - 정의: [.tekton/push-main.yaml](../.tekton/push-main.yaml) (#33). `api/` · `vision/` · `web/`이 바뀐 push에만 돌고, 세 이미지를 SHA 7자리 태그로 빌드 · push한 뒤 `deploy` 커밋을 Deploy key로 `main`에 push. 머지 시각은 `deploy` 커밋 본문 `Source-Committed-At`에 남긴다
   - Deploy key: 2026-12-02 등록 (쓰기, 개인키는 `team1` Secret `studypals-deploy-key`에만 있음). 조직 설정에서 Deploy key가 꺼져 있어 켰다 (`deploy_keys_enabled_for_repositories`)
   - [x] 빌드 · push 부분 직접 실행: 2026-12-02 `c3be8db` 세 이미지 push 성공, 약 2분 20초
-  - [ ] 전체 실행: `deploy` 커밋 → Argo CD dev 반영 확인
+  - [x] 전체 실행: `deploy` 커밋 → Argo CD dev 반영 확인
+    - 2026-12-02 webhook 없이 `c3be8db`로 직접 실행: 2분 37초 만에 `main`에 `f420036 deploy : dev 이미지 태그 c3be8db` push (Deploy key로 보호 규칙 우회, GitHub 로그 `Bypassed rule violations`). Argo CD가 바로 받아 dev 세 Deployment가 `c3be8db`로 롤링, `APP_VERSION` · `GIT_SHA` = `c3be8db`. 파이프라인 시작부터 새 api 파드 기동까지 약 3분 15초
+    - 이 실행으로 #15(방 목록 캐시) · #16(nginx 연결 재사용)이 dev에 처음 반영됐다
+  - [ ] #33 머지 후 실제 앱 코드 머지로 자동 실행되는지, `deploy` 커밋에는 다시 돌지 않는지 확인
 
 ---
 
