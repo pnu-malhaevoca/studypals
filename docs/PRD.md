@@ -389,7 +389,7 @@ flowchart LR
 | ROSA에 모니터링 · LokiStack Operator가 없거나 권한이 부족 | 07 · 08 지연 | S2-1에서 먼저 확인. 없으면 팀 네임스페이스 안에 경량 Prometheus/Grafana를 직접 설치하고, 08 · 09는 빼는 것을 검토. **S2-1 결과:** UWM `ServiceMonitor`는 권한 없음 → Cluster Observability Operator `MonitoringStack`으로 `team1`에 Prometheus, Grafana는 직접 설치. LokiStack은 있고 앱 로그 조회 권한도 있어 08은 진행. Tempo가 없어 09는 제외 |
 | CI(Tekton) 구축 지연 | 가산점 · M1 자동화 지연 | CD(ArgoCD)를 CI와 따로 먼저 완성. BuildConfig로 빌드하고 `values` 태그를 직접 커밋해도 GitOps 배포는 성립 |
 | dev / prod 네임스페이스를 따로 만들 수 없음 | 환경 분리 불가 | 한 네임스페이스에 Helm 릴리스 이름으로 나누거나 dev만 운영. **S2-1 결과 · 해소:** 새 프로젝트에 Argo CD `managed-by` 라벨을 붙일 권한이 없어 조교에게 요청했고, 2026-11-30 `team1-dev` · `team1-prod`가 만들어졌다 (라벨 · 그룹 권한 · Argo CD 컨트롤러 권한 확인). Argo CD AppProject `team1-dev` · `team1-prod`도 추가됨 |
-| `api` HPA 확장 시 PostgreSQL 커넥션 고갈 | 확장했는데 오히려 DB 장애 | HikariCP 풀 10개 × 최대 8파드 = 80개로 기본 `max_connections`(100) 이내 유지 |
+| `api` HPA 확장 시 PostgreSQL 커넥션 고갈 | 확장했는데 오히려 DB 장애 | HikariCP 풀 10개 × 최대 8파드 = 80개로 기본 `max_connections`(100) 이내 유지. **#36 결과:** dev 한도 100 (관리자 예약 3 → 앱 97). 파드마다 정확히 10개를 잡고, 롤링 배포 중에도 종료 중인 파드가 새 파드보다 먼저 반납해 `(파드 수 + 1) × 10`을 넘지 않는다 → 8파드에서 배포해도 최대 90개. Grafana에서 `hikaricp_connections_*`로 관찰 |
 | 공유 클러스터 할당량 | 부하 테스트 · HPA 확장 제한 | `ResourceQuota` 확인, 부하 상한, 시연 시간 조율. **S2-1 결과:** `team1`에 `ResourceQuota` · `LimitRange` 없음. 노드는 다른 팀과 같이 쓰므로 부하 상한과 시연 시간 조율은 유지 |
 | 부하 테스트가 다른 팀에 영향 | 수업 클러스터 전체 성능 저하 | k6 가상 학생 수 · 시간 상한, 공용 Router 우회 |
 | `vision` 모델 메모리 · 로딩 시간 | OOM, 콜드 스타트 | 경량 YuNet ONNX 내장, `startupProbe`, nginx `limit_req` · `64KB` 제한 |

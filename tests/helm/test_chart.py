@@ -252,7 +252,8 @@ class ChartTest(unittest.TestCase):
     def test_api_autoscaling_fits_postgres_connection_budget(self):
         # Each API pod opens up to maximum-pool-size connections. At maxReplicas a rolling update
         # adds maxSurge more pods. PostgreSQL keeps 3 of max_connections (sclorg image default 100)
-        # for superusers (superuser_reserved_connections).
+        # for superusers (superuser_reserved_connections). Terminating pods are not counted: in dev a
+        # terminating pod released its pool in ~6s, before the next surge pod opened one (~12s) (#36).
         config = yaml.safe_load((ROOT / "api/src/main/resources/application.yml").read_text(encoding="utf-8"))
         pool = config["spring"]["datasource"]["hikari"]["maximum-pool-size"]
         for environment in ("dev", "prod"):
