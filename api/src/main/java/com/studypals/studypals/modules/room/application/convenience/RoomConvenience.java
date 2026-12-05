@@ -20,6 +20,8 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 @Transactional(readOnly = true)
@@ -97,10 +99,23 @@ public class RoomConvenience {
         stringRedisTemplate.delete(ROOM_ALLOWED_PREFIX + roomId);
     }
 
-    // 방을 지울 때 접속자와 채팅 스트림도 같이 지운다.
+    // 방을 지울 때 접속자와 채팅 스트림도 같이 지운다. 커밋 전에 지우면 그사이 다른 접속자의 하트비트가
+    // 캐시된 방 정보로 통과해 키를 다시 만들 수 있고, 방이 사라진 뒤에는 정리할 곳이 없어 남게 된다.
     public void deleteRoomRealtimeData(final Long roomId) {
-        stringRedisTemplate.delete(RoomPresenceService.PRESENCE_KEY_PREFIX + roomId);
-        stringRedisTemplate.delete(RoomPresenceService.CHAT_KEY_PREFIX + roomId);
+        final Runnable delete = () -> {
+            stringRedisTemplate.delete(RoomPresenceService.PRESENCE_KEY_PREFIX + roomId);
+            stringRedisTemplate.delete(RoomPresenceService.CHAT_KEY_PREFIX + roomId);
+        };
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            delete.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                delete.run();
+            }
+        });
     }
 
     // 다른 getCached~와 달리 캐시가 없을 때 목록을 만드는 방법을 받는다. 목록에는 RoomPresenceService의 접속자 수가
@@ -124,7 +139,11 @@ public class RoomConvenience {
         final String key = ROOM_CACHE_PREFIX + roomId;
         final Object cached = cacheRedisUtil.get(key);
         if (cached != null) {
-            return objectMapper.convertValue(cached, RoomInfoCache.class);
+            final RoomInfoCache cachedInfo = objectMapper.convertValue(cached, RoomInfoCache.class);
+            // ownerId가 생기기 전에 저장된 캐시는 방장 판정이 틀리므로 없는 것으로 보고 다시 읽는다.
+            if (cachedInfo.ownerId() != null) {
+                return cachedInfo;
+            }
         }
         final Room room = getValidateExistRoom(roomId);
         final RoomInfoCache roomInfo = RoomInfoCache.from(room);
