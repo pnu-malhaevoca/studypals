@@ -94,6 +94,23 @@ data:
         secureJsonData:
           httpHeaderValue1: Bearer ${PLATFORM_TOKEN}
           tlsCACert: $__file{/etc/grafana/service-ca/service-ca.crt}
+      # 앱 로그(LokiStack). OpenShift Logging 게이트웨이의 application 테넌트를 쓴다 (#48)
+      # 토큰은 플랫폼 메트릭과 같은 ServiceAccount이고, grafana-platform-rbac.yaml이
+      # team1-dev · team1-prod의 cluster-logging-application-view(로그 읽기)도 준다
+      # 어느 네임스페이스의 로그를 볼지는 쿼리의 네임스페이스 라벨로 고른다 (대시보드 변수 env)
+      - name: Loki
+        uid: studypals-loki
+        type: loki
+        access: proxy
+        url: https://logging-loki-gateway-http.openshift-logging.svc:8080/api/logs/v1/application
+        editable: false
+        jsonData:
+          maxLines: 500
+          tlsAuthWithCACert: true
+          httpHeaderName1: Authorization
+        secureJsonData:
+          httpHeaderValue1: Bearer ${PLATFORM_TOKEN}
+          tlsCACert: $__file{/etc/grafana/service-ca/service-ca.crt}
 ---
 apiVersion: v1
 kind: ConfigMap
