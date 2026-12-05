@@ -1,0 +1,60 @@
+# Grafana가 플랫폼 메트릭(파드 수 · HPA · 컨테이너 CPU/메모리)을 읽기 위한 계정 (#38)
+# 클러스터 모니터링의 thanos-querier 네임스페이스 조회 포트(9092)는 그 네임스페이스에 view 권한이 있는 토큰만 받는다
+# 그래서 Grafana 전용 ServiceAccount를 만들고 team1-dev · team1-prod에 view(읽기 전용)만 준다
+#
+# 적용: oc apply -f k8s/monitoring/grafana-platform-rbac.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: studypals-grafana-platform
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    component: grafana
+---
+# 만료 없는 토큰. Grafana 데이터소스 인증 헤더에 쓴다
+apiVersion: v1
+kind: Secret
+metadata:
+  name: studypals-grafana-platform-token
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    component: grafana
+  annotations:
+    kubernetes.io/service-account.name: studypals-grafana-platform
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: studypals-grafana-platform-view
+  namespace: team1-dev
+  labels:
+    app: studypals-monitoring
+    component: grafana
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: studypals-grafana-platform
+    namespace: team1
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: studypals-grafana-platform-view
+  namespace: team1-prod
+  labels:
+    app: studypals-monitoring
+    component: grafana
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: studypals-grafana-platform
+    namespace: team1
