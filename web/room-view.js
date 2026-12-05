@@ -4,6 +4,7 @@
 //   자리 없음 / 시작 안 함 → IDLE,  휴식 → BREAK,
 //   자리 감지 모드에서 얼굴이 안 보임 → AWAY,  그 외 → STUDYING
 import { post } from './api.js';
+import { createChatSocket } from './chat-socket.js';
 import { createLofi } from './lofi.js';
 import { createPlanner } from './planner-view.js';
 import { createHud } from './room-hud.js';
@@ -24,6 +25,7 @@ export function mountRoom(root, ctx, roomId) {
   let pending = false;
   let closed = false;
   let chatAfter = null;
+  let chatSocket = null;   // 서버가 채팅 전달 방식을 websocket으로 두었을 때만 만든다
   const seenChatIds = new Set();
   const lofi = createLofi();
 
@@ -96,7 +98,27 @@ export function mountRoom(root, ctx, roomId) {
     }
   }
 
+  // 서버가 알려 준 채팅 전달 방식(하트비트 응답의 chatTransport)을 따라 웹소켓을 맺거나 닫는다.
+  // 웹소켓이 끊겨 있는 동안은 하트비트가 채팅을 폴링으로 보내 주므로 채팅은 끊기지 않는다.
+  function followChatTransport(transport) {
+    if (transport === 'websocket' && !chatSocket) {
+      chatSocket = createChatSocket({
+        roomId,
+        getAfter: () => chatAfter,
+        onChats: receiveChats,
+        onError: (message) => toast(message),
+      });
+      chatSocket.connect();
+    } else if (transport !== 'websocket' && chatSocket) {
+      chatSocket.close();
+      chatSocket = null;
+    }
+  }
+
   async function sendChat(text) {
+    // 웹소켓이 연결돼 있으면 그쪽으로 보낸다. 내 채팅도 서버가 방 전체에 보내 주는 것으로 화면에 나타난다.
+    // 연결이 없으면 기존 HTTP 전송으로 되돌아간다.
+    if (chatSocket?.send(text)) return true;
     try {
       const msg = await post(`/rooms/${roomId}/chat`, { text });
       if (!seenChatIds.has(msg.id)) {
@@ -151,6 +173,7 @@ export function mountRoom(root, ctx, roomId) {
         status: status(),
         taskId: state.taskId,
         chatAfter,
+        wsConnected: chatSocket?.isConnected() ?? false,
       });
       if (closed) return;
       if (res.seatTaken) {
@@ -169,6 +192,7 @@ export function mountRoom(root, ctx, roomId) {
       hud.renderControls(state, status());
       planner.setStudy(res.me);
       receiveChats(res.chats);
+      followChatTransport(res.chatTransport);
     } catch (err) {
       if (KICK_OUT.includes(err.status)) {
         toast(err.message);
@@ -204,6 +228,7 @@ export function mountRoom(root, ctx, roomId) {
     timers.forEach(clearInterval);
     removeEventListener('pagehide', leaveBeacon);
     post(`/rooms/${roomId}/leave`).catch(() => {});
+    chatSocket?.close();
     vision?.stop();
     lofi.close();
     scene?.destroy();
