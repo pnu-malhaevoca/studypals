@@ -3,6 +3,8 @@ package com.studypals.studypals.modules.room.websocket;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -10,26 +12,40 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.studypals.studypals.modules.room.application.RoomChatMetrics;
+import com.studypals.studypals.modules.room.application.RoomPresenceService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.concurrent.Executor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
+import org.mockito.InOrder;
 import org.springframework.web.socket.WebSocketSession;
 
 class RoomChatSessionRegistryTest {
 
     private SimpleMeterRegistry meterRegistry;
+    private RoomPresenceService presenceService;
     private RoomChatSessionRegistry registry;
 
     @BeforeEach
     void setUp() {
         meterRegistry = new SimpleMeterRegistry();
-        registry = new RoomChatSessionRegistry(
-                new ObjectMapper(), new RoomWebSocketMetrics(meterRegistry), new RoomChatMetrics(meterRegistry));
+        presenceService = mock(RoomPresenceService.class);
+        // 테스트에서는 전송을 호출한 스레드에서 바로 실행해 결과를 곧바로 확인한다
+        registry = newRegistry(Runnable::run);
+    }
+
+    private RoomChatSessionRegistry newRegistry(final Executor executor) {
+        return new RoomChatSessionRegistry(
+                new ObjectMapper(),
+                new RoomWebSocketMetrics(meterRegistry),
+                new RoomChatMetrics(meterRegistry),
+                presenceService,
+                executor);
     }
 
     private WebSocketSession rawSession(final String id) {
@@ -110,9 +126,74 @@ class RoomChatSessionRegistryTest {
         registry.register(10L, fresh);
         stale.getAttributes().put(RoomChatSessionRegistry.ATTR_LAST_SEEN, System.currentTimeMillis() - 120_000L);
 
-        registry.closeIdleSessions();
+        registry.sweepSessions();
 
         verify(stale).close(CloseStatus.POLICY_VIOLATION);
         verify(fresh, never()).close(any());
+    }
+
+    @Test
+    @DisplayName("[성공] 한 연결에는 쌓인 순서대로 전달된다.")
+    void 한_연결에는_쌓인_순서대로_전달된다() throws IOException {
+        final WebSocketSession raw = rawSession("a");
+        registry.register(10L, raw);
+        final String first = "{\"type\":\"chat\",\"message\":{\"id\":\"1-0\"}}";
+        final String second = "{\"type\":\"chat\",\"message\":{\"id\":\"2-0\"}}";
+
+        registry.broadcast(10L, first);
+        registry.broadcast(10L, second);
+
+        final InOrder order = inOrder(raw);
+        order.verify(raw).sendMessage(new TextMessage(first));
+        order.verify(raw).sendMessage(new TextMessage(second));
+    }
+
+    @Test
+    @DisplayName("[성공] 따라오지 못하고 쌓이기만 하는 연결은 닫고, 전달을 호출한 쪽은 막히지 않는다.")
+    void 따라오지_못하는_연결은_닫는다() throws IOException {
+        // 전송 스레드가 멈춰 있는 상황: 실행기가 아무것도 실행하지 않는다
+        final RoomChatSessionRegistry stalled = newRegistry(task -> { });
+        final WebSocketSession slow = rawSession("slow");
+        stalled.register(10L, slow);
+
+        for (int i = 0; i < 205; i++) {
+            stalled.broadcast(10L, CHAT_EVENT);   // 여기서 블로킹되지 않고 바로 돌아와야 한다
+        }
+
+        verify(slow, never()).sendMessage(any());
+        // 상한(200)을 넘기는 순간 한 번 닫는다 (세션 래퍼는 이미 닫는 중이면 이후 닫기를 무시한다)
+        verify(slow, times(1)).close(CloseStatus.SESSION_NOT_RELIABLE);
+    }
+
+    @Test
+    @DisplayName("[성공] 방에서 나간 사람의 연결은 점검 때 닫는다.")
+    void 방에서_나간_사람의_연결은_점검_때_닫는다() throws IOException {
+        final WebSocketSession left = rawSession("left");
+        final WebSocketSession stays = rawSession("stays");
+        registry.register(10L, left);
+        registry.register(10L, stays);
+        left.getAttributes().put(RoomChatSessionRegistry.ATTR_MEMBER_ID, 1L);
+        stays.getAttributes().put(RoomChatSessionRegistry.ATTR_MEMBER_ID, 2L);
+        org.mockito.BDDMockito.given(presenceService.isMemberActiveInRoom(10L, 1L)).willReturn(false);
+        org.mockito.BDDMockito.given(presenceService.isMemberActiveInRoom(10L, 2L)).willReturn(true);
+
+        registry.sweepSessions();
+
+        verify(left).close(RoomWebSocketMetrics.LEFT_ROOM);
+        verify(stays, never()).close(any());
+    }
+
+    @Test
+    @DisplayName("[성공] 접속 여부를 확인하다 Redis 오류가 나도 연결을 끊지 않는다.")
+    void 접속_여부_확인_중_오류가_나도_연결을_끊지_않는다() throws IOException {
+        final WebSocketSession raw = rawSession("a");
+        registry.register(10L, raw);
+        raw.getAttributes().put(RoomChatSessionRegistry.ATTR_MEMBER_ID, 1L);
+        org.mockito.BDDMockito.given(presenceService.isMemberActiveInRoom(10L, 1L))
+                .willThrow(new IllegalStateException("redis down"));
+
+        registry.sweepSessions();
+
+        verify(raw, never()).close(any());
     }
 }

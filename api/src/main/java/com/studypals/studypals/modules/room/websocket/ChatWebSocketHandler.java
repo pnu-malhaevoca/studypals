@@ -23,7 +23,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 /**
  * 방 채팅 웹소켓. 클라이언트가 보내는 메시지: {"type":"chat","text":"..."} · {"type":"ping"}.
- * 서버가 보내는 메시지: ready · chats(연결 직후 놓친 채팅) · chat(실시간) · pong · error.
+ * 서버가 보내는 메시지: ready · chats(연결 직후 놓친 채팅) · chat(실시간) · ack(내 채팅이 저장됨) · pong · error.
  * 채팅 저장 · 검증(입장 여부 · 속도 제한)은 HTTP 전송과 같은 서비스를 쓴다. 저장되면 서비스가 Pub/Sub으로
  * 발행하고, 이 파드를 포함한 모든 파드의 구독자가 그 방의 연결에 전달한다 (보낸 사람도 같은 경로로 받는다).
  */
@@ -61,10 +61,12 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionEstablished(final WebSocketSession raw) {
+        // 연결 수는 가장 먼저 센다. 아래에서 예외가 나도 afterConnectionClosed가 불려 한 번만 줄어든다.
+        raw.getAttributes().put(RoomChatSessionRegistry.ATTR_COUNTED, true);
+        metrics.opened();
         raw.setTextMessageSizeLimit(MAX_MESSAGE_BYTES);
         final Long roomId = roomIdOf(raw);
         final WebSocketSession session = registry.register(roomId, raw);
-        metrics.opened();
 
         registry.send(session, "ready", json(Map.of("type", "ready")));
         // 끊겨 있던 사이 Pub/Sub으로 놓친 채팅은 Stream에서 이어받는다.
@@ -96,7 +98,12 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionClosed(final WebSocketSession raw, final CloseStatus status) {
-        registry.unregister(roomIdOf(raw), raw);
+        if (roomIdOf(raw) != null) {
+            registry.unregister(roomIdOf(raw), raw);
+        }
+        if (!Boolean.TRUE.equals(raw.getAttributes().get(RoomChatSessionRegistry.ATTR_COUNTED))) {
+            return;   // 연결 수에 잡히지 않은 연결
+        }
         final Object openedAt = raw.getAttributes().get(RoomChatSessionRegistry.ATTR_OPENED_AT);
         final Duration lifetime = openedAt instanceof Long at
                 ? Duration.ofMillis(System.currentTimeMillis() - at)
@@ -119,9 +126,15 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         try {
             chatCommandService.sendChat(
                     memberId, roomIdOf(raw), new ChatSendRequest(text), RoomChatMetrics.TRANSPORT_WEBSOCKET);
+            // 보낸 사람에게 저장됐다고 알린다. 클라이언트는 이 응답을 받은 뒤에야 입력창을 비운다.
+            registry.send(session, "ack", json(Map.of("type", "ack")));
         } catch (final RoomException e) {
             final String code = e.exceptionType() instanceof Enum<?> type ? type.name() : "ERROR";
             registry.send(session, "error", errorJson(code, e.getMessage()));
+        } catch (final RuntimeException e) {
+            // Redis 오류 등으로 연결이 끊기지 않게 하고, 보낸 사람에게 실패를 알려 글을 다시 보낼 수 있게 한다.
+            log.warn("채팅 처리 실패: memberId={}", memberId, e);
+            registry.send(session, "error", errorJson("SERVER_ERROR", "채팅을 보내지 못했어요. 잠시 후 다시 시도해 주세요"));
         }
     }
 
@@ -142,7 +155,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     }
 
     private String errorJson(final String code, final String message) {
-        return json(Map.of("type", "error", "code", code, "message", message));
+        return json(Map.of("type", "error", "code", code, "message", message == null ? "" : message));
     }
 
     private String json(final Object value) {

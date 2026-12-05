@@ -48,9 +48,9 @@ class ChatWebSocketHandlerTest {
         meterRegistry = new SimpleMeterRegistry();
         final RoomChatMetrics chatMetrics = new RoomChatMetrics(meterRegistry);
         final RoomWebSocketMetrics metrics = new RoomWebSocketMetrics(meterRegistry);
-        registry = new RoomChatSessionRegistry(objectMapper, metrics, chatMetrics);
         chatCommandService = mock(RoomChatCommandService.class);
         presenceService = mock(RoomPresenceService.class);
+        registry = new RoomChatSessionRegistry(objectMapper, metrics, chatMetrics, presenceService, Runnable::run);
         handler = new ChatWebSocketHandler(
                 registry, chatCommandService, presenceService, metrics, chatMetrics, objectMapper);
 
@@ -105,6 +105,42 @@ class ChatWebSocketHandlerTest {
 
         verify(chatCommandService).sendChat(
                 eq(MEMBER_ID), eq(ROOM_ID), eq(new ChatSendRequest("열공")), eq(RoomChatMetrics.TRANSPORT_WEBSOCKET));
+    }
+
+    @Test
+    @DisplayName("[성공] 채팅이 저장되면 보낸 사람에게 ack를 보낸다.")
+    void 채팅이_저장되면_보낸_사람에게_ack를_보낸다() throws IOException {
+        handler.afterConnectionEstablished(raw);
+
+        handler.handleTextMessage(raw, new TextMessage("{\"type\":\"chat\",\"text\":\"열공\"}"));
+
+        assertThat(sentPayloads()).anyMatch(p -> p.contains("\"type\":\"ack\""));
+    }
+
+    @Test
+    @DisplayName("[실패] Redis 오류 같은 예상 밖 오류가 나도 연결을 끊지 않고 error를 보낸다.")
+    void 예상_밖_오류가_나도_연결을_끊지_않고_error를_보낸다() throws IOException {
+        handler.afterConnectionEstablished(raw);
+        given(chatCommandService.sendChat(any(), any(), any(), any()))
+                .willThrow(new IllegalStateException("redis down"));
+
+        handler.handleTextMessage(raw, new TextMessage("{\"type\":\"chat\",\"text\":\"열공\"}"));
+
+        assertThat(sentPayloads()).anyMatch(p ->
+                p.contains("\"type\":\"error\"") && p.contains("\"code\":\"SERVER_ERROR\""));
+        org.mockito.Mockito.verify(raw, org.mockito.Mockito.never()).close(any());
+    }
+
+    @Test
+    @DisplayName("[성공] 연결 수에 잡히지 않은 연결이 닫혀도 연결 수가 줄지 않는다.")
+    void 연결_수에_잡히지_않은_연결이_닫혀도_연결_수가_줄지_않는다() {
+        // afterConnectionEstablished 전에 실패한 연결: 방 id도, 연결 수 표시도 없다
+        final WebSocketSession neverCounted = mock(WebSocketSession.class);
+        when(neverCounted.getAttributes()).thenReturn(new HashMap<>());
+
+        handler.afterConnectionClosed(neverCounted, CloseStatus.SERVER_ERROR);
+
+        assertThat(meterRegistry.get("studypals.room.chat.ws.connections").gauge().value()).isZero();
     }
 
     @Test

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.studypals.studypals.global.security.MemberDetails;
 import com.studypals.studypals.modules.room.application.RoomChatTransport;
+import com.studypals.studypals.modules.room.application.RoomPresenceService;
 import com.studypals.studypals.modules.room.application.convenience.RoomConvenience;
 import com.studypals.studypals.modules.room.exception.RoomException;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -30,6 +31,7 @@ class ChatHandshakeInterceptorTest {
     private SimpleMeterRegistry meterRegistry;
     private RoomChatTransport chatTransport;
     private RoomConvenience roomConvenience;
+    private RoomPresenceService presenceService;
     private ChatHandshakeInterceptor interceptor;
 
     private MockHttpServletRequest servletRequest;
@@ -41,8 +43,11 @@ class ChatHandshakeInterceptorTest {
         meterRegistry = new SimpleMeterRegistry();
         chatTransport = mock(RoomChatTransport.class);
         roomConvenience = mock(RoomConvenience.class);
-        interceptor = new ChatHandshakeInterceptor(chatTransport, roomConvenience, new RoomWebSocketMetrics(meterRegistry));
+        presenceService = mock(RoomPresenceService.class);
+        interceptor = new ChatHandshakeInterceptor(
+                chatTransport, roomConvenience, presenceService, new RoomWebSocketMetrics(meterRegistry));
         when(chatTransport.isWebSocket()).thenReturn(true);
+        when(presenceService.isMemberActiveInRoom(10L, 1L)).thenReturn(true);
 
         servletRequest = new MockHttpServletRequest("GET", "/api/ws/chat");
         servletResponse = new MockHttpServletResponse();
@@ -123,5 +128,64 @@ class ChatHandshakeInterceptorTest {
                 new ServletServerHttpRequest(servletRequest), new ServletServerHttpResponse(second), null, attributes))
                 .isFalse();
         assertThat(second.getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("[실패] 방에 입장하지 않은(접속자 목록에 없는) 사람은 연결하지 못한다.")
+    void 방에_입장하지_않은_사람은_연결하지_못한다() {
+        servletRequest.setQueryString("roomId=10");
+        when(presenceService.isMemberActiveInRoom(10L, 1L)).thenReturn(false);
+
+        assertThat(handshake()).isFalse();
+        assertThat(servletResponse.getStatus()).isEqualTo(403);
+        assertThat(rejected("not_in_room")).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("[성공] Origin의 호스트가 Host와 같으면 스킴 · 포트가 달라도 연결한다 (프록시 뒤).")
+    void Origin의_호스트가_Host와_같으면_연결한다() {
+        servletRequest.setQueryString("roomId=10");
+        servletRequest.addHeader("Origin", "https://app.example.com");
+        servletRequest.addHeader("Host", "app.example.com");
+        assertThat(handshake()).isTrue();
+    }
+
+    @Test
+    @DisplayName("[성공] 로컬 개발처럼 Host에 포트가 있어도 호스트만 비교한다.")
+    void Host에_포트가_있어도_호스트만_비교한다() {
+        servletRequest.setQueryString("roomId=10");
+        servletRequest.addHeader("Origin", "http://localhost:8088");
+        servletRequest.addHeader("Host", "localhost:8090");
+        assertThat(handshake()).isTrue();
+    }
+
+    @Test
+    @DisplayName("[성공] Origin이 없는 요청(브라우저가 아닌 클라이언트)은 연결한다.")
+    void Origin이_없으면_연결한다() {
+        servletRequest.setQueryString("roomId=10");
+        servletRequest.addHeader("Host", "app.example.com");
+        assertThat(handshake()).isTrue();
+    }
+
+    @Test
+    @DisplayName("[실패] 다른 호스트(같은 클러스터 도메인의 다른 팀 페이지 등)에서 온 연결은 막는다.")
+    void 다른_호스트에서_온_연결은_막는다() {
+        servletRequest.setQueryString("roomId=10");
+        servletRequest.addHeader("Origin", "https://other-team.apps.example.com");
+        servletRequest.addHeader("Host", "studyroom.apps.example.com");
+
+        assertThat(handshake()).isFalse();
+        assertThat(servletResponse.getStatus()).isEqualTo(403);
+        assertThat(rejected("bad_origin")).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("[실패] 형식이 잘못된 Origin은 막는다.")
+    void 형식이_잘못된_Origin은_막는다() {
+        servletRequest.setQueryString("roomId=10");
+        servletRequest.addHeader("Origin", "ht tp://잘못");
+        servletRequest.addHeader("Host", "app.example.com");
+
+        assertThat(handshake()).isFalse();
     }
 }

@@ -1,12 +1,13 @@
 // 방 채팅 웹소켓. 서버가 전환 스위치를 websocket으로 두었을 때만 쓰고, 연결이 끊기면 스스로 다시 붙는다.
 // 끊겨 있는 동안은 하트비트가 폴링으로 채팅을 받아 오므로(wsConnected=false) 채팅이 끊기지 않는다.
 //
-// 서버 메시지: ready(등록 완료) · chats(연결 직후 놓친 채팅) · chat(실시간) · pong · error
+// 서버 메시지: ready(등록 완료) · chats(연결 직후 놓친 채팅) · chat(실시간) · ack(내 채팅이 저장됨) · pong · error
 // 보내는 메시지: {type:'chat', text} · {type:'ping'}
 
 const PING_MS = 25_000;          // 서버는 90초 동안 아무 메시지가 없으면 연결을 닫는다
 const BASE_DELAY_MS = 1_000;
 const MAX_DELAY_MS = 30_000;
+const ACK_TIMEOUT_MS = 10_000;     // 서버 확인(ack)을 이 시간 안에 못 받으면 전송 실패로 보고 글을 돌려준다
 
 /**
  * roomId: 방 id
@@ -22,6 +23,8 @@ export function createChatSocket({ roomId, getAfter, onChats, onError, open = (u
   let attempt = 0;
   let pingTimer = null;
   let retryTimer = null;
+  // 서버 확인을 기다리는 전송. 서버는 한 연결의 메시지를 순서대로 처리해 ack · error를 같은 순서로 보내므로 FIFO로 짝지을 수 있다.
+  const pending = [];
 
   const urlFor = () => {
     const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -55,16 +58,28 @@ export function createChatSocket({ roomId, getAfter, onChats, onError, open = (u
       if (msg.type === 'ready') ready = true;
       else if (msg.type === 'chat' && msg.message) onChats([msg.message]);
       else if (msg.type === 'chats' && Array.isArray(msg.chats)) onChats(msg.chats);
-      else if (msg.type === 'error') onError?.(msg.message);
+      else if (msg.type === 'ack') settle(true);
+      else if (msg.type === 'error') { settle(false); onError?.(msg.message); }
     };
     ws.onclose = () => {
       clearInterval(pingTimer);
       pingTimer = null;
       ready = false;
       if (socket === ws) socket = null;
+      while (pending.length) settle(false);   // 확인을 못 받은 채팅은 실패로 돌려 글이 사라지지 않게 한다
       scheduleRetry();
     };
     ws.onerror = () => { /* 닫힘(onclose)에서 한 번에 처리한다 */ };
+  }
+
+  // 가장 오래 기다린 전송의 결과를 알린다. 시간 초과로 이미 실패 처리된 것은 자리만 지키고(나중에 온 ack와 어긋나지 않게) 넘어간다.
+  function settle(ok) {
+    const entry = pending.shift();
+    if (entry && !entry.done) {
+      entry.done = true;
+      clearTimeout(entry.timer);
+      entry.resolve(ok);
+    }
   }
 
   function scheduleRetry() {
@@ -80,11 +95,20 @@ export function createChatSocket({ roomId, getAfter, onChats, onError, open = (u
     connect,
     /** 하트비트에 실을 값: 지금 웹소켓으로 채팅을 듣고 있는지 */
     isConnected: () => ready && socket?.readyState === 1,
-    /** 연결돼 있으면 웹소켓으로 보내고 true, 아니면 false (호출한 쪽이 HTTP로 보낸다) */
+    /**
+     * 웹소켓으로 채팅을 보내고, 서버가 저장했다고 확인하면 true, 거절 · 연결 끊김 · 시간 초과면 false로 끝나는 Promise.
+     * 호출하기 전에 isConnected()로 연결을 확인한다 (연결이 없으면 HTTP로 보낸다).
+     */
     send(text) {
-      if (!ready || socket?.readyState !== 1) return false;
-      socket.send(JSON.stringify({ type: 'chat', text }));
-      return true;
+      if (!ready || socket?.readyState !== 1) return Promise.resolve(false);
+      return new Promise((resolve) => {
+        const entry = { resolve, done: false, timer: null };
+        entry.timer = setTimeout(() => {
+          if (!entry.done) { entry.done = true; resolve(false); }
+        }, ACK_TIMEOUT_MS);
+        pending.push(entry);
+        socket.send(JSON.stringify({ type: 'chat', text }));
+      });
     },
     close() {
       wanted = false;
@@ -94,6 +118,7 @@ export function createChatSocket({ roomId, getAfter, onChats, onError, open = (u
       socket?.close();
       socket = null;
       ready = false;
+      while (pending.length) settle(false);
     },
   };
 }

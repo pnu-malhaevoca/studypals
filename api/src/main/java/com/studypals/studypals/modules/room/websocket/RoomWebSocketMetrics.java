@@ -16,7 +16,12 @@ public class RoomWebSocketMetrics {
     public static final String REASON_BAD_REQUEST = "bad_request";
     public static final String REASON_FORBIDDEN = "forbidden";
     public static final String REASON_NOT_FOUND = "not_found";
+    public static final String REASON_NOT_IN_ROOM = "not_in_room";
+    public static final String REASON_BAD_ORIGIN = "bad_origin";
     public static final String REASON_ERROR = "error";
+
+    // 방에서 나간 사람의 연결을 서버가 닫을 때 쓰는 종료 코드 (4000번대는 애플리케이션이 정한다)
+    public static final CloseStatus LEFT_ROOM = new CloseStatus(4403, "not_in_room");
 
     private final MeterRegistry registry;
     private final AtomicInteger connections = new AtomicInteger();
@@ -75,6 +80,9 @@ public class RoomWebSocketMetrics {
         }
         if (code == CloseStatus.POLICY_VIOLATION.getCode()) {
             return "idle_timeout";
+        }
+        if (code == LEFT_ROOM.getCode()) {
+            return "left_room";
         }
         return "error";
     }

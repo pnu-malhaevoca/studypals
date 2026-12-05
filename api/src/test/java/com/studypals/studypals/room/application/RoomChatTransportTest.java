@@ -71,10 +71,14 @@ class RoomChatTransportTest {
     }
 
     @Test
-    @DisplayName("[성공] Redis 오류가 나면 직전 값을 유지하고 예외를 던지지 않는다.")
-    void Redis_오류가_나면_직전_값을_유지한다() {
+    @DisplayName("[성공] Redis 오류가 나면 직전 값을 유지하고, 오류 중에도 매번 Redis를 기다리지 않는다.")
+    void Redis_오류가_나면_직전_값을_유지하고_매번_기다리지_않는다() {
         given(valueOperations.get(RoomChatTransport.KEY)).willThrow(new IllegalStateException("redis down"));
 
         assertThat(chatTransport.current()).isEqualTo(RoomChatTransport.POLLING);
+        assertThat(chatTransport.current()).isEqualTo(RoomChatTransport.POLLING);
+        assertThat(chatTransport.current()).isEqualTo(RoomChatTransport.POLLING);
+
+        verify(valueOperations, times(1)).get(RoomChatTransport.KEY);
     }
 }

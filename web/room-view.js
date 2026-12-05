@@ -116,9 +116,9 @@ export function mountRoom(root, ctx, roomId) {
   }
 
   async function sendChat(text) {
-    // 웹소켓이 연결돼 있으면 그쪽으로 보낸다. 내 채팅도 서버가 방 전체에 보내 주는 것으로 화면에 나타난다.
-    // 연결이 없으면 기존 HTTP 전송으로 되돌아간다.
-    if (chatSocket?.send(text)) return true;
+    // 웹소켓이 연결돼 있으면 그쪽으로 보내고, 서버가 저장했다고 확인해야 성공으로 본다(입력창이 비워진다).
+    // 내 채팅은 서버가 방 전체에 보내 주는 것으로 화면에 나타난다. 연결이 없으면 기존 HTTP 전송으로 되돌아간다.
+    if (chatSocket?.isConnected()) return chatSocket.send(text);
     try {
       const msg = await post(`/rooms/${roomId}/chat`, { text });
       if (!seenChatIds.has(msg.id)) {

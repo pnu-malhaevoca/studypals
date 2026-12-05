@@ -42,7 +42,10 @@ public class RoomChatTransport {
             cached = WEBSOCKET.equals(value) ? WEBSOCKET : POLLING;
             cachedAt = now;
         } catch (final RuntimeException e) {
-            // Redis 오류로 하트비트까지 실패하게 하지 않는다. 직전 값을 유지하고 다음 호출에서 다시 읽는다.
+            // Redis 오류로 하트비트까지 실패하게 하지 않는다. 직전 값을 유지한다.
+            // 실패했을 때도 시각을 갱신해야, Redis가 느리거나 죽어 있는 동안 모든 하트비트가 매번 Redis를 기다리며
+            // 스택 트레이스 로그를 남기지 않는다.
+            cachedAt = now;
             log.warn("채팅 전달 방식 조회 실패, 직전 값 유지: {}", cached, e);
         }
         return cached;
