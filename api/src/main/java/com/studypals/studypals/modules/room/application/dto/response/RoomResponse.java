@@ -14,7 +14,8 @@ public record RoomResponse(
             int max,
             @JsonProperty("private") boolean isPrivate,
             String code,
-            @JsonProperty("owner") boolean isOwner
+            @JsonProperty("owner") boolean isOwner,
+            Long ownerId
     ) {
 
         public static RoomItem from(final Room room, final Long memberId) {
@@ -24,7 +25,8 @@ public record RoomResponse(
                     room.getMaxMembers(),
                     room.isPrivate(),
                     room.getCode(),
-                    room.isOwner(memberId)
+                    room.isOwner(memberId),
+                    room.getOwnerId()
             );
         }
     }
