@@ -64,6 +64,7 @@ public class RoomPresenceService {
     private final RedisTemplate<String, String> redisTemplate;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
+    private final RoomChatMetrics chatMetrics;
 
     public RoomPresenceService(
             final RoomRepository roomRepository,
@@ -74,7 +75,8 @@ public class RoomPresenceService {
             final LockRedisUtil lockRedisUtil,
             @Qualifier("stringRedisTemplate") final RedisTemplate<String, String> redisTemplate,
             final ObjectMapper objectMapper,
-            final TransactionTemplate transactionTemplate) {
+            final TransactionTemplate transactionTemplate,
+            final RoomChatMetrics chatMetrics) {
         this.roomRepository = roomRepository;
         this.roomConvenience = roomConvenience;
         this.memberConvenience = memberConvenience;
@@ -84,6 +86,7 @@ public class RoomPresenceService {
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
         this.transactionTemplate = transactionTemplate;
+        this.chatMetrics = chatMetrics;
     }
 
     public HeartbeatResponse heartbeat(final Long memberId, final Long roomId, final HeartbeatRequest request) {
@@ -137,6 +140,7 @@ public class RoomPresenceService {
         final List<MemberPresenceItem> memberItems = toMemberPresenceItems(stateResult.members());
         final StudyRecordResponse me = studyRecordService.getStudyToday(memberId);
         final List<ChatMessageResponse> chats = readChats(roomId, request.chatAfter());
+        chatMetrics.recordDelivered(RoomChatMetrics.TRANSPORT_HTTP, chats.size());
         final RoomItem roomItem = new RoomItem(room.id(), room.name(), room.max(), room.isPrivate(), room.code());
 
         return new HeartbeatResponse(roomItem, memberItems, stateResult.seatTaken(), me, chats);

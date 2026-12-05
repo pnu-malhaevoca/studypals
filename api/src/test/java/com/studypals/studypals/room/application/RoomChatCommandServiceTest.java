@@ -14,10 +14,12 @@ import com.studypals.studypals.global.util.RateLimitRedisUtil;
 import com.studypals.studypals.modules.member.application.convenience.MemberConvenience;
 import com.studypals.studypals.modules.member.application.dto.response.MemberProfileCache;
 import com.studypals.studypals.modules.room.application.RoomChatCommandService;
+import com.studypals.studypals.modules.room.application.RoomChatMetrics;
 import com.studypals.studypals.modules.room.application.RoomPresenceService;
 import com.studypals.studypals.modules.room.application.dto.request.ChatSendRequest;
 import com.studypals.studypals.modules.room.application.dto.response.ChatMessageResponse;
 import com.studypals.studypals.modules.room.exception.RoomException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -49,13 +51,17 @@ class RoomChatCommandServiceTest {
     @Mock
     private StreamOperations<String, Object, Object> streamOperations;
 
+    private SimpleMeterRegistry meterRegistry;
+
     @BeforeEach
     void setUp() {
+        meterRegistry = new SimpleMeterRegistry();
         roomChatCommandService = new RoomChatCommandService(
                 memberConvenience,
                 roomPresenceService,
                 rateLimitRedisUtil,
-                redisTemplate
+                redisTemplate,
+                new RoomChatMetrics(meterRegistry)
         );
     }
 
@@ -76,6 +82,10 @@ class RoomChatCommandServiceTest {
 
         assertThat(response.id()).isEqualTo("1700000000000-0");
         assertThat(response.text()).isEqualTo("열공하세요!");
+        assertThat(sentCount("success")).isEqualTo(1.0);
+        // "열공하세요!"는 한글 4자 + 공백 없음 + 느낌표: UTF-8 바이트 수로 잰다
+        assertThat(meterRegistry.get("studypals.room.chat.message.size").summary().totalAmount())
+                .isEqualTo("열공하세요!".getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
     }
 
     @Test
@@ -84,6 +94,8 @@ class RoomChatCommandServiceTest {
         assertThatThrownBy(() -> roomChatCommandService.sendChat(1L, 10L, new ChatSendRequest("   ")))
                 .isInstanceOf(RoomException.class)
                 .hasMessage(INVALID_CHAT_TEXT.errorMessage());
+        assertThat(sentCount("invalid_text")).isEqualTo(1.0);
+        assertThat(sentCount("success")).isZero();
     }
 
     @Test
@@ -94,6 +106,7 @@ class RoomChatCommandServiceTest {
         assertThatThrownBy(() -> roomChatCommandService.sendChat(1L, 10L, new ChatSendRequest("안녕하세요")))
                 .isInstanceOf(RoomException.class)
                 .hasMessage(NOT_IN_ROOM.errorMessage());
+        assertThat(sentCount("not_in_room")).isEqualTo(1.0);
     }
 
     @Test
@@ -105,5 +118,14 @@ class RoomChatCommandServiceTest {
         assertThatThrownBy(() -> roomChatCommandService.sendChat(1L, 10L, new ChatSendRequest("도배")))
                 .isInstanceOf(RoomException.class)
                 .hasMessage(CHAT_RATE_LIMITED.errorMessage());
+        assertThat(sentCount("rate_limited")).isEqualTo(1.0);
+    }
+
+    private double sentCount(final String result) {
+        final var counter = meterRegistry.find("studypals.room.chat.sent")
+                .tag("transport", "http")
+                .tag("result", result)
+                .counter();
+        return counter == null ? 0.0 : counter.count();
     }
 }

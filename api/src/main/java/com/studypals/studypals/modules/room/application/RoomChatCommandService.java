@@ -10,6 +10,8 @@ import com.studypals.studypals.modules.member.application.dto.response.MemberPro
 import com.studypals.studypals.modules.room.application.dto.request.ChatSendRequest;
 import com.studypals.studypals.modules.room.application.dto.response.ChatMessageResponse;
 import com.studypals.studypals.modules.room.exception.RoomException;
+import com.studypals.studypals.modules.room.exception.RoomExceptionType;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.redis.connection.RedisStreamCommands.XAddOptions;
@@ -32,19 +34,38 @@ public class RoomChatCommandService {
     private final RoomPresenceService roomPresenceService;
     private final RateLimitRedisUtil rateLimitRedisUtil;
     private final RedisTemplate<String, String> redisTemplate;
+    private final RoomChatMetrics chatMetrics;
 
     public RoomChatCommandService(
             final MemberConvenience memberConvenience,
             final RoomPresenceService roomPresenceService,
             final RateLimitRedisUtil rateLimitRedisUtil,
-            @Qualifier("stringRedisTemplate") final RedisTemplate<String, String> redisTemplate) {
+            @Qualifier("stringRedisTemplate") final RedisTemplate<String, String> redisTemplate,
+            final RoomChatMetrics chatMetrics) {
         this.memberConvenience = memberConvenience;
         this.roomPresenceService = roomPresenceService;
         this.rateLimitRedisUtil = rateLimitRedisUtil;
         this.redisTemplate = redisTemplate;
+        this.chatMetrics = chatMetrics;
     }
 
     public ChatMessageResponse sendChat(final Long memberId, final Long roomId, final ChatSendRequest request) {
+        try {
+            final ChatMessageResponse response = send(memberId, roomId, request);
+            chatMetrics.recordSent(RoomChatMetrics.TRANSPORT_HTTP, RoomChatMetrics.RESULT_SUCCESS);
+            chatMetrics.recordMessageSize(
+                    RoomChatMetrics.TRANSPORT_HTTP, response.text().getBytes(StandardCharsets.UTF_8).length);
+            return response;
+        } catch (final RoomException e) {
+            chatMetrics.recordSent(RoomChatMetrics.TRANSPORT_HTTP, resultOf(e));
+            throw e;
+        } catch (final RuntimeException e) {
+            chatMetrics.recordSent(RoomChatMetrics.TRANSPORT_HTTP, RoomChatMetrics.RESULT_ERROR);
+            throw e;
+        }
+    }
+
+    private ChatMessageResponse send(final Long memberId, final Long roomId, final ChatSendRequest request) {
         final String text = validateAndTrimText(request.text());
         validateActiveInRoom(roomId, memberId);
         validateChatRateLimit(roomId, memberId);
@@ -70,6 +91,19 @@ public class RoomChatCommandService {
                 text,
                 sentAt
         );
+    }
+
+    private String resultOf(final RoomException e) {
+        if (e.exceptionType() == RoomExceptionType.INVALID_CHAT_TEXT) {
+            return RoomChatMetrics.RESULT_INVALID_TEXT;
+        }
+        if (e.exceptionType() == RoomExceptionType.NOT_IN_ROOM) {
+            return RoomChatMetrics.RESULT_NOT_IN_ROOM;
+        }
+        if (e.exceptionType() == RoomExceptionType.CHAT_RATE_LIMITED) {
+            return RoomChatMetrics.RESULT_RATE_LIMITED;
+        }
+        return RoomChatMetrics.RESULT_ERROR;
     }
 
     private String validateAndTrimText(final String rawText) {
