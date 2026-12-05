@@ -11,8 +11,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class RoomChatMetrics {
 
-    // 전달 방식: HTTP 요청(채팅 전송 · 하트비트 응답에 실린 수신)
+    // 전달 방식: HTTP 요청(채팅 전송 · 하트비트 응답에 실린 수신) / 웹소켓
     public static final String TRANSPORT_HTTP = "http";
+    public static final String TRANSPORT_WEBSOCKET = "websocket";
 
     // 전송 결과
     public static final String RESULT_SUCCESS = "success";

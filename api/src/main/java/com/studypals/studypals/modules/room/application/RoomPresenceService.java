@@ -65,6 +65,7 @@ public class RoomPresenceService {
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
     private final RoomChatMetrics chatMetrics;
+    private final RoomChatTransport chatTransport;
 
     public RoomPresenceService(
             final RoomRepository roomRepository,
@@ -76,7 +77,8 @@ public class RoomPresenceService {
             @Qualifier("stringRedisTemplate") final RedisTemplate<String, String> redisTemplate,
             final ObjectMapper objectMapper,
             final TransactionTemplate transactionTemplate,
-            final RoomChatMetrics chatMetrics) {
+            final RoomChatMetrics chatMetrics,
+            final RoomChatTransport chatTransport) {
         this.roomRepository = roomRepository;
         this.roomConvenience = roomConvenience;
         this.memberConvenience = memberConvenience;
@@ -87,6 +89,7 @@ public class RoomPresenceService {
         this.objectMapper = objectMapper;
         this.transactionTemplate = transactionTemplate;
         this.chatMetrics = chatMetrics;
+        this.chatTransport = chatTransport;
     }
 
     public HeartbeatResponse heartbeat(final Long memberId, final Long roomId, final HeartbeatRequest request) {
@@ -139,11 +142,15 @@ public class RoomPresenceService {
 
         final List<MemberPresenceItem> memberItems = toMemberPresenceItems(stateResult.members());
         final StudyRecordResponse me = studyRecordService.getStudyToday(memberId);
-        final List<ChatMessageResponse> chats = readChats(roomId, request.chatAfter());
+        // 웹소켓으로 채팅을 듣는 중이면 하트비트에서 채팅을 뺀다. 연결이 끊겨 있으면(wsConnected=false) 폴링으로 되돌아가 받는다.
+        final String transport = chatTransport.current();
+        final boolean viaWebSocket = RoomChatTransport.WEBSOCKET.equals(transport)
+                && Boolean.TRUE.equals(request.wsConnected());
+        final List<ChatMessageResponse> chats = viaWebSocket ? List.of() : readChats(roomId, request.chatAfter());
         chatMetrics.recordDelivered(RoomChatMetrics.TRANSPORT_HTTP, chats.size());
         final RoomItem roomItem = new RoomItem(room.id(), room.name(), room.max(), room.isPrivate(), room.code());
 
-        return new HeartbeatResponse(roomItem, memberItems, stateResult.seatTaken(), me, chats);
+        return new HeartbeatResponse(roomItem, memberItems, stateResult.seatTaken(), me, chats, transport);
     }
 
     @Transactional
@@ -299,6 +306,11 @@ public class RoomPresenceService {
                 .map(t -> colorBySubjectId.getOrDefault(t.subjectId(), DEFAULT_BOOK_COLOR))
                 .limit(MAX_DESK_BOOKS)
                 .toList();
+    }
+
+    /** 웹소켓이 연결될 때 놓친 채팅을 이어주는 데 쓴다. chatAfter가 없으면 최근 채팅을 돌려준다. */
+    public List<ChatMessageResponse> readChatsAfter(final Long roomId, final String chatAfter) {
+        return readChats(roomId, chatAfter);
     }
 
     private List<ChatMessageResponse> readChats(final Long roomId, final String chatAfter) {
