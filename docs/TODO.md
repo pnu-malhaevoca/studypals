@@ -107,6 +107,7 @@
   - 클라이언트가 보낸 메시지 `type`은 알려진 값만 지표 태그로 쓴다 (임의 값으로 지표가 늘어나지 않게)
 - [x] **전환 스위치:** Redis `config:chat:transport`(`websocket` / 없으면 `polling`)를 하트비트 응답 `chatTransport`로 내려 클라이언트가 따라간다. 웹소켓이 끊겨 있으면(`wsConnected=false`) 하트비트가 채팅을 다시 실어 보낸다. 연결 중에는 하트비트에 채팅을 싣지 않되, Pub/Sub이 놓친 채팅을 건지도록 보낸 지 5초가 지났는데 못 받은 것만 보강한다. 채팅은 서버가 저장했다는 확인(`ack`)을 받은 뒤에야 입력창을 비운다 값을 바꾸는 API는 관리자 대시보드(5)에서 만든다
 - [x] **웹 클라이언트 · nginx:** `chat-socket.js`(지수 백오프 + 무작위 지연 재연결, 재연결 때 `after`로 이어받기, 연결이 없으면 HTTP 전송으로 폴백), `/api/ws/` location(업그레이드 헤더, 읽기 제한 120초)
+- [x] **지표는 시작할 때 0으로 등록:** 알려진 사유 · 종류 · 전달 방식 조합(채팅 48개 시리즈)을 파드가 뜰 때 0으로 만든다. 처음 쓸 때 만들면 Prometheus `rate()`가 새 시리즈의 첫 증가(0 → 1)를 놓쳐, 파드마다 첫 비정상 끊김이 대시보드에 안 잡힌다 (#48)
 - [x] **연결 지표:** `studypals_room_chat_ws_connections`(현재 연결 수), `_opened_total`, `_closed_total{reason}`(normal · abnormal · server_restart · idle_timeout · left_room · slow_consumer · error), `_session_duration_seconds`, `_handshake_rejected_total{reason}`(disabled · bad_origin · not_in_room · forbidden · not_found · bad_request), `_messages_total{direction,type}`, `_bytes_total{direction}`
 - [x] **로컬 검증:** 두 계정으로 웹소켓 채팅 · HTTP 전송 수신 · 재연결 이어받기, 프록시 재시작으로 연결을 끊었을 때 자동 재연결과 놓친 채팅 이어받기, SIGTERM 때 `1012` 종료, nginx 경유 38초 유휴 후에도 유지 확인
 - [ ] **남은 확인 (머지 후 dev):** OpenShift Route의 웹소켓 유휴 타임아웃. 스위치를 켠 채 방에 5~10분 앉아 연결이 유지되는지, `studypals_room_chat_ws_closed_total{reason="abnormal"}`가 늘지 않는지 본다. 끊기면 `charts/studypals/templates/route.yaml`에 `haproxy.router.openshift.io/timeout-tunnel` annotation을 추가한다 (`oc annotate`로 바꾸면 Argo CD가 되돌린다)
