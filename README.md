@@ -19,7 +19,7 @@
 | API 서버 | Python 표준 라이브러리 단일 Pod (`replicas: 1`) | **Spring Boot 3.5 (Java 21)**, 다중 레플리카 (`replicas: 2`, `maxUnavailable: 0`, graceful shutdown) |
 | 저장소 | Redis 단일 저장소 | **PostgreSQL 16** (계정·플래너·방·확정 공부 기록, Flyway) + **Redis 7** (접속 상태·채팅·분산 락·캐시·실시간 공부시간) |
 | 자리 감지 | 브라우저 MediaPipe (클라이언트 추론) | **서버 `vision` 서비스** (FastAPI + OpenCV YuNet ONNX, CPU 기반 HPA 1~4) |
-| 방 안 소통 | 상태 공유만 지원 | 3초 하트비트 통로에 **방 안 채팅** 추가 (Redis Stream) |
+| 방 안 소통 | 상태 공유만 지원 | **방 안 채팅** 추가 (Redis Stream). 3초 하트비트 폴링 또는 웹소켓(Redis Pub/Sub)으로 전달하고, 서버 스위치로 전환 (기본 폴링) |
 | 이미지 · 배포 | 공개 이미지 + ConfigMap 코드 마운트 (`gen_configmaps.py`) | 서비스별 **Containerfile** 빌드 (`BuildConfig` · `ImageStream`) |
 
 ### 주요 기능
@@ -28,7 +28,7 @@
 |---|---|
 | 가입 · 로그인 | 아이디·비밀번호 가입(bcrypt), HttpOnly 쿠키 기반 JWT 인증(30일) |
 | 공부방 | 공개방 / 비공개방(6자리 코드 입장), 정원 4·6·8명. 3D 도서관 빈 자리를 클릭해 착석 |
-| 함께 공부 & 채팅 | 3초마다 하트비트로 방 인원의 자리·상태(공부 중 · 자리 비움 · 휴식 · 대기)와 채팅 메시지를 주고받음 |
+| 함께 공부 & 채팅 | 3초마다 하트비트로 방 인원의 자리·상태(공부 중 · 자리 비움 · 휴식 · 대기)를 주고받고, 채팅은 하트비트에 얹어 받거나 웹소켓으로 실시간 전달 ([채팅 전달 방식 전환](#채팅-전달-방식-전환)) |
 | 자리 감지 | 켜면 1초 뒤 첫 감지, 이후 1분마다(미감지 시 10초 뒤 재확인) `/vision/detect`로 판정. 연속 2회 미감지 시 자리 비움 전환 및 타이머 정지 |
 | 공부시간 | Redis 해시에 실시간 누적 후 1분마다 PostgreSQL(`study_*`)에 반영. 하루 총합·과목별·10분 칸별 조회 |
 | 플래너 | 과목, 할 일, 데일리 플래너, 시간표, D-DAY, 최근 7일 기록 |
@@ -72,7 +72,7 @@ flowchart LR
 
 1. **외부 진입:** Route(`edge` TLS)가 HTTPS를 종료해 `studyroom-web`(nginx)으로 전달합니다.
 2. **정적 파일 · 프록시:** `web`은 3D 화면·정적 파일을 제공하고, `/api/*`는 `studyroom-api`로, `/vision/*`은 쿠키 기준 속도 제한(`limit_req`)과 64KB 본문 제한을 거쳐 `studyroom-vision`으로 프록시합니다.
-3. **하트비트 최적화:** 3초마다 오는 하트비트 경로는 PostgreSQL을 조회하지 않고 Redis(접속 상태, 분산 락, 채팅 Stream, 프로필·플래너 캐시, 실시간 공부시간)만 사용합니다.
+3. **하트비트 최적화:** 3초마다 오는 하트비트 경로는 PostgreSQL을 조회하지 않고 Redis(접속 상태, 분산 락, 채팅 Stream, 프로필·플래너 캐시, 실시간 공부시간)만 사용합니다. 웹소켓 채팅은 하트비트와 별개의 연결이라 공부시간 기록에 영향을 주지 않습니다.
 4. **지속성:** PostgreSQL과 Redis는 각각 1Gi RWO PVC를 사용하며, `StudyRecordFlushScheduler`가 1분마다 Redis의 공부시간을 PostgreSQL에 반영합니다.
 
 ---
@@ -149,6 +149,19 @@ JWT_SECRET=local-dev-secret-key-at-least-32-bytes python -m pytest
 ```
 
 컨테이너와 같은 JSON 한 줄 로그로 보려면 `--log-config log_config.json --no-access-log`를 붙입니다. `api`는 로컬에서도 항상 JSON 로그를 출력합니다.
+
+### 채팅 전달 방식 전환
+
+채팅은 두 방식으로 받을 수 있고, Redis 키 하나로 전환합니다. 키가 없으면 하트비트 폴링입니다 (머지만으로는 동작이 바뀌지 않음).
+
+```bash
+redis-cli SET config:chat:transport websocket   # 웹소켓으로 받기 (연결 주소: /api/ws/chat?roomId=)
+redis-cli DEL config:chat:transport             # 하트비트 폴링으로 되돌리기
+```
+
+- 클라이언트는 하트비트 응답의 `chatTransport`를 보고 3초 안에 따라갑니다. 웹소켓이 끊기면 하트비트가 채팅을 다시 실어 보내고(폴링 폴백), 재연결하면 놓친 채팅을 이어받습니다.
+- `api` 파드가 여러 개여도 같은 방 사람에게 전달되도록 Redis Pub/Sub(`chat:room:{roomId}`)을 씁니다.
+- 연결 · 메시지 · 네트워크 지표는 `/actuator/prometheus`의 `studypals_room_chat_*`(채팅), `studypals_room_chat_ws_*`(연결)로 나옵니다. 지표 이름과 태그는 [docs/TODO.md](docs/TODO.md) 2.3에 있습니다.
 
 ---
 
