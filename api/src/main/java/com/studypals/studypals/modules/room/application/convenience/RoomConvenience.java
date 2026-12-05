@@ -6,6 +6,7 @@ import static com.studypals.studypals.modules.room.exception.RoomExceptionType.N
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.studypals.studypals.global.util.CacheEvictEvent;
 import com.studypals.studypals.global.util.CacheRedisUtil;
+import com.studypals.studypals.modules.room.application.RoomPresenceService;
 import com.studypals.studypals.modules.room.application.dto.response.RoomInfoCache;
 import com.studypals.studypals.modules.room.application.dto.response.RoomListCache;
 import com.studypals.studypals.modules.room.domain.Room;
@@ -94,6 +95,12 @@ public class RoomConvenience {
     public void evictRoomCache(final Long roomId) {
         eventPublisher.publishEvent(new CacheEvictEvent(ROOM_CACHE_PREFIX + roomId));
         stringRedisTemplate.delete(ROOM_ALLOWED_PREFIX + roomId);
+    }
+
+    // 방을 지울 때 접속자와 채팅 스트림도 같이 지운다.
+    public void deleteRoomRealtimeData(final Long roomId) {
+        stringRedisTemplate.delete(RoomPresenceService.PRESENCE_KEY_PREFIX + roomId);
+        stringRedisTemplate.delete(RoomPresenceService.CHAT_KEY_PREFIX + roomId);
     }
 
     // 다른 getCached~와 달리 캐시가 없을 때 목록을 만드는 방법을 받는다. 목록에는 RoomPresenceService의 접속자 수가

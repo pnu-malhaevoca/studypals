@@ -1,14 +1,17 @@
 package com.studypals.studypals.modules.room.application;
 
+import static com.studypals.studypals.modules.room.exception.RoomExceptionType.FORBIDDEN_NOT_OWNER;
 import static com.studypals.studypals.modules.room.exception.RoomExceptionType.INVALID_MAX_MEMBERS;
 import static com.studypals.studypals.modules.room.exception.RoomExceptionType.INVALID_ROOM_NAME;
 import static com.studypals.studypals.modules.room.exception.RoomExceptionType.JOIN_CODE_RATE_LIMITED;
+import static com.studypals.studypals.modules.room.exception.RoomExceptionType.MAX_BELOW_CURRENT_MEMBERS;
 import static com.studypals.studypals.modules.room.exception.RoomExceptionType.NOT_FOUND_ROOM_BY_CODE;
 
 import com.studypals.studypals.global.util.RateLimitRedisUtil;
 import com.studypals.studypals.modules.room.application.convenience.RoomConvenience;
 import com.studypals.studypals.modules.room.application.dto.request.JoinByCodeRequest;
 import com.studypals.studypals.modules.room.application.dto.request.RoomCreateRequest;
+import com.studypals.studypals.modules.room.application.dto.request.RoomUpdateRequest;
 import com.studypals.studypals.modules.room.application.dto.response.RoomResponse;
 import com.studypals.studypals.modules.room.application.dto.response.RoomResponse.RoomItem;
 import com.studypals.studypals.modules.room.domain.Room;
@@ -45,6 +48,7 @@ public class RoomCommandService {
     private final RoomAccessRepository roomAccessRepository;
 
     private final RoomConvenience roomConvenience;
+    private final RoomPresenceService roomPresenceService;
 
     private final RateLimitRedisUtil rateLimitRedisUtil;
 
@@ -75,6 +79,42 @@ public class RoomCommandService {
         roomConvenience.evictRoomListCache();
 
         return new RoomResponse(RoomItem.from(room));
+    }
+
+    public RoomResponse updateRoom(final Long memberId, final Long roomId, final RoomUpdateRequest request) {
+        final Room room = getOwnedRoom(memberId, roomId);
+        final String name = validateName(request.name());
+        final int maxMembers = validateMaxMembers(request.max());
+        if (maxMembers < roomPresenceService.getActiveMemberCount(roomId)) {
+            throw new RoomException(MAX_BELOW_CURRENT_MEMBERS);
+        }
+
+        room.update(name, maxMembers);
+        roomConvenience.cacheRoom(room);
+        roomConvenience.evictRoomListCache();
+
+        return new RoomResponse(RoomItem.from(room));
+    }
+
+    // 접속 중인 사람이 있어도 지운다. 이후 하트비트는 방을 찾을 수 없다는 응답을 받는다.
+    public Map<String, Boolean> deleteRoom(final Long memberId, final Long roomId) {
+        final Room room = getOwnedRoom(memberId, roomId);
+
+        roomAccessRepository.deleteAllByRoomId(roomId);
+        roomRepository.delete(room);
+        roomConvenience.evictRoomCache(roomId);
+        roomConvenience.deleteRoomRealtimeData(roomId);
+        roomConvenience.evictRoomListCache();
+
+        return Map.of("deleted", true);
+    }
+
+    private Room getOwnedRoom(final Long memberId, final Long roomId) {
+        final Room room = roomConvenience.getValidateExistRoom(roomId);
+        if (!room.isOwner(memberId)) {
+            throw new RoomException(FORBIDDEN_NOT_OWNER);
+        }
+        return room;
     }
 
     public Map<String, Long> joinByCode(final Long memberId, final JoinByCodeRequest request) {
