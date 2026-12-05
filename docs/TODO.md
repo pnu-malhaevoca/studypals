@@ -110,7 +110,8 @@
 - [x] **연결 지표:** `studypals_room_chat_ws_connections`(현재 연결 수), `_opened_total`, `_closed_total{reason}`(normal · abnormal · server_restart · idle_timeout · left_room · slow_consumer · error), `_session_duration_seconds`, `_handshake_rejected_total{reason}`(disabled · bad_origin · not_in_room · forbidden · not_found · bad_request), `_messages_total{direction,type}`, `_bytes_total{direction}`
 - [x] **로컬 검증:** 두 계정으로 웹소켓 채팅 · HTTP 전송 수신 · 재연결 이어받기, 프록시 재시작으로 연결을 끊었을 때 자동 재연결과 놓친 채팅 이어받기, SIGTERM 때 `1012` 종료, nginx 경유 38초 유휴 후에도 유지 확인
 - [ ] **남은 확인 (머지 후 dev):** OpenShift Route의 웹소켓 유휴 타임아웃. 스위치를 켠 채 방에 5~10분 앉아 연결이 유지되는지, `studypals_room_chat_ws_closed_total{reason="abnormal"}`가 늘지 않는지 본다. 끊기면 `charts/studypals/templates/route.yaml`에 `haproxy.router.openshift.io/timeout-tunnel` annotation을 추가한다 (`oc annotate`로 바꾸면 Argo CD가 되돌린다)
-- [ ] **남은 작업:** 방 삭제 시 연결 닫기(#41 머지 후 `deleteRoom`에서 `closeRoom` 호출), Grafana 연결 · 메시지 · 네트워크 · 메모리 패널(4.2), k6 시나리오에 웹소켓 추가, 폴링 / 웹소켓 Before / After 측정(스위치를 바꿔 같은 코드로 비교)
+- [x] **Grafana 패널 (#48):** 연결 · 메시지 · 네트워크 · 메모리 패널은 "studypals 채팅 · 웹소켓" 대시보드(`k8s/monitoring/dashboards/studypals-chat.json`)로 만들었다 (4.2)
+- [ ] **남은 작업:** 방 삭제 시 연결 닫기(#41 머지 후 `deleteRoom`에서 `closeRoom` 호출), k6 시나리오에 웹소켓 추가, 폴링 / 웹소켓 Before / After 측정(스위치를 바꿔 같은 코드로 비교)
 
 ---
 
@@ -205,6 +206,7 @@
   - 동시 접속자는 성공한 하트비트 초당 건수 × 3으로 **추정**한다. 정확한 "최근 20초 인원"이 필요하면 api에 게이지를 따로 추가해야 한다
   - **Redis 연결 수는 범위 밖:** Redis 자체 메트릭(`redis_exporter`)이 없다. Redis CPU와 api 쪽 Redis 명령 응답 시간만 본다
   - 하트비트 경로 라벨(`/api/rooms/{rid}/heartbeat`)은 아직 하트비트 요청이 없어 실제 값으로 확인하지 못했다. k6 부하 테스트 때 확인
+- [x] **채팅 웹소켓 대시보드 (#48):** "studypals 채팅 · 웹소켓"(`k8s/monitoring/dashboards/studypals-chat.json`). 연결 · 메시지 · 네트워크 · 메모리 패널을 `transport` 태그로 폴링과 웹소켓을 비교할 수 있게 구성했다. 앱 쿼리는 로컬 Prometheus에서 실제 데이터로 확인했고, 파드 네트워크 · 메모리(플랫폼)는 문법만 확인했다. **클러스터 적용 후 컨테이너 네트워크 지표가 나오는지 확인 필요**
 - [x] **알림 설정 (`M6`):** `5xx` 에러율 임계치 초과 시 1분 이내 알림 발송 (Slack/웹훅 등) 확인
   - api 5xx 비율 1% 초과가 30초 이어지면 알림(규칙 평가 15초 간격). Alertmanager → Gmail SMTP 메일, 본문에 Grafana 알림 · 대시보드 · 무음 링크
   - 2026-12-02 테스트 알림: Alertmanager 발송 후 같은 분 안에 메일 도착. 5xx 발생부터 메일 도착까지 전체 구간은 6장 After 측정 때 잰다
@@ -213,6 +215,8 @@
 - [ ] **로그 수집 확인:** LokiStack에서 `studyroom-api`, `studyroom-vision` JSON 로그 조회 확인
   - 2026-12-02 `team1-dev`의 api 접근 로그가 `| json`으로 `status` · `latency_ms` · `path` · `trace_id` 필드까지 분리되는 것 확인. vision 로그는 아직 확인 안 함
 - [ ] **필터 쿼리 저장:** `status>=500`, `latency_ms>500` 지연·에러 필터 쿼리 저장 및 Grafana 대시보드 연결
+  - #48: Loki 데이터소스(`grafana.yaml`)와 "studypals 로그 (에러 · 느린 요청)" 대시보드(`studypals-logs.json`)를 작성했다. 게이트웨이 `logging-loki-gateway-http.openshift-logging.svc:8080`은 `team1` 임시 파드에서 접속(200) 확인, Grafana 전용 ServiceAccount에 dev · prod `cluster-logging-application-view`를 줄 수 있는 것도 `--dry-run=server`로 확인했다. LogQL은 로컬 Loki에 같은 형식의 로그를 넣어 문법과 결과를 확인했다
+  - **남은 확인(클러스터 적용 후):** 토큰으로 실제 로그가 읽히는지, 네임스페이스 · 파드 라벨 이름(`kubernetes_namespace_name` · `kubernetes_pod_name` 가정, 다르면 대시보드 변수로 바꾼다), vision 로그 조회, 게이트웨이 인증서가 서비스 CA로 검증되는지
   - 필드 이름은 2.1 참고. LogQL 예: `| json | status >= 500`, `| json | latency_ms > 500`, 한 요청의 로그 모아보기는 `| json | trace_id = "<값>"`
 
 ---
