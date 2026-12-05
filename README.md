@@ -6,7 +6,7 @@
 
 - **트랙:** B (중간 과제 「나만의 컨테이너 만들기」 고도화)
 - **배포 환경:** Red Hat OpenShift (ROSA)
-- **구성:** `web` (nginx) · `api` (Spring Boot, replicas 2) · `vision` (FastAPI + YuNet, HPA 1~4) · `postgres` (PostgreSQL 16) · `redis` (Redis 7)
+- **구성:** `web` (nginx) · `api` (Spring Boot, HPA 2~8) · `vision` (FastAPI + YuNet, HPA 1~4) · `postgres` (PostgreSQL 16) · `redis` (Redis 7)
 
 ---
 
@@ -16,7 +16,7 @@
 
 | 영역 | 중간 과제 | 현재 (`studypals/`) |
 |---|---|---|
-| API 서버 | Python 표준 라이브러리 단일 Pod (`replicas: 1`) | **Spring Boot 3.5 (Java 21)**, 다중 레플리카 (`replicas: 2`, `maxUnavailable: 0`, graceful shutdown) |
+| API 서버 | Python 표준 라이브러리 단일 Pod (`replicas: 1`) | **Spring Boot 3.5 (Java 21)**, 다중 레플리카 (CPU 기반 HPA 2~8, `maxUnavailable: 0`, graceful shutdown) |
 | 저장소 | Redis 단일 저장소 | **PostgreSQL 16** (계정·플래너·방·확정 공부 기록, Flyway) + **Redis 7** (접속 상태·채팅·분산 락·캐시·실시간 공부시간) |
 | 자리 감지 | 브라우저 MediaPipe (클라이언트 추론) | **서버 `vision` 서비스** (FastAPI + OpenCV YuNet ONNX, CPU 기반 HPA 1~4) |
 | 방 안 소통 | 상태 공유만 지원 | 3초 하트비트 통로에 **방 안 채팅** 추가 (Redis Stream) |
@@ -53,7 +53,7 @@ flowchart LR
         SW["Service: studyroom-web :8080"]
         W["Deployment: studyroom-web<br/>nginx - 정적 파일 + 프록시"]
         SA["Service: studyroom-api :8080"]
-        A["Deployment: studyroom-api ×2<br/>Spring Boot (:8081 Actuator)"]
+        A["Deployment: studyroom-api (HPA 2~8)<br/>Spring Boot (:8081 Actuator)"]
         SV["Service: studyroom-vision :8000"]
         V["Deployment: studyroom-vision (HPA 1~4)<br/>FastAPI + YuNet"]
         SP["Service: studyroom-postgres :5432"]
