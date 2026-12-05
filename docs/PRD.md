@@ -86,7 +86,7 @@ oc rollout restart deploy/studyroom-web deploy/studyroom-api
 | 배포 중 가용성 | `api` 파드 1개, `SIGTERM` 즉시 종료 | 재시작 중 요청 실패, 15초 이상 공백 시 공부시간 유실 · 20초 이상 시 좌석 해제 | **전환 완료**: `maxUnavailable: 0`, `preStop`, `graceful shutdown`, `:8081` 프로브 |
 | 저장소 · 쓰기 | Redis 단독 + 플래너 JSON 통째 저장 (`planner.lock`) | 단일 장애점, 파드 확장 시 플래너 동시 수정 락 불가 | **전환 완료**: PostgreSQL 16(영구·트랜잭션) + Redis 7(실시간) + 1분 Flush |
 | 로그인 · 인증 | PBKDF2-SHA256 20만 회, 서명 쿠키 | 정각 로그인 집중 시 CPU 고갈 위험 | **전환 완료**: bcrypt + HttpOnly JWT 쿠키 |
-| 관측 | 평문 접근 로그만 존재, 메트릭 없음 | 병목 구간(`web → api → db/redis`)과 동시 접속자 파악 불가 | **일부 완료**: `/actuator/prometheus`, `vision /metrics` 노출, `api` · `vision` JSON 한 줄 로그 (Prometheus·Grafana·LokiStack 연동 예정) |
+| 관측 | 평문 접근 로그만 존재, 메트릭 없음 | 병목 구간(`web → api → db/redis`)과 동시 접속자 파악 불가 | **일부 완료**: `/actuator/prometheus`, `vision /metrics` 노출, `api` · `vision` JSON 한 줄 로그, Prometheus · Grafana 대시보드 · 5xx 메일 알림 (LokiStack 필터는 S3-5) |
 
 ---
 
@@ -314,7 +314,7 @@ flowchart LR
 | 04 | CI/CD | CD 필수 · CI 가산점 | CD는 06(ArgoCD)으로 충족. CI는 Tekton(OpenShift Pipelines)으로 PR마다 테스트·빌드, main 머지 시 이미지 빌드·푸시와 태그 커밋 | M1 · M2 | P1 (06 다음) |
 | 05 | Operator / Helm | 선택 | `k8s/` 매니페스트 17개를 Helm 차트로 묶고 `values-dev.yaml` · `values-prod.yaml`로 환경 분리 | M1 | P1 |
 | 06 | GitOps (ArgoCD) | **필수 (공지)** | 차트와 이미지 태그 변경을 감지해 자동 동기화(`selfHeal`). 롤백은 `git revert`. CI 없이도 동작해야 한다 | M1 · M2 · M6 | P1 (최우선) |
-| 07 | 모니터링 | 선택 | `/actuator/prometheus` · `/metrics` **완료**, Prometheus 수집, Grafana 대시보드(RPS·p95·에러율·HPA·DB 커넥션), 에러율 알림 | M3 · M5 · M6 | P2 |
+| 07 | 모니터링 | 선택 | `/actuator/prometheus` · `/metrics` **완료**, COO Prometheus 수집 · Grafana 대시보드(RPS·p95·에러율·HPA·DB 커넥션) · 5xx 메일 알림 **완료** ([k8s/monitoring](../k8s/monitoring/README.md)) | M3 · M5 · M6 | P2 |
 | 08 | 로깅 | 선택 | JSON 한 줄 로그(경로·상태·`latency_ms`·trace id) **완료**, LokiStack에서 에러·느린 요청 필터 | M6 | P2 |
 | 09 | 트레이싱 | 선택 | **제외**: 클러스터에 Tempo가 없다 (S2-1). Micrometer Tracing은 JSON 로그 `trace_id`를 만드는 데만 쓴다 | — | 제외 |
 | 10 | 네트워크 심화 | 선택 | Route edge TLS 유지, `NetworkPolicy`로 `web → api:8080`, `web → vision:8000`, `api → postgres:5432`, `api → redis:6379`만 허용 | — | P3 |
@@ -345,7 +345,7 @@ flowchart LR
 | S3-1 | 좌석 처리 Redis 분산 락 · 무상태 API | **완료** | 전역 Lock 제거. 동시 입실 테스트에서 중복 좌석 0건, `api` 2개 이상으로 동작 | 11 · 12 | 3 |
 | S3-2 | 무중단 종료 검증 | **진행** | 코드/프로브(`graceful shutdown`, `preStop`) 반영 완료. 부하 중 롤링 업데이트 실패율 1% 미만(M3), 공백 0명(M4) 실측 | 03 · 11 | 3 |
 | S3-3 | `api` HPA (`2~8`) | 예정 | 접속 폭증 때 `api`가 최대 8파드까지 늘고, 부하가 끝나면 줄어든다 | 12 | 3 |
-| S3-4 | 메트릭 · 대시보드 · 알림 | **진행** | `/actuator/prometheus` · `/metrics` 노출 완료. Grafana에서 M3 · M5 · DB 커넥션 실시간 확인, 에러율 알림 1분 내 도착 | 07 | 3 |
+| S3-4 | 메트릭 · 대시보드 · 알림 | **완료** (#38) | `team1` COO Prometheus · Grafana에서 M3 · M5 · DB 커넥션 · HPA 실시간 확인, 5xx 알림 메일 1분 내 도착(Alertmanager → 메일 구간 확인, 전체 구간은 S3-9). Redis 연결 수는 범위 밖 | 07 | 3 |
 | S3-5 | 구조화된 로그 | **진행** | `api` · `vision` JSON 한 줄 로그 적용 완료. LokiStack에서 5xx와 느린 요청 필터 | 08 | 3 |
 | S3-6 | 나머지 버튼 | 예정 | [배포] · [방 죽이기] · [무작위] 동작, 이벤트 기록 | 대시보드 | 3 |
 | S3-7 | `vision` 컨테이너 · HPA · 버튼 | **진행** | `vision` 서비스 및 HPA(1~4) 완료. [비전 폭증] 버튼 연동 및 부하 시연 | 01 · 12 | 3 |
@@ -408,5 +408,5 @@ flowchart LR
 | CI 도구 · 레지스트리 | **확정** | Tekton(OpenShift Pipelines) + 내부 레지스트리 | 공지로 ROSA에서 OpenShift Pipelines를 쓸 수 있음이 확인됨. 클러스터 안에서 빌드하므로 arm64 맥 → amd64 노드 문제와 외부 레지스트리 시크릿이 없다. S2-1(2026-11-30)에서 Pipelines 1.24.4, `Pipeline` · `PipelineRun` · Pipelines as Code 권한, 공용 `buildah` Task 확인. 내부 레지스트리는 외부 주소가 없어 클러스터 밖 CI로는 이미지를 올릴 수 없다. 고른 이유는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 6장 |
 | prod 반영 방식 | 결정 중 | Sprint 2는 승격 PR, Sprint 3에 스모크 테스트 통과 시 자동 | Sprint 3 시작 |
 | dev · prod 분리 방식 | **확정** | 별도 프로젝트 `team1-dev` · `team1-prod`. `team1`은 이미지 빌드 · CI용 | 2026-11-30 조교가 구성 (`managed-by` 라벨, 그룹 `team1` 권한). Argo CD AppProject `team1-dev` · `team1-prod` 추가. 두 방식 비교는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 5장 |
-| 모니터링 수집 경로 | 결정 중 | **Cluster Observability Operator `MonitoringStack`(제안)** / 팀 네임스페이스에 Prometheus 직접 설치 | S2-1: UWM `ServiceMonitor`는 권한 없음, `monitoring.rhobs` `MonitoringStack` · `ServiceMonitor`는 생성 가능. 실제로 띄워 본 뒤 확정 (TODO 4.2) |
+| 모니터링 수집 경로 | **확정** (2026-12-02, #38) | **Cluster Observability Operator `MonitoringStack`** (`team1`) / 팀 네임스페이스에 Prometheus 직접 설치 | `team1`에 띄워 dev · prod를 수집. 저장소는 컨테이너 안(Prometheus `emptyDir`, Grafana 내장 SQLite). 플랫폼 메트릭은 Grafana가 클러스터 모니터링 `thanos-querier`에서 읽는다 |
 | P3 확장 (졸음 · WebRTC) | 보류 | Sprint 3 핵심(M1~M6) 완료 후 여유가 있으면 진행 | Sprint 3 중간 |

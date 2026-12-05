@@ -86,6 +86,7 @@ studypals/
 ├── web/            nginx 설정(api-proxy.conf, limit-zone.conf, upstream.conf) 및 프론트엔드 정적 파일
 ├── charts/studypals/ Helm 차트 및 dev/prod values
 ├── k8s/            기존 OpenShift 매니페스트 · BuildConfig · Secret 예제
+│   └── monitoring/ Prometheus · Alertmanager · Grafana (team1, oc apply)
 ├── tests/helm/     Helm 렌더링 검증 테스트
 ├── .tekton/        Tekton 파이프라인: PR 검사 · main 머지 후 이미지 빌드와 dev 배포 커밋 (Pipelines as Code)
 ├── argocd/         Argo CD Application 정의 (dev · prod)
@@ -106,6 +107,7 @@ studypals/
 | `postgres-deployment.yaml`, `postgres-service.yaml`, `postgres-pvc.yaml` | Deployment, Service, PVC | `studyroom-postgres` | PostgreSQL 16 (`Recreate`, 1Gi PVC) |
 | `redis-deployment.yaml`, `redis-service.yaml`, `redis-pvc.yaml` | Deployment, Service, PVC | `studyroom-redis` | Redis 7 AOF (`Recreate`, 1Gi PVC) |
 | `app-configmap.yaml`, `secret.yaml` | ConfigMap, Secret | `studyroom-config`, `studyroom-secret` | DB/Redis 접속 정보, `JWT_SECRET`, 비밀번호 분리 |
+| `monitoring/` | MonitoringStack, ServiceMonitor, PrometheusRule, Grafana 등 | `studypals`, `studypals-grafana` | `team1`의 Prometheus · Grafana · 5xx 메일 알림. dev · prod를 수집한다. 설치 · 사용법은 [k8s/monitoring/README.md](k8s/monitoring/README.md) |
 
 ---
 
@@ -228,5 +230,5 @@ curl -s "https://${HOST}/vision/healthz"
 [docs/STACK_MIGRATION_PLAN.md](docs/STACK_MIGRATION_PLAN.md) 기준 스택 전환 이후 단계에서는 아래 DevOps 고도화를 진행합니다. Helm 차트, Argo CD GitOps 배포(**필수**), Tekton CI(**가산점**)는 연결을 마쳤고 진행 상황은 [docs/TODO.md](docs/TODO.md)에 있습니다.
 
 - dev 스모크 테스트 후 prod 자동 승격, 에러 버전 롤백 검증
-- `api` HPA, Prometheus · Grafana 대시보드 및 알림, JSON 구조화 로그 · LokiStack
+- `api` HPA, JSON 구조화 로그 · LokiStack 필터 (Prometheus · Grafana 대시보드 및 알림은 완료, [k8s/monitoring](k8s/monitoring/README.md))
 - 관리자 대시보드 및 k6 부하 시나리오를 통한 Before/After (M1~M5) 측정

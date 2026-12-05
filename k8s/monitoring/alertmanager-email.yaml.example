@@ -1,0 +1,64 @@
+# 알림 메일 설정 예시 (#38, M6)
+# 공개 저장소라 실제 메일 주소는 커밋하지 않는다. 이 파일을 복사해 주소를 채운 뒤 클러스터에만 적용한다
+#
+# 1) 보내는 Gmail 계정에서 2단계 인증을 켜고 앱 비밀번호(16자리)를 만든다
+# 2) 앱 비밀번호를 Secret으로 넣는다 (명령 기록에 남지 않게 입력받는다)
+#      read -rs -p "Gmail 앱 비밀번호: " P; echo
+#      oc -n team1 create secret generic studypals-alertmanager-smtp --from-literal=password="$P"; unset P
+# 3) 복사해서 <보내는-주소> · <받는-주소> · <Grafana-주소>를 채우고 적용한다 (복사본은 커밋하지 않는다)
+#      <Grafana-주소>: oc -n team1 get route studypals-grafana -o jsonpath='https://{.spec.host}'
+#      cp k8s/monitoring/alertmanager-email.yaml.example /tmp/alertmanager-email.yaml
+#      oc -n team1 apply -f /tmp/alertmanager-email.yaml
+#
+# MonitoringStack의 matcherStrategy가 None이라 team1-dev · team1-prod 알림도 이 설정이 받는다
+# 기본 메일의 "View in Alertmanager" 링크는 클러스터 안 주소라 열리지 않아서, 본문을 직접 만들고 Grafana 링크를 넣는다
+apiVersion: monitoring.rhobs/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: studypals-email
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    monitoring.studypals/stack: studypals
+spec:
+  route:
+    receiver: email
+    matchers:
+      - name: team
+        value: studypals
+        matchType: "="
+    groupBy: [alertname, namespace]
+    groupWait: 10s
+    groupInterval: 1m
+    repeatInterval: 1h
+  receivers:
+    - name: email
+      emailConfigs:
+        - to: <받는-주소>
+          from: <보내는-주소>
+          smarthost: smtp.gmail.com:587
+          authUsername: <보내는-주소>
+          authIdentity: <보내는-주소>
+          authPassword:
+            name: studypals-alertmanager-smtp
+            key: password
+          requireTLS: true
+          sendResolved: true
+          headers:
+            - key: Subject
+              value: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }} ({{ .CommonLabels.namespace }})'
+          html: |
+            <h3>[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}</h3>
+            {{ range .Alerts }}
+            <p>
+              <b>{{ .Labels.namespace }}</b> · {{ .Annotations.summary }}<br>
+              {{ .Annotations.description }}<br>
+              시작: {{ .StartsAt | tz "Asia/Seoul" | date "2006-01-02 15:04:05 MST" }}
+              {{ if eq .Status "resolved" }}<br>종료: {{ .EndsAt | tz "Asia/Seoul" | date "2006-01-02 15:04:05 MST" }}{{ end }}
+            </p>
+            {{ end }}
+            <p>
+              <a href="<Grafana-주소>/alerting/groups?alertmanager=Alertmanager">Grafana에서 알림 보기</a> ·
+              <a href="<Grafana-주소>/d/studypals-overview?var-env=studypals-openshift-{{ if eq .CommonLabels.namespace "team1-dev" }}dev{{ else }}prod{{ end }}">서비스 현황 대시보드</a> ·
+              <a href="<Grafana-주소>/alerting/silences?alertmanager=Alertmanager">무음 처리</a>
+            </p>
