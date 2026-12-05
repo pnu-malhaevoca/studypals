@@ -78,7 +78,7 @@ public class RoomCommandService {
         roomConvenience.addAllowedMemberCache(room.getId(), memberId);
         roomConvenience.evictRoomListCache();
 
-        return new RoomResponse(RoomItem.from(room));
+        return new RoomResponse(RoomItem.from(room, memberId));
     }
 
     public RoomResponse updateRoom(final Long memberId, final Long roomId, final RoomUpdateRequest request) {
@@ -93,7 +93,7 @@ public class RoomCommandService {
         roomConvenience.cacheRoom(room);
         roomConvenience.evictRoomListCache();
 
-        return new RoomResponse(RoomItem.from(room));
+        return new RoomResponse(RoomItem.from(room, memberId));
     }
 
     // 접속 중인 사람이 있어도 지운다. 이후 하트비트는 방을 찾을 수 없다는 응답을 받는다.

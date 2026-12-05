@@ -137,7 +137,8 @@ public class RoomPresenceService {
         final List<MemberPresenceItem> memberItems = toMemberPresenceItems(stateResult.members());
         final StudyRecordResponse me = studyRecordService.getStudyToday(memberId);
         final List<ChatMessageResponse> chats = readChats(roomId, request.chatAfter());
-        final RoomItem roomItem = new RoomItem(room.id(), room.name(), room.max(), room.isPrivate(), room.code());
+        final RoomItem roomItem = new RoomItem(room.id(), room.name(), room.max(), room.isPrivate(), room.code(),
+                room.isOwner(memberId));
 
         return new HeartbeatResponse(roomItem, memberItems, stateResult.seatTaken(), me, chats);
     }
