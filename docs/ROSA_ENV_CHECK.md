@@ -125,7 +125,7 @@ Operator와 기동 중인 서버는 없다. `openshift` 네임스페이스에 �
 - **CI:** Tekton(OpenShift Pipelines) + 내부 레지스트리로 확정한다 (6장 참고). 이미지 빌드는 클러스터 안에서 돌린다.
   - PR 테스트만 GitHub Actions에서 돌리는 건 가능하다 (이미지 push가 없으므로)
   - `api` 통합 테스트는 Testcontainers라 Docker가 필요하다. Tekton에서 돌리려면 postgres · redis sidecar가 있어야 한다 (#8)
-- **모니터링:** COO `MonitoringStack`으로 Prometheus를 띄운다 (어느 네임스페이스에 둘지는 TODO 4.2에서 정한다). 수집 대상은 `ServiceMonitor`(`monitoring.rhobs/v1`)로 `api` `:8081/actuator/prometheus`, `vision` `:8000/metrics`이며, Grafana는 직접 배포한다.
+- **모니터링:** COO `MonitoringStack`으로 Prometheus를 띄운다 (2026-12-02 `team1`에 두고 dev · prod를 수집하기로 확정, [k8s/monitoring](../k8s/monitoring/README.md)). 수집 대상은 `ServiceMonitor`(`monitoring.rhobs/v1`)로 `api` `:8081/actuator/prometheus`, `vision` `:8000/metrics`이며, Grafana는 직접 배포한다.
 - **로깅:** 계획대로 LokiStack을 사용한다. `api` · `vision` JSON 로그(#4)를 `| json`으로 필터링한다.
 - **트레이싱:** Tempo가 없어 09 항목은 범위에서 제외한다.
 
@@ -193,8 +193,11 @@ PRD 13장에서 S2-1 권한 확인 후 CI 도구를 확정하기로 했고, 이�
 - [x] **Argo CD 첫 동기화 (필수):** 2026-12-01 `studypals-dev`(AppProject `team1-dev`) · `studypals-prod`(AppProject `team1-prod`)를 UI로 등록해 동기화 확인. dev는 기존 Helm 리소스를 수동 동기화로 인수한 뒤 자동 동기화로 전환 ([argocd/README.md](../argocd/README.md))
 - [x] **AppProject `team1-dev` · `team1-prod` 규칙:** 2026-12-01 확인. Destinations 각각 `team1-dev` / `team1-prod`, Source repositories `*`, 리소스 규칙은 `team1`과 같음 (3장)
 - [ ] **부하 테스트 상한:** 같은 메일로 문의했지만 답변에 없었다. 시연 전에 다시 문의한다 (동시 가상 사용자 수 · 파드 수 · 테스트 시간 상한과 피할 시간대)
-- [ ] **COO MonitoringStack:** 실제로 만들어 Prometheus가 뜨는지, 리소스를 얼마나 쓰는지 확인한다 (TODO 4.2)
-- [ ] **UWM 활성 여부 (선택):** 웹 콘솔 Observe → Metrics에서 `team1` 메트릭이 조회되는지 본다. Argo CD는 UWM `ServiceMonitor`도 만들 수 있어서, UWM이 켜져 있고 조교가 허용하면 COO 대신 쓸 수도 있다 (TODO 4.2)
+- [x] **COO MonitoringStack:** 실제로 만들어 Prometheus가 뜨는지, 리소스를 얼마나 쓰는지 확인한다 (TODO 4.2)
+  - 2026-12-02 `team1`에 생성, `Available=True`. Prometheus request CPU 160m · 메모리 434Mi(사이드카 포함), 사용량 CPU 5m · 메모리 90Mi. 다른 네임스페이스 수집은 `createClusterRoleBindings: NoClusterRoleBindings`로 두고 dev · prod에 Role · RoleBinding을 직접 만들었다
+  - 플랫폼 메트릭: 클러스터 모니터링 `thanos-querier` 네임스페이스 조회 포트(`:9092`)가 `view` 권한 있는 ServiceAccount 토큰으로 dev · prod 조회된다
+- [x] **UWM 활성 여부 (선택):** 웹 콘솔 Observe → Metrics에서 `team1` 메트릭이 조회되는지 본다. Argo CD는 UWM `ServiceMonitor`도 만들 수 있어서, UWM이 켜져 있고 조교가 허용하면 COO 대신 쓸 수도 있다 (TODO 4.2)
+  - COO로 확정해 확인하지 않았다
 - [x] **LokiStack 조회:** 첫 배포 후 웹 콘솔 Observe → Logs에서 `team1-dev` · `team1-prod` 앱 로그가 보이는지 확인한다. 새 네임스페이스에는 `team1`에 있는 `workshop=pnu2026` 라벨이 없으므로, 로그가 안 보이면 이 라벨이 로그 수집 대상 선택에 쓰이는지 조교에게 문의한다 (TODO 4.3)
   - 2026-12-02 두 네임스페이스 모두 보인다. 라벨 없이도 수집된다. 네임스페이스를 지정하지 않으면 "Select a namespace" 안내만 뜨므로 `{ kubernetes_namespace_name="team1-dev" }`처럼 지정한다
 - [x] **restricted-v2 SCC:** 첫 dev 배포(`team1-dev`) 때 모든 파드가 그대로 뜨는지 확인한다 (Helm 첫 배포 때 전체 Pod `restricted-v2`로 기동, TODO 3.1)

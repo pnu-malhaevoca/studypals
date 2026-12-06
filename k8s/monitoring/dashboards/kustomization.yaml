@@ -1,0 +1,16 @@
+# Grafana 대시보드 JSON을 ConfigMap으로 만든다 (#38)
+# 대시보드를 고칠 때는 JSON 파일을 고치고 다시 적용한다. Grafana UI에서 고친 내용은 파드가 다시 뜨면 사라진다
+#
+# 적용: oc -n team1 apply -k k8s/monitoring/dashboards
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: team1
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    app: studypals-monitoring
+    component: grafana
+configMapGenerator:
+  - name: studypals-grafana-dashboards
+    files:
+      - studypals-overview.json
