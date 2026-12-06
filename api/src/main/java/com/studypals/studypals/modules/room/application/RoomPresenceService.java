@@ -48,6 +48,7 @@ public class RoomPresenceService {
     public static final String CHAT_KEY_PREFIX = "chat:";
     private static final String ROOM_LOCK_PREFIX = "lock:room:";
     private static final long STALE_MILLIS = 20_000L;
+    private static final long LATE_CHAT_MILLIS = 5_000L;
     private static final Set<String> ALLOWED_STATUSES = Set.of("STUDYING", "AWAY", "BREAK", "IDLE");
     private static final String DEFAULT_BOOK_COLOR = "#c8a27a";
     private static final int MAX_DESK_BOOKS = 6;
@@ -64,6 +65,8 @@ public class RoomPresenceService {
     private final RedisTemplate<String, String> redisTemplate;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
+    private final RoomChatMetrics chatMetrics;
+    private final RoomChatTransport chatTransport;
 
     public RoomPresenceService(
             final RoomRepository roomRepository,
@@ -74,7 +77,9 @@ public class RoomPresenceService {
             final LockRedisUtil lockRedisUtil,
             @Qualifier("stringRedisTemplate") final RedisTemplate<String, String> redisTemplate,
             final ObjectMapper objectMapper,
-            final TransactionTemplate transactionTemplate) {
+            final TransactionTemplate transactionTemplate,
+            final RoomChatMetrics chatMetrics,
+            final RoomChatTransport chatTransport) {
         this.roomRepository = roomRepository;
         this.roomConvenience = roomConvenience;
         this.memberConvenience = memberConvenience;
@@ -84,6 +89,8 @@ public class RoomPresenceService {
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
         this.transactionTemplate = transactionTemplate;
+        this.chatMetrics = chatMetrics;
+        this.chatTransport = chatTransport;
     }
 
     public HeartbeatResponse heartbeat(final Long memberId, final Long roomId, final HeartbeatRequest request) {
@@ -136,11 +143,21 @@ public class RoomPresenceService {
 
         final List<MemberPresenceItem> memberItems = toMemberPresenceItems(stateResult.members());
         final StudyRecordResponse me = studyRecordService.getStudyToday(memberId);
-        final List<ChatMessageResponse> chats = readChats(roomId, request.chatAfter());
+        
+        // 웹소켓으로 채팅을 듣는 중이면 하트비트에는 채팅을 싣지 않는다(아주 늦은 것만 보강). 연결이 끊겨 있으면(wsConnected=false)
+        // 폴링으로 되돌아가 모두 받는다.
+        final String transport = chatTransport.current();
+        final boolean viaWebSocket = RoomChatTransport.WEBSOCKET.equals(transport)
+                && Boolean.TRUE.equals(request.wsConnected());
+        final List<ChatMessageResponse> chats = viaWebSocket
+                ? readLateChats(roomId, request.chatAfter())
+                : readChats(roomId, request.chatAfter());
+        chatMetrics.recordDelivered(RoomChatMetrics.TRANSPORT_HTTP, chats.size());
         final RoomItem roomItem = new RoomItem(room.id(), room.name(), room.max(), room.isPrivate(), room.code(),
                 room.isOwner(memberId), room.ownerId());
 
-        return new HeartbeatResponse(roomItem, memberItems, stateResult.seatTaken(), me, chats);
+
+        return new HeartbeatResponse(roomItem, memberItems, stateResult.seatTaken(), me, chats, transport);
     }
 
     @Transactional
@@ -296,6 +313,26 @@ public class RoomPresenceService {
                 .map(t -> colorBySubjectId.getOrDefault(t.subjectId(), DEFAULT_BOOK_COLOR))
                 .limit(MAX_DESK_BOOKS)
                 .toList();
+    }
+
+    /**
+     * 웹소켓으로 듣는 중에도 Pub/Sub이 한 번 놓친 채팅(Redis 순간 오류, 구독 재연결)을 건지는 안전망이다.
+     * 보낸 지 5초가 지났는데도 클라이언트가 못 받은 채팅만 돌려준다. 방금 보낸 채팅은 웹소켓으로 곧 도착하므로
+     * 중복해서 싣지 않는다. 클라이언트는 이미 받은 채팅 id를 기억해 중복을 걸러 낸다.
+     */
+    private List<ChatMessageResponse> readLateChats(final Long roomId, final String chatAfter) {
+        if (chatAfter == null || chatAfter.isBlank()) {
+            return List.of();
+        }
+        final long threshold = System.currentTimeMillis() - LATE_CHAT_MILLIS;
+        return readChats(roomId, chatAfter).stream()
+                .filter(chat -> chat.sentAt() <= threshold)
+                .toList();
+    }
+
+    /** 웹소켓이 연결될 때 놓친 채팅을 이어주는 데 쓴다. chatAfter가 없으면 최근 채팅을 돌려준다. */
+    public List<ChatMessageResponse> readChatsAfter(final Long roomId, final String chatAfter) {
+        return readChats(roomId, chatAfter);
     }
 
     private List<ChatMessageResponse> readChats(final Long roomId, final String chatAfter) {

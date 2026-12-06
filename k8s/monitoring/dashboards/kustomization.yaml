@@ -14,3 +14,5 @@ configMapGenerator:
   - name: studypals-grafana-dashboards
     files:
       - studypals-overview.json
+      - studypals-chat.json
+      - studypals-logs.json

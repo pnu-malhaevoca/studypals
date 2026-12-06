@@ -1,0 +1,1040 @@
+{
+  "uid": "studypals-chat",
+  "title": "studypals 채팅 · 웹소켓",
+  "tags": [
+    "studypals"
+  ],
+  "timezone": "browser",
+  "refresh": "10s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "schemaVersion": 39,
+  "editable": true,
+  "graphTooltip": 1,
+  "templating": {
+    "list": [
+      {
+        "name": "env",
+        "label": "환경",
+        "type": "custom",
+        "query": "team1-prod : studypals-openshift-prod,team1-dev : studypals-openshift-dev",
+        "current": {
+          "text": "team1-prod",
+          "value": "studypals-openshift-prod"
+        },
+        "options": [
+          {
+            "text": "team1-prod",
+            "value": "studypals-openshift-prod",
+            "selected": true
+          },
+          {
+            "text": "team1-dev",
+            "value": "studypals-openshift-dev",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "요약",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "웹소켓 연결 수",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(studypals_room_chat_ws_connections{job=\"studyroom-api\",namespace=\"${env:text}\"}) or vector(0)",
+          "legendFormat": ""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "description": "지금 열려 있는 채팅 웹소켓 연결(api 전체). 전환 스위치가 폴링이면 0이다."
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "채팅 전송 (건/분)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(rate(studypals_room_chat_sent_total{job=\"studyroom-api\",namespace=\"${env:text}\",result=\"success\"}[1m])) * 60 or vector(0)",
+          "legendFormat": ""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "description": "저장에 성공한 채팅(HTTP · 웹소켓 합계)"
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "웹소켓 메시지 (건/초)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(rate(studypals_room_chat_ws_messages_total{job=\"studyroom-api\",namespace=\"${env:text}\"}[1m])) or vector(0)",
+          "legendFormat": ""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "description": "서버가 받은 것과 보낸 것의 합계(ready · ack · chat · ping · pong 포함)"
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "비정상 끊김 (건/분)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(rate(studypals_room_chat_ws_closed_total{job=\"studyroom-api\",namespace=\"${env:text}\",reason=~\"abnormal|slow_consumer|error\"}[5m])) * 60 or vector(0)",
+          "legendFormat": ""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.01
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "description": "닫기 알림 없이 끊김(abnormal) · 못 따라와 서버가 닫음(slow_consumer) · 오류(error). 정상 종료(normal) · 배포 중 서버 종료(server_restart) · 유휴 · 방 나감은 제외한다."
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "핸드셰이크 거절 (건/분)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(rate(studypals_room_chat_ws_handshake_rejected_total{job=\"studyroom-api\",namespace=\"${env:text}\"}[5m])) * 60 or vector(0)",
+          "legendFormat": ""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "description": "연결 시도가 거절된 건수. 전환 스위치가 폴링일 때 남은 탭의 시도(disabled)도 포함된다. 사유별은 아래 패널."
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "api 힙 사용",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(jvm_memory_used_bytes{job=\"studyroom-api\",namespace=\"${env:text}\",area=\"heap\"})",
+          "legendFormat": ""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "description": "api 파드 전체 JVM 힙 사용량 합계"
+    },
+    {
+      "id": 8,
+      "type": "row",
+      "title": "연결",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "웹소켓 연결 수 (파드별)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum by (pod) (studypals_room_chat_ws_connections{job=\"studyroom-api\",namespace=\"${env:text}\"})",
+          "legendFormat": "{{pod}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "연결은 방에 입장한 사람마다 하나다. 파드 사이가 한쪽으로 쏠리는지 본다."
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "연결 열림 · 닫힘 (건/분)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(rate(studypals_room_chat_ws_opened_total{job=\"studyroom-api\",namespace=\"${env:text}\"}[1m])) * 60",
+          "legendFormat": "열림"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum by (reason) (rate(studypals_room_chat_ws_closed_total{job=\"studyroom-api\",namespace=\"${env:text}\"}[1m])) * 60",
+          "legendFormat": "닫힘: {{reason}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "닫힘 사유: normal(정상) · abnormal(알림 없이 끊김) · server_restart(파드 종료 · 배포) · idle_timeout(90초 무응답) · left_room(방에서 나감) · slow_consumer(못 따라옴) · error"
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "연결 유지 시간",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(rate(studypals_room_chat_ws_session_duration_seconds_sum{job=\"studyroom-api\",namespace=\"${env:text}\"}[5m])) / sum(rate(studypals_room_chat_ws_session_duration_seconds_count{job=\"studyroom-api\",namespace=\"${env:text}\"}[5m]))",
+          "legendFormat": "평균"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "max(max_over_time(studypals_room_chat_ws_session_duration_seconds_max{job=\"studyroom-api\",namespace=\"${env:text}\"}[5m]))",
+          "legendFormat": "최대"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "연결이 닫힐 때 기록되므로 최근 5분 안에 닫힌 연결 기준이다. 평균이 짧으면 끊겼다 다시 붙는 일이 잦다는 뜻이다."
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "핸드셰이크 거절 (사유별, 건/분)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum by (reason) (rate(studypals_room_chat_ws_handshake_rejected_total{job=\"studyroom-api\",namespace=\"${env:text}\"}[1m])) * 60",
+          "legendFormat": "{{reason}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "disabled(스위치 폴링) · bad_origin(다른 호스트) · not_in_room(입장 전) · forbidden(권한) · not_found · bad_request"
+    },
+    {
+      "id": 13,
+      "type": "row",
+      "title": "메시지",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "채팅 전송 (전달 방식 · 결과별, 건/분)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum by (transport, result) (rate(studypals_room_chat_sent_total{job=\"studyroom-api\",namespace=\"${env:text}\"}[1m])) * 60",
+          "legendFormat": "{{transport}} / {{result}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "transport: 채팅을 어느 경로로 받았는지(http · websocket). result: success · invalid_text · not_in_room · rate_limited · error"
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "채팅 전달 (수신자에게 내려간 수, 전달 방식별)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 23,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum by (transport) (rate(studypals_room_chat_delivered_total{job=\"studyroom-api\",namespace=\"${env:text}\"}[1m]))",
+          "legendFormat": "{{transport}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "http: 하트비트 응답에 실려 간 채팅(폴링 · 웹소켓 연결 중 늦게 건진 것), websocket: 웹소켓으로 밀어 준 채팅. 전환 스위치를 바꿔 같은 부하에서 비교한다."
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "웹소켓 메시지 (방향 · 종류별, 건/초)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum by (direction, type) (rate(studypals_room_chat_ws_messages_total{job=\"studyroom-api\",namespace=\"${env:text}\"}[1m]))",
+          "legendFormat": "{{direction}} {{type}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "direction: in(서버가 받음) · out(서버가 보냄). type: chat · ack · ready · chats · ping · pong · error · unknown"
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "채팅 메시지 평균 크기 (전달 방식별)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 31,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum by (transport) (rate(studypals_room_chat_message_size_bytes_sum{job=\"studyroom-api\",namespace=\"${env:text}\"}[5m])) / sum by (transport) (rate(studypals_room_chat_message_size_bytes_count{job=\"studyroom-api\",namespace=\"${env:text}\"}[5m]))",
+          "legendFormat": "{{transport}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "저장된 채팅 본문의 UTF-8 바이트 평균(최근 5분)"
+    },
+    {
+      "id": 18,
+      "type": "row",
+      "title": "네트워크",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "웹소켓 송수신 (앱 기준, 초당 바이트)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum by (direction) (rate(studypals_room_chat_ws_bytes_total{job=\"studyroom-api\",namespace=\"${env:text}\"}[1m]))",
+          "legendFormat": "{{direction}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "서버가 웹소켓으로 받은(in) · 보낸(out) 메시지 본문 바이트. 프레임 · TLS 오버헤드는 포함하지 않는다."
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "api · web 파드 네트워크 (플랫폼, 초당 바이트)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${env}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${env}"
+          },
+          "expr": "sum(rate(container_network_receive_bytes_total{pod=~\"studyroom-api-.*\"}[2m]))",
+          "legendFormat": "api 수신"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${env}"
+          },
+          "expr": "sum(rate(container_network_transmit_bytes_total{pod=~\"studyroom-api-.*\"}[2m]))",
+          "legendFormat": "api 송신"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${env}"
+          },
+          "expr": "sum(rate(container_network_receive_bytes_total{pod=~\"studyroom-web-.*\"}[2m]))",
+          "legendFormat": "web 수신"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${env}"
+          },
+          "expr": "sum(rate(container_network_transmit_bytes_total{pod=~\"studyroom-web-.*\"}[2m]))",
+          "legendFormat": "web 송신"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "플랫폼 메트릭(클러스터 모니터링, 데이터소스 OpenShift). 30초 간격. 파드 전체 트래픽이라 채팅 외 요청도 포함한다. 네임스페이스는 데이터소스(OpenShift dev/prod)가 고정하므로 위쪽 \"환경\"을 바꾸면 그 환경만 보인다. 값이 안 나오면 클러스터의 컨테이너 네트워크 지표 이름을 확인한다."
+    },
+    {
+      "id": 21,
+      "type": "row",
+      "title": "메모리 · 스레드",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "api 파드별 메모리 (플랫폼)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${env}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${env}"
+          },
+          "expr": "sum by (pod) (container_memory_working_set_bytes{container!=\"\",pod=~\"studyroom-api-.*\"})",
+          "legendFormat": "{{pod}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "플랫폼 메트릭(데이터소스 OpenShift). 컨테이너가 쓰는 전체 메모리. 네임스페이스는 데이터소스가 고정하므로 위쪽 \"환경\"을 바꾸면 그 환경만 보인다."
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "JVM 힙 사용과 웹소켓 연결 수",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 49,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(jvm_memory_used_bytes{job=\"studyroom-api\",namespace=\"${env:text}\",area=\"heap\"})",
+          "legendFormat": "힙 사용"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(studypals_room_chat_ws_connections{job=\"studyroom-api\",namespace=\"${env:text}\"})",
+          "legendFormat": "웹소켓 연결 수"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "웹소켓 연결 수"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "연결 수(오른쪽 축)가 늘 때 힙(왼쪽 축)이 얼마나 느는지 본다. 연결 하나당 메모리 비용을 가늠하는 용도다."
+    },
+    {
+      "id": 24,
+      "type": "timeseries",
+      "title": "api JVM 스레드",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 49,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum by (pod) (jvm_threads_live_threads{job=\"studyroom-api\",namespace=\"${env:text}\"})",
+          "legendFormat": "{{pod}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "가상 스레드는 포함하지 않는 플랫폼 스레드 수. 연결이 늘어도 이 값이 같이 늘지 않아야 한다."
+    }
+  ]
+}

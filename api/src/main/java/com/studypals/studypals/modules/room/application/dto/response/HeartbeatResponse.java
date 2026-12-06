@@ -14,7 +14,10 @@ public record HeartbeatResponse(
 
         StudyRecordResponse me,
 
-        List<ChatMessageResponse> chats
+        List<ChatMessageResponse> chats,
+
+        // 채팅 전달 방식(websocket · polling). 클라이언트가 이 값을 따라 연결을 맺거나 닫는다.
+        String chatTransport
 ) {
 
     public record PlanBadge(

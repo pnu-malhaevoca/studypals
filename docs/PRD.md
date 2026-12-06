@@ -46,7 +46,7 @@
 | --- | --- |
 | 가입 · 로그인 | 아이디 · 비밀번호로 가입. 비밀번호는 bcrypt 해시, 세션은 HttpOnly 쿠키 기반 JWT(30일) |
 | 공부방 | 공개방 / 비공개방(6자리 코드), 정원 4 · 6 · 8명. 3D 도서관의 빈 자리를 클릭해 앉는다. 만든 사람은 방장(👑)이 되어 목록에서 방 이름 · 정원을 수정하거나 방을 삭제한다 (현재 접속 인원보다 적게는 줄일 수 없고, 삭제하면 방 안 사람은 목록으로 나간다) |
-| 함께 공부 & 채팅 | 브라우저가 3초마다 서버에 하트비트를 보내고, 같은 방 사람들의 자리·상태(공부 중 · 자리 비움 · 휴식 · 대기)와 방 안 채팅(Redis Stream)을 받아 반영한다 |
+| 함께 공부 & 채팅 | 브라우저가 3초마다 서버에 하트비트를 보내고, 같은 방 사람들의 자리·상태(공부 중 · 자리 비움 · 휴식 · 대기)와 방 안 채팅(Redis Stream)을 받아 반영한다. 채팅은 하트비트에 얹어 받거나 웹소켓(Redis Pub/Sub)으로 실시간 전달하며, 서버 스위치로 전환한다 |
 | 자리 감지 | 브라우저가 320×240 저해상도 JPEG를 주기적으로 `vision` 서비스(`/vision/detect`, OpenCV YuNet)에 보내 판정한다. 연속 2번 안 보이면 자리 비움으로 바꾸고 타이머를 멈춘다. 프레임은 메모리에서 판정 후 즉시 폐기하며 저장·로깅하지 않는다 |
 | 공부시간 | 하트비트마다 Redis 해시에 실시간 누적하고, 1분마다 PostgreSQL(`study_*`)에 반영한다. 하루 총합, 과목별, 10분 칸별로 저장 |
 | 플래너 | 과목, 할 일, 데일리 플래너, 시간표, D-DAY. 공부방에서 '지금 하는 일'을 고르면 이름표와 과목별 공부시간에 반영된다 |
@@ -162,7 +162,7 @@ oc rollout restart deploy/studyroom-web deploy/studyroom-api
 - 랭킹 같은 새 학습 기능. 목표 아웃컴과 연결되지 않으면 넣지 않는다
 - 분산 트레이싱(Tempo). 클러스터에 Tempo가 없다 (S2-1). 요청 추적은 JSON 로그 `trace_id`로 한다
 
-**여유가 있을 때만 (P3)**: NetworkPolicy, PostgreSQL·Redis 백업 CronJob, 졸음(`DROWSY`) 판정, WebRTC P2P 캠(및 WebSocket 채팅 이관), 정적 파일 해시 캐시
+**여유가 있을 때만 (P3)**: NetworkPolicy, PostgreSQL·Redis 백업 CronJob, 졸음(`DROWSY`) 판정, WebRTC P2P 캠, 정적 파일 해시 캐시
 
 ---
 
@@ -258,7 +258,7 @@ flowchart LR
 | 좌석 · 상태 무상태화 | **완료** | Redis 방 단위 분산 락(`LockRedisUtil`) + PostgreSQL/Redis 분리 + 1분 Flush | `api` 다중 레플리카, 무중단 |
 | 무중단 종료 · 프로브 | **완료** | `server.shutdown=graceful`, `preStop` sleep, `:8081` startup/readiness/liveness | 배포 중 요청 유실 방지 |
 | 메트릭 엔드포인트 | **완료** | `api`(`/actuator/prometheus`), `vision`(`/metrics`) 노출 | 07 모니터링, M3 · M5 |
-| 방 안 채팅 | **완료** | 3초 하트비트 + Redis Stream(`chat:{roomId}`), 분당 속도 제한 | 소통 기능 추가 (DB 미경유) |
+| 방 안 채팅 | **완료** | 3초 하트비트 + Redis Stream(`chat:{roomId}`), 분당 속도 제한. 웹소켓 전달(Redis Pub/Sub)과 전환 스위치는 #46 | 소통 기능 추가 (DB 미경유) |
 | `/api/version` | **진행** | 이미지 태그와 커밋 SHA 반환 엔드포인트 추가 완료(외부 Route는 차단, 클러스터 내부 호출). k8s 환경변수 주입은 Helm 전환 시(#5) | M1 측정, 대시보드 표시 |
 | JSON 구조화 로그 | **완료** | `api`(Spring Boot 구조화 로그 + Micrometer Tracing trace id) · `vision`(uvicorn 로그 포함) JSON 한 줄 로그(경로, 상태, `latency_ms`, `trace_id`). LokiStack 조회 · 필터는 S3-5 | 08 로깅, M6 |
 | 방 목록 캐시 · keepalive | **예정** | 방 목록 조회 짧은 Redis 캐시, `nginx` `upstream keepalive` | 정각 동시 입실 부하 완화 |
@@ -351,7 +351,7 @@ flowchart LR
 | S3-7 | `vision` 컨테이너 · HPA · 버튼 | **진행** | `vision` 서비스 및 HPA(1~4) 완료. [비전 폭증] 버튼 연동 및 부하 시연 | 01 · 12 | 3 |
 | S3-8 | prod 자동 승격 · 롤백 | 진행 중 (수동 승격 #23 · revert 롤백 #21 확인, 자동 승격 남음) | dev 스모크 테스트 통과 시 prod 반영(M1 10분 이내), revert로 3분 안에 복구(M6) | 06 | 3 |
 | S3-9 | After 측정 · Showcase | 예정 | B1~B4와 같은 시나리오로 M1~M6 측정, Before / After 표 작성 | 측정 | 3 |
-| P3 | 여유가 있을 때 | — | `NetworkPolicy`, PostgreSQL·Redis 백업 CronJob, 졸음(`DROWSY`) 판정, WebRTC P2P 캠(및 WebSocket 채팅 이관), 정적 파일 해시 캐시 | 10 · 11 | — |
+| P3 | 여유가 있을 때 | — | `NetworkPolicy`, PostgreSQL·Redis 백업 CronJob, 졸음(`DROWSY`) 판정, WebRTC P2P 캠, 정적 파일 해시 캐시 | 10 · 11 | — |
 
 ---
 
