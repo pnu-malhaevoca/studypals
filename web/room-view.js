@@ -20,6 +20,7 @@ export function mountRoom(root, ctx, roomId) {
   let me = { totalSec: 0 };
   let syncedAt = 0;
   let scene = null;
+  let sceneSeats = 0;
   let vision = null;
   let inflight = false;
   let pending = false;
@@ -182,11 +183,20 @@ export function mountRoom(root, ctx, roomId) {
       }
       me = res.me;
       syncedAt = performance.now();
-      scene ??= createScene(hud.stage, {
-        seatCount: res.room.max,
-        onSeatClick: (seat) => change({ seat }),
-      });
-      scene.update(res.members, ctx.user.id, true);
+      // 방장이 자리 수를 바꾸면 의자 배치가 달라지므로 장면을 새로 만든다.
+      if (scene && sceneSeats !== res.room.max) {
+        scene.destroy();
+        scene = null;
+      }
+      if (!scene) {
+        sceneSeats = res.room.max;
+        scene = createScene(hud.stage, {
+          seatCount: res.room.max,
+          onSeatClick: (seat) => change({ seat }),
+        });
+      }
+      const members = res.members.map((m) => ({ ...m, owner: m.id === res.room.ownerId }));
+      scene.update(members, ctx.user.id, true);
       hud.setRoom(res.room);
       hud.renderMembers(res.members, ctx.user.id);
       hud.renderControls(state, status());
@@ -195,7 +205,8 @@ export function mountRoom(root, ctx, roomId) {
       followChatTransport(res.chatTransport);
     } catch (err) {
       if (KICK_OUT.includes(err.status)) {
-        toast(err.message);
+        // 방장이 방을 지우면 남은 사람의 하트비트는 404를 받는다.
+        toast(err.status === 404 ? '방이 없어졌어요. 목록으로 돌아가요' : err.message);
         ctx.go('#/rooms');
       } else {
         // 잠깐의 네트워크 오류는 다음 하트비트에서 다시 시도한다. 화면 갱신 중 오류가 조용히 묻히지 않게 남긴다.

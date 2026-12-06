@@ -11,6 +11,7 @@ import com.studypals.studypals.modules.room.application.dto.request.ChatSendRequ
 import com.studypals.studypals.modules.room.application.dto.request.HeartbeatRequest;
 import com.studypals.studypals.modules.room.application.dto.request.JoinByCodeRequest;
 import com.studypals.studypals.modules.room.application.dto.request.RoomCreateRequest;
+import com.studypals.studypals.modules.room.application.dto.request.RoomUpdateRequest;
 import com.studypals.studypals.modules.room.application.dto.response.ChatMessageResponse;
 import com.studypals.studypals.modules.room.application.dto.response.HeartbeatResponse;
 import com.studypals.studypals.modules.room.application.dto.response.RoomListResponse;
@@ -19,7 +20,9 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -46,6 +49,19 @@ public class RoomController {
     public ResponseEntity<RoomResponse> createRoom(@LoginMember final Member member,
                                                    @RequestBody final RoomCreateRequest request) {
         return ResponseEntity.ok(roomCommandService.createRoom(member.getId(), request));
+    }
+
+    @PatchMapping("/{rid}")
+    public ResponseEntity<RoomResponse> updateRoom(@PathVariable final Long rid,
+                                                   @AuthenticationPrincipal final MemberDetails memberDetails,
+                                                   @RequestBody final RoomUpdateRequest request) {
+        return ResponseEntity.ok(roomCommandService.updateRoom(memberDetails.memberId(), rid, request));
+    }
+
+    @DeleteMapping("/{rid}")
+    public ResponseEntity<Map<String, Boolean>> deleteRoom(@PathVariable final Long rid,
+                                                           @AuthenticationPrincipal final MemberDetails memberDetails) {
+        return ResponseEntity.ok(roomCommandService.deleteRoom(memberDetails.memberId(), rid));
     }
 
     @PostMapping("/join-code")

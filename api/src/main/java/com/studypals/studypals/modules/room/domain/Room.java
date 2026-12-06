@@ -66,6 +66,15 @@ public class Room extends BaseEntity {
         return currentCount >= maxMembers;
     }
 
+    public boolean isOwner(final Long memberId) {
+        return ownerId.equals(memberId);
+    }
+
+    public void update(final String name, final Integer maxMembers) {
+        this.name = name;
+        this.maxMembers = maxMembers;
+    }
+
     public void updateLastActiveAt(final LocalDateTime lastActiveAt) {
         this.lastActiveAt = lastActiveAt;
     }

@@ -15,17 +15,19 @@ public record RoomListResponse(
             int max,
             @JsonProperty("private") boolean isPrivate,
             int count,
-            String code
+            String code,
+            @JsonProperty("owner") boolean isOwner
     ) {
 
-        public static RoomListItem of(final RoomSnapshot room, final boolean includeCode) {
+        public static RoomListItem of(final RoomSnapshot room, final boolean includeCode, final Long memberId) {
             return new RoomListItem(
                     room.id(),
                     room.name(),
                     room.max(),
                     room.isPrivate(),
                     room.count(),
-                    includeCode ? room.code() : null
+                    includeCode ? room.code() : null,
+                    room.isOwner(memberId)
             );
         }
     }

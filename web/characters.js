@@ -137,11 +137,11 @@ export function createCharacter(member, { withProps = true } = {}) {
   function drawLabel(m) {
     const plan = m.plan && `${m.plan.name}${m.plan.task ? ` · ${m.plan.task}` : ''}`;
     const studied = m.todaySec != null ? fmtShort(m.todaySec) : '';   // 분 단위라 1분마다만 다시 그린다
-    const key = `${status}|${m.name}|${studied}|${plan}`;
+    const key = `${status}|${m.owner}|${m.name}|${studied}|${plan}`;
     if (key === labelKey) return;
     labelKey = key;
     fill(label,
-      h('span', {}, `${STATUS[status].emoji} ${m.name}`, studied && h('b', { class: 'studied' }, studied)),
+      h('span', {}, `${STATUS[status].emoji} ${m.owner ? '👑 ' : ''}${m.name}`, studied && h('b', { class: 'studied' }, studied)),
       plan && h('small', { class: 'plan', style: `--c:${m.plan.color}` }, h('i', { class: 'dot' }), plan));
   }
 

@@ -143,6 +143,7 @@ public class RoomPresenceService {
 
         final List<MemberPresenceItem> memberItems = toMemberPresenceItems(stateResult.members());
         final StudyRecordResponse me = studyRecordService.getStudyToday(memberId);
+        
         // 웹소켓으로 채팅을 듣는 중이면 하트비트에는 채팅을 싣지 않는다(아주 늦은 것만 보강). 연결이 끊겨 있으면(wsConnected=false)
         // 폴링으로 되돌아가 모두 받는다.
         final String transport = chatTransport.current();
@@ -152,7 +153,9 @@ public class RoomPresenceService {
                 ? readLateChats(roomId, request.chatAfter())
                 : readChats(roomId, request.chatAfter());
         chatMetrics.recordDelivered(RoomChatMetrics.TRANSPORT_HTTP, chats.size());
-        final RoomItem roomItem = new RoomItem(room.id(), room.name(), room.max(), room.isPrivate(), room.code());
+        final RoomItem roomItem = new RoomItem(room.id(), room.name(), room.max(), room.isPrivate(), room.code(),
+                room.isOwner(memberId), room.ownerId());
+
 
         return new HeartbeatResponse(roomItem, memberItems, stateResult.seatTaken(), me, chats, transport);
     }
