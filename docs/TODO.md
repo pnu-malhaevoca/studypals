@@ -220,7 +220,7 @@
   - #48: Loki 데이터소스(`grafana.yaml`)와 "studypals 로그 (에러 · 느린 요청)" 대시보드(`studypals-logs.json`)를 작성했다. 게이트웨이 `logging-loki-gateway-http.openshift-logging.svc:8080`은 `team1` 임시 파드에서 접속(200) 확인, Grafana 전용 ServiceAccount에 dev · prod `cluster-logging-application-view`를 줄 수 있는 것도 `--dry-run=server`로 확인했다. LogQL은 로컬 Loki에 같은 형식의 로그를 넣어 문법과 결과를 확인했다
   - 2026-12-06 클러스터 적용 완료. 로그 라벨 이름 확인됨(`kubernetes_namespace_name` · `kubernetes_pod_name`), 서비스 CA로 TLS 검증 통과, 대시보드 쿼리 `200 ok`. **데이터소스 "Save & test"는 네임스페이스 없는 요청이라 `permission to access this tenant`로 실패하는 것이 정상**이다 (권한이 네임스페이스 안으로 한정)
   - **남은 확인:** vision 로그 조회, `team1-prod` 로그, 5xx · 느린 요청이 실제로 생겼을 때 대시보드 패널에 잡히는지
-  - 필드 이름은 2.1 참고. LogQL 예(OpenShift 로그는 앱 JSON을 `message`에서 한 번 풀어야 한다): `{kubernetes_namespace_name="team1-dev"} | json app="message" | line_format "{{.app}}" | json | status >= 500`, 느린 요청은 `| latency_ms > 500`, 한 요청의 로그 모아보기는 `| trace_id = "<값>"`
+  - 필드 이름은 2.1 참고. LogQL 예(OpenShift 로그는 앱 JSON을 `message`에서 한 번 풀어야 한다): `{kubernetes_namespace_name="team1-dev"} | json app="message" | line_format "{{.app}}" | json | __error__="" | status >= 500` (ERROR 레벨은 라벨 이름 충돌을 피하려고 `| json app_level="level"`로 따로 꺼낸다. 전체 접두사는 `k8s/monitoring/README.md`), 느린 요청은 `| latency_ms > 500`, 한 요청의 로그 모아보기는 `| trace_id = "<값>"`
 
 ---
 
