@@ -215,10 +215,12 @@
 ### 4.3 LokiStack 로그 연동 (`S3-5`) — 팀원C
 - [ ] **로그 수집 확인:** LokiStack에서 `studyroom-api`, `studyroom-vision` JSON 로그 조회 확인
   - 2026-12-02 `team1-dev`의 api 접근 로그가 `| json`으로 `status` · `latency_ms` · `path` · `trace_id` 필드까지 분리되는 것 확인. vision 로그는 아직 확인 안 함
+  - 2026-12-06 Grafana(Loki 데이터소스) Explore에서 `{kubernetes_namespace_name="team1-dev"}`로 api · redis 로그 조회 확인. 앱 JSON이 OpenShift 로그의 `message` 문자열 안에 들어 있어서 한 번 풀어 읽어야 한다 (`k8s/monitoring/README.md`)
 - [ ] **필터 쿼리 저장:** `status>=500`, `latency_ms>500` 지연·에러 필터 쿼리 저장 및 Grafana 대시보드 연결
   - #48: Loki 데이터소스(`grafana.yaml`)와 "studypals 로그 (에러 · 느린 요청)" 대시보드(`studypals-logs.json`)를 작성했다. 게이트웨이 `logging-loki-gateway-http.openshift-logging.svc:8080`은 `team1` 임시 파드에서 접속(200) 확인, Grafana 전용 ServiceAccount에 dev · prod `cluster-logging-application-view`를 줄 수 있는 것도 `--dry-run=server`로 확인했다. LogQL은 로컬 Loki에 같은 형식의 로그를 넣어 문법과 결과를 확인했다
-  - **남은 확인(클러스터 적용 후):** 토큰으로 실제 로그가 읽히는지, 네임스페이스 · 파드 라벨 이름(`kubernetes_namespace_name` · `kubernetes_pod_name` 가정, 다르면 대시보드 변수로 바꾼다), vision 로그 조회, 게이트웨이 인증서가 서비스 CA로 검증되는지
-  - 필드 이름은 2.1 참고. LogQL 예: `| json | status >= 500`, `| json | latency_ms > 500`, 한 요청의 로그 모아보기는 `| json | trace_id = "<값>"`
+  - 2026-12-06 클러스터 적용 완료. 로그 라벨 이름 확인됨(`kubernetes_namespace_name` · `kubernetes_pod_name`), 서비스 CA로 TLS 검증 통과, 대시보드 쿼리 `200 ok`. **데이터소스 "Save & test"는 네임스페이스 없는 요청이라 `permission to access this tenant`로 실패하는 것이 정상**이다 (권한이 네임스페이스 안으로 한정)
+  - **남은 확인:** vision 로그 조회, `team1-prod` 로그, 5xx · 느린 요청이 실제로 생겼을 때 대시보드 패널에 잡히는지
+  - 필드 이름은 2.1 참고. LogQL 예(OpenShift 로그는 앱 JSON을 `message`에서 한 번 풀어야 한다): `{kubernetes_namespace_name="team1-dev"} | json app="message" | line_format "{{.app}}" | json | status >= 500`, 느린 요청은 `| latency_ms > 500`, 한 요청의 로그 모아보기는 `| trace_id = "<값>"`
 
 ---
 
