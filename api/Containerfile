@@ -1,4 +1,8 @@
-FROM registry.access.redhat.com/ubi9/openjdk-21 AS builder
+
+# 임시 고정: latest가 서명 없는 새 이미지로 바뀌어 빌드 서버의 서명 검증이 거부했다 (#43).
+# 영구 방침(날짜 태그 · 다이제스트 고정, 팀 레지스트리 미러링 등)이 정해지면 바꾼다.
+# FROM registry.access.redhat.com/ubi9/openjdk-21 AS builder
+FROM registry.access.redhat.com/ubi9/openjdk-21:1.23 AS builder
 
 WORKDIR /build
 
