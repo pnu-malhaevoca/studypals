@@ -1,5 +1,6 @@
 // 공부방 페이지: 방 목록 · 방 만들기(모달) · 비공개방 코드 입장
-import { get, post } from './api.js';
+import { del, get, patch, post } from './api.js';
+import { openDeleteDialog, openEditDialog } from './room-manage.js';
 import { mountShell } from './shell.js';
 import { h, toast } from './ui.js';
 
@@ -56,7 +57,11 @@ export function mountRooms(root, ctx) {
 
   const roomCard = (r) => h('article', { class: `card room-card${r.count >= r.max ? ' full' : ''}` },
     h('div', { class: 'room-card-top' },
-      h('span', { class: `badge${r.private ? ' private' : ''}` }, r.private ? '비공개' : '공개방')),
+      h('span', { class: `badge${r.private ? ' private' : ''}` }, r.private ? '비공개' : '공개방'),
+      r.owner && h('span', { class: 'badge owner' }, '👑 내 방'),
+      r.owner && h('div', { class: 'card-tools' },
+        h('button', { class: 'icon', title: '방 수정', 'aria-label': `${r.name} 수정`, onClick: () => editRoom(r) }, '✏️'),
+        h('button', { class: 'icon', title: '방 삭제', 'aria-label': `${r.name} 삭제`, onClick: () => deleteRoom(r) }, '🗑'))),
     h('h3', {}, r.name),
     h('div', { class: 'room-occupancy' },
       h('div', { class: 'seats', 'aria-label': `${r.max}자리 중 ${r.count}명 참여 중` },
@@ -66,6 +71,40 @@ export function mountRooms(root, ctx) {
       h('small', {}, r.count >= r.max ? '모든 자리가 찼어요' : r.count ? `${r.max - r.count}자리 남아 있어요` : '첫 번째로 자리를 잡아보세요'),
       h('button', { class: 'btn small', disabled: r.count >= r.max, 'aria-label': `${r.name} 입장`,
         onClick: () => ctx.go(`#/room/${r.id}`) }, r.count >= r.max ? '입장 마감' : '입장하기 ↗')));
+
+  // 카드의 인원은 최대 몇 초 전 값이라, 모달 안내(줄일 수 있는 자리 수 · 나가게 될 인원)를 위해 최신 값을 다시 받는다.
+  async function freshRoom(r) {
+    try {
+      const { rooms } = await get('/rooms');
+      return rooms.find((x) => x.id === r.id) ?? r;
+    } catch {
+      return r;
+    }
+  }
+
+  const editRoom = async (card) => openEditDialog(shell.main, await freshRoom(card), async (body) => {
+    try {
+      await patch(`/rooms/${card.id}`, body);
+      toast('방을 수정했어요');
+    } catch (err) {
+      toast(err.message);
+      if (err.status === 404) loadRooms();   // 그 사이 지워진 방이면 목록에서도 치운다
+      throw err;
+    }
+    loadRooms();
+  });
+
+  const deleteRoom = async (card) => openDeleteDialog(shell.main, await freshRoom(card), async () => {
+    try {
+      await del(`/rooms/${card.id}`);
+      toast('방을 삭제했어요');
+    } catch (err) {
+      toast(err.message);
+      throw err;
+    } finally {
+      loadRooms();
+    }
+  });
 
   const emptyState = () => h('div', { class: 'card empty-state' },
     h('span', { class: 'empty-book', 'aria-hidden': 'true' }),

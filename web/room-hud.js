@@ -10,6 +10,7 @@ function formatChatTime(ts) {
 export function createHud(on) {
   const roomName = h('strong', {});
   const codeBox = h('span', {});
+  let ownerId = null;
   const members = h('ul', { class: 'members' });
   const memberCount = h('span', {}, '0');
   const chatList = h('ul', { class: 'chat-list' });
@@ -117,6 +118,7 @@ export function createHud(on) {
       codeBox.replaceChildren(room.code
         ? h('button', { class: 'badge private', title: '코드 복사', onClick: () => on.copyCode(room.code) }, `🔒 ${room.code}`)
         : h('span', { class: 'badge' }, '공개방'));
+      ownerId = room.ownerId;
     },
 
     renderMembers(list, myId) {
@@ -124,7 +126,7 @@ export function createHud(on) {
       memberCount.textContent = String(list.length);
       members.replaceChildren(...sorted.map((m) => h('li', { class: m.id === myId ? 'me' : '' },
         h('span', { class: 'avatar', style: `--c:${characterOf(m.character).color}` }, characterOf(m.character).emoji),
-        h('div', {}, h('strong', {}, m.name, m.id === myId && ' (나)'),
+        h('div', {}, h('strong', {}, m.id === ownerId && '👑 ', m.name, m.id === myId && ' (나)'),
           h('small', {}, m.seat == null ? '자리 고르는 중' : `${STATUS[m.status].label} · 오늘 ${fmtShort(m.todaySec)}`)),
         h('span', { class: `dot-status ${m.status}` }))));
     },
@@ -134,7 +136,7 @@ export function createHud(on) {
       for (const msg of messages) {
         const item = h('li', { class: `chat-item${msg.memberId === myId ? ' me' : ''}` },
           h('div', { class: 'chat-meta' },
-            h('strong', {}, msg.name),
+            h('strong', {}, msg.memberId === ownerId && '👑 ', msg.name),
             h('small', {}, formatChatTime(msg.sentAt))),
           h('p', { class: 'chat-text' }, msg.text));
         chatList.append(item);
