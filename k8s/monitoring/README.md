@@ -37,9 +37,9 @@ flowchart LR
 | `servicemonitors.yaml` | ServiceMonitor `studyroom-api` · `studyroom-vision` | `team1`에 두고 `namespaceSelector`로 dev · prod를 고른다. 시계열의 `namespace` 라벨로 환경을 구분한다 |
 | `prometheusrule.yaml` | PrometheusRule `studypals-alerts` | `StudypalsApiHigh5xxRate`: api 5xx 비율 1% 초과가 30초 이어지면 알림 (M6) |
 | `alertmanager-email.yaml.example` | AlertmanagerConfig `studypals-email` | 알림 메일 설정 예시. 실제 주소를 채운 복사본은 커밋하지 않는다 |
-| `grafana-platform-rbac.yaml` | ServiceAccount · 토큰 Secret · RoleBinding(`view`) | Grafana가 플랫폼 메트릭을 읽는 전용 계정. dev · prod 읽기 전용 |
-| `grafana.yaml` | ImageStream · ConfigMap · Deployment · Service · Route | Grafana 13.3.2, 데이터소스 4개(Prometheus · Alertmanager · OpenShift dev/prod) |
-| `dashboards/` | ConfigMap `studypals-grafana-dashboards` | "studypals 서비스 현황" 대시보드 JSON (`oc apply -k`) |
+| `grafana-platform-rbac.yaml` | ServiceAccount · 토큰 Secret · RoleBinding(`view` · 로그 읽기) | Grafana가 플랫폼 메트릭과 앱 로그를 읽는 전용 계정. dev · prod 읽기 전용 (`view`, `cluster-logging-application-view`) |
+| `grafana.yaml` | ImageStream · ConfigMap · Deployment · Service · Route | Grafana 13.3.2, 데이터소스 5개(Prometheus · Alertmanager · OpenShift dev/prod · Loki) |
+| `dashboards/` | ConfigMap `studypals-grafana-dashboards` | 대시보드 JSON 3개: "studypals 서비스 현황" · "studypals 채팅 · 웹소켓" · "studypals 로그 (에러 · 느린 요청)" (`oc apply -k`) |
 
 ## 처음 설치
 
@@ -77,6 +77,8 @@ oc -n team1 apply -f k8s/monitoring/grafana.yaml
   oc -n team1 rollout restart deploy/studypals-grafana
   ```
 - **대시보드:** Dashboards → `studypals` → "studypals 서비스 현황". 위쪽 "환경"에서 `team1-prod` / `team1-dev`를 고르면 앱 메트릭과 플랫폼 메트릭이 같이 바뀐다
+- **채팅 · 웹소켓 대시보드:** Dashboards → `studypals` → "studypals 채팅 · 웹소켓". 연결 · 메시지 · 네트워크 · 메모리 패널. 채팅 전달 방식 전환 스위치(`config:chat:transport`)를 바꿔 같은 부하에서 폴링과 웹소켓을 비교한다. 웹소켓 지표는 #46이 배포된 뒤부터 값이 나온다
+- **로그 대시보드:** Dashboards → `studypals` → "studypals 로그 (에러 · 느린 요청)". 위쪽 "환경"에서 네임스페이스를 고른다. 한 요청의 로그는 줄을 펼쳐 `trace_id`를 복사해 변수 `trace_id`에 넣으면 api · vision 로그가 시간순으로 모인다. 로그가 안 나오면 변수 "네임스페이스 라벨" · "파드 라벨"을 `k8s_namespace_name` · `k8s_pod_name`으로 바꿔 본다 (로그 수집 설정에 따라 라벨 이름이 다르다)
 - **알림 확인 · 무음:** Grafana Alerting → Alert groups / Silences에서 데이터소스 `Alertmanager`를 고른다. 부하 테스트나 일부러 에러를 내는 시연 전에는 무음을 걸어 둔다
 
 ## 대시보드 패널
@@ -94,6 +96,28 @@ oc -n team1 apply -f k8s/monitoring/grafana.yaml
 - **Redis 연결 수는 보지 않는다.** Redis 자체 메트릭(`redis_exporter`)이 없다. 필요하면 차트에 사이드카를 붙이는 별도 작업으로 한다.
 - **대시보드 고치기:** Grafana UI에서 고친 내용은 저장되지 않는다(`allowUiUpdates: false`). `dashboards/studypals-overview.json`을 고치고 `oc -n team1 apply -k k8s/monitoring/dashboards`로 적용하면 30초 안에 반영된다.
 
+### 채팅 · 웹소켓 대시보드 (#48)
+
+| 줄 | 패널 | 출처 |
+|---|---|---|
+| 요약 | 웹소켓 연결 수, 채팅 전송, 웹소켓 메시지, 비정상 끊김, 핸드셰이크 거절, api 힙 사용 | Prometheus |
+| 연결 | 연결 수(파드별), 열림 · 닫힘(사유별), 연결 유지 시간, 핸드셰이크 거절(사유별) | Prometheus |
+| 메시지 | 채팅 전송(전달 방식 · 결과별), 채팅 전달(전달 방식별), 웹소켓 메시지(방향 · 종류별), 메시지 평균 크기 | Prometheus |
+| 네트워크 | 웹소켓 송수신 바이트(앱 기준), api · web 파드 네트워크 | Prometheus · 클러스터 모니터링 |
+| 메모리 · 스레드 | api 파드별 메모리, JVM 힙 사용과 연결 수(연결 수는 오른쪽 축), api JVM 스레드 | 클러스터 모니터링 · Prometheus |
+
+- 지표 이름과 태그는 [docs/TODO.md](../../docs/TODO.md) 2.3에 있다. `transport` 태그(`http` · `websocket`)로 폴링과 웹소켓을 같은 패널에서 비교한다.
+- 파드 네트워크는 컨테이너 네트워크 지표(`container_network_*`)를 쓴다. 클러스터에서 값이 나오는지는 적용 후 확인한다.
+
+### 로그 대시보드 (#48)
+
+| 줄 | 패널 | 출처 |
+|---|---|---|
+| 요약 | api 5xx, 느린 요청(500ms 초과), ERROR 로그, vision 5xx · 느린 요청 건수 (선택한 시간 범위) | Loki |
+| 추이 | api 5xx · 느린 요청 건수(분당) | Loki |
+| 로그 | api 5xx, 느린 요청, ERROR 레벨, vision 5xx · 느린 요청 | Loki |
+| 한 요청 따라가기 | `trace_id`로 api · vision 로그 모아 보기 | Loki |
+
 ## 플랫폼 메트릭 연결 방식
 
 파드 수 · HPA · 컨테이너 CPU/메모리는 클러스터 모니터링이 모으는 플랫폼 메트릭이라 우리 Prometheus에는 없다. Grafana가 클러스터 모니터링의 `thanos-querier` 네임스페이스 조회 포트(`:9092`)에 직접 질의한다.
@@ -102,6 +126,21 @@ oc -n team1 apply -f k8s/monitoring/grafana.yaml
 - 토큰은 Grafana 전용 ServiceAccount `studypals-grafana-platform`의 만료 없는 토큰이다. 권한은 dev · prod `view`뿐이다. 필요 없어지면 `oc -n team1 delete secret studypals-grafana-platform-token`으로 바로 무효가 된다.
 - TLS는 OpenShift가 네임스페이스마다 넣어 주는 서비스 CA(`openshift-service-ca.crt`)로 검증한다.
 - 대시보드 변수 `env`는 표시값(text)이 네임스페이스, 실제 값(value)이 플랫폼 데이터소스 uid다. 앱 쿼리는 `${env:text}`, 플랫폼 패널의 데이터소스는 `${env}`를 쓴다.
+
+## 로그(Loki) 연결 방식
+
+앱 로그는 OpenShift Logging의 LokiStack이 모은다. Grafana가 그 게이트웨이(`logging-loki-gateway-http.openshift-logging.svc:8080`)의 `application` 테넌트에 직접 질의한다.
+
+- 토큰은 플랫폼 메트릭과 같은 ServiceAccount(`studypals-grafana-platform`)를 쓴다. 그 계정에 dev · prod `cluster-logging-application-view`를 더해서 해당 네임스페이스의 앱 로그만 읽는다 (읽기 전용).
+- TLS는 서비스 CA로 검증한다. 데이터소스는 하나이고, 네임스페이스는 쿼리의 라벨로 고른다.
+- 게이트웨이 접속은 `team1`의 임시 파드에서 확인했다(2026-12-06, HTTP 200). 토큰으로 실제 로그가 읽히는지와 라벨 이름은 적용 후 Grafana Explore에서 확인한다.
+- 이미 설치한 환경에 이 변경을 적용하는 순서 (데이터소스는 Grafana 파드가 다시 떠야 읽는다):
+  ```bash
+  oc apply -f k8s/monitoring/grafana-platform-rbac.yaml
+  oc -n team1 apply -f k8s/monitoring/grafana.yaml
+  oc -n team1 apply -k k8s/monitoring/dashboards
+  oc -n team1 rollout restart deploy/studypals-grafana
+  ```
 
 ## 알림 (M6)
 
