@@ -1,4 +1,5 @@
 """Offline chart contracts. Run: python -m unittest discover -s tests/helm -v."""
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -52,6 +53,7 @@ class ChartTest(unittest.TestCase):
                     ("PersistentVolumeClaim", "studyroom-postgres-data"),
                     ("PersistentVolumeClaim", "studyroom-redis-data"),
                     ("HorizontalPodAutoscaler", "studyroom-vision"),
+                    ("HorizontalPodAutoscaler", "studyroom-api"),
                     ("PodDisruptionBudget", "studyroom-api"),
                 }
                 self.assertEqual(set(objects), expected)
@@ -119,19 +121,29 @@ class ChartTest(unittest.TestCase):
                 self.assertRegex(container(objects, component)["image"], r":[0-9a-f]{7,40}$")
 
     def test_pdb_rejects_settings_that_block_all_disruptions(self):
-        for overrides in (("api.replicas=1",), ("api.pdb.minAvailable=2",)):
+        with_hpa = "api.pdb.minAvailable must be less than api.autoscaling.minReplicas"
+        without_hpa = "api.pdb.minAvailable must be less than api.replicas"
+        cases = (
+            (("api.autoscaling.minReplicas=1",), with_hpa),
+            (("api.pdb.minAvailable=2",), with_hpa),
+            (("api.autoscaling.enabled=false", "api.replicas=1"), without_hpa),
+            (("api.autoscaling.enabled=false", "api.pdb.minAvailable=2"), without_hpa),
+        )
+        for overrides, message in cases:
             with self.subTest(overrides=overrides):
                 with self.assertRaises(subprocess.CalledProcessError) as caught:
                     render("dev", *overrides)
-                self.assertIn("api.pdb.minAvailable must be less than api.replicas", caught.exception.stderr)
+                self.assertIn(message, caught.exception.stderr)
+        # While the HPA owns the replica count, api.replicas is not used.
+        self.assertIn(("PodDisruptionBudget", "studyroom-api"), render("dev", "api.replicas=1"))
         for value in ("-1", "50%"):
             with self.subTest(minAvailable=value):
                 with self.assertRaises(subprocess.CalledProcessError) as caught:
                     render("dev", f"api.pdb.minAvailable={value}")
                 self.assertIn("api.pdb.minAvailable must be a non-negative integer", caught.exception.stderr)
-        objects = render("dev", "api.replicas=1", "api.pdb.minAvailable=0")
+        objects = render("dev", "api.autoscaling.enabled=false", "api.replicas=1", "api.pdb.minAvailable=0")
         self.assertEqual(objects[("PodDisruptionBudget", "studyroom-api")]["spec"]["minAvailable"], 0)
-        objects = render("dev", "api.replicas=1", "api.pdb.enabled=false")
+        objects = render("dev", "api.autoscaling.minReplicas=1", "api.pdb.enabled=false")
         self.assertNotIn(("PodDisruptionBudget", "studyroom-api"), objects)
 
     def test_redis_probe_does_not_put_password_in_cli_arguments(self):
@@ -197,16 +209,64 @@ class ChartTest(unittest.TestCase):
             self.assertNotIn("runAsUser", security)
 
     def test_autoscaling_controls_replica_ownership(self):
-        objects = render()
-        self.assertNotIn("replicas", objects[("Deployment", "studyroom-vision")]["spec"])
-        hpa = objects[("HorizontalPodAutoscaler", "studyroom-vision")]["spec"]
-        self.assertEqual(hpa["scaleTargetRef"]["name"], "studyroom-vision")
-        self.assertEqual((hpa["minReplicas"], hpa["maxReplicas"]), (1, 4))
-        objects = render("dev", "vision.autoscaling.enabled=false", "vision.replicas=2", "route.enabled=false", "api.pdb.enabled=false")
-        self.assertNotIn(("HorizontalPodAutoscaler", "studyroom-vision"), objects)
+        for environment in ("dev", "prod"):
+            objects = render(environment)
+            for name, bounds in (("vision", (1, 4)), ("api", (2, 8))):
+                with self.subTest(environment=environment, component=name):
+                    # Without spec.replicas, Argo CD sync does not undo the HPA's scaling.
+                    self.assertNotIn("replicas", objects[("Deployment", f"studyroom-{name}")]["spec"])
+                    hpa = objects[("HorizontalPodAutoscaler", f"studyroom-{name}")]["spec"]
+                    self.assertEqual(hpa["scaleTargetRef"]["name"], f"studyroom-{name}")
+                    self.assertEqual((hpa["minReplicas"], hpa["maxReplicas"]), bounds)
+                    self.assertEqual(hpa["metrics"][0]["resource"]["name"], "cpu")
+                    self.assertEqual(hpa["metrics"][0]["resource"]["target"]["averageUtilization"], 70)
+        objects = render(
+            "dev", "vision.autoscaling.enabled=false", "vision.replicas=2",
+            "api.autoscaling.enabled=false", "api.replicas=3", "route.enabled=false", "api.pdb.enabled=false",
+        )
+        for name, replicas in (("vision", 2), ("api", 3)):
+            with self.subTest(component=name, autoscaling=False):
+                self.assertNotIn(("HorizontalPodAutoscaler", f"studyroom-{name}"), objects)
+                self.assertEqual(objects[("Deployment", f"studyroom-{name}")]["spec"]["replicas"], replicas)
         self.assertNotIn(("Route", "studyroom"), objects)
         self.assertNotIn(("PodDisruptionBudget", "studyroom-api"), objects)
-        self.assertEqual(objects[("Deployment", "studyroom-vision")]["spec"]["replicas"], 2)
+
+    def test_api_autoscaling_rejects_invalid_bounds(self):
+        not_integer = "api.autoscaling.minReplicas and api.autoscaling.maxReplicas must be integers"
+        out_of_order = "api.autoscaling requires 1 <= minReplicas <= maxReplicas"
+        cases = (
+            ("api.autoscaling.minReplicas=abc", not_integer),
+            ("api.autoscaling.maxReplicas=2.5", not_integer),
+            ("api.autoscaling.minReplicas=0", out_of_order),
+            ("api.autoscaling.minReplicas=9", out_of_order),
+        )
+        for override, message in cases:
+            with self.subTest(override=override):
+                with self.assertRaises(subprocess.CalledProcessError) as caught:
+                    # PDB off so its minReplicas check cannot fail first.
+                    render("dev", "api.pdb.enabled=false", override)
+                self.assertIn(message, caught.exception.stderr)
+        hpa = render("dev", "api.autoscaling.minReplicas=3", "api.autoscaling.maxReplicas=3")[("HorizontalPodAutoscaler", "studyroom-api")]
+        self.assertEqual((hpa["spec"]["minReplicas"], hpa["spec"]["maxReplicas"]), (3, 3))
+
+    def test_api_autoscaling_fits_postgres_connection_budget(self):
+        # Each API pod opens up to maximum-pool-size connections. At maxReplicas a rolling update
+        # adds maxSurge more pods. PostgreSQL keeps 3 of max_connections (sclorg image default 100)
+        # for superusers (superuser_reserved_connections). Terminating pods are not counted: in dev a
+        # terminating pod released its pool in ~6s, before the next surge pod opened one (~12s) (#36).
+        config = yaml.safe_load((ROOT / "api/src/main/resources/application.yml").read_text(encoding="utf-8"))
+        pool = config["spring"]["datasource"]["hikari"]["maximum-pool-size"]
+        for environment in ("dev", "prod"):
+            with self.subTest(environment=environment):
+                objects = render(environment)
+                postgres_env = {entry["name"]: entry.get("value") for entry in container(objects, "postgres")["env"]}
+                max_connections = int(postgres_env.get("POSTGRESQL_MAX_CONNECTIONS", 100))
+                max_replicas = objects[("HorizontalPodAutoscaler", "studyroom-api")]["spec"]["maxReplicas"]
+                surge = objects[("Deployment", "studyroom-api")]["spec"]["strategy"]["rollingUpdate"]["maxSurge"]
+                if isinstance(surge, str) and surge.endswith("%"):
+                    # Kubernetes rounds a percentage maxSurge up.
+                    surge = math.ceil(max_replicas * int(surge[:-1]) / 100)
+                self.assertLessEqual((max_replicas + surge) * pool, max_connections - 3)
 
     def test_environment_overrides(self):
         objects = render("prod", "route.host=studypals.example.com", "web.image.tag=abcdef1", "api.resources.requests.cpu=500m")

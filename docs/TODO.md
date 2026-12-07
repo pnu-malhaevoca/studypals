@@ -194,8 +194,18 @@
 ## 4. 오토스케일링 · 모니터링 · 로깅 (Sprint 3) — 팀원C
 
 ### 4.1 `api` HPA 및 DB 커넥션 보호 (`S3-3`) — 팀원C
-- [ ] **`api` HPA 추가:** Helm 차트에 `studyroom-api` HPA 작성 (`minReplicas: 2`, `maxReplicas: 8`, CPU 평균 사용률 기준)
-- [ ] **커넥션 한도 검증:** 최대 8파드 × HikariCP 풀 10개 = 80 커넥션으로 PostgreSQL `max_connections`(100) 이내 유지 확인
+- [ ] **`api` HPA 추가 (#35):** Helm 차트에 `studyroom-api` HPA 작성 (`minReplicas: 2`, `maxReplicas: 8`, CPU 평균 사용률 기준)
+  - [x] 차트 작성: `templates/api-hpa.yaml` (CPU 70%, vision과 같은 기준). HPA를 켜면 Deployment에 `replicas`를 쓰지 않고, PDB `minAvailable` 검증은 `minReplicas` 기준으로 한다
+  - [x] 커넥션 한도 테스트: `(maxReplicas 8 + maxSurge 1) × HikariCP 10 = 90 ≤ 97`(`max_connections` 100 − 관리자 예약 3)을 Helm 테스트로 막는다. 실측은 #36
+  - [ ] 머지 후 dev · prod에서 `oc get hpa`로 지표(TARGETS)가 잡히는지, 부하 때 늘고 끝나면 줄어드는지, 8파드일 때 DB 커넥션이 80개인지(#36) 확인
+  - 처음 반영될 때 Deployment에서 `replicas`가 빠지며 api가 한 번 1개로 줄었다가 HPA가 2개로 되돌린다. 부하 시연 중에는 머지하지 않는다
+- [x] **커넥션 한도 검증 (#36):** 최대 8파드 × HikariCP 풀 10개 = 80 커넥션으로 PostgreSQL `max_connections`(100) 이내 유지 확인
+  - 결과 (2026-12-02, dev 실측): `max_connections` 100, `superuser_reserved_connections` 3 → 앱 한도 97. 풀이 최소 = 최대 = 10이라 파드마다 요청이 없어도 정확히 10개를 잡는다 (2파드 20개). 8파드면 80개, 8파드에서 배포하면 90개
+  - 롤링 재시작(`oc rollout restart`) 중 최댓값은 `(파드 수 + 1) × 10`이었다. 종료 중인 파드는 약 6초(`preStop` 5초 + 종료) 만에 커넥션을 반납하고, 다음 새 파드는 생성 후 약 12초 뒤에 커넥션을 열어 겹치지 않았다. 커넥션 획득 에러 0건
+  - 부하 중에는 처리 중인 요청 때문에 종료가 길어질 수 있다 (graceful shutdown 최대 20초). 시연 3단계(부하 중 배포)에서 `hikaricp_connections_timeout_total`과 PostgreSQL `too many clients` 로그도 같이 본다
+  - `/actuator/prometheus`에 `hikaricp_connections_active` · `_idle` · `_pending` · `_max` · `_timeout_total`이 나온다 (4.2 Grafana 패널용)
+  - PostgreSQL 메모리: 놀 때 커넥션 하나에 약 1.5MB라 90개여도 `shared_buffers` 128MB를 더해 512Mi 한도의 절반 정도
+  - 확인 쿼리: `oc exec <postgres 파드> -- psql -c "select count(*) from pg_stat_activity where application_name = 'PostgreSQL JDBC Driver'"`
 
 ### 4.2 Prometheus · Grafana 대시보드 및 알림 (`S3-4`) — 팀원C
 매니페스트와 사용법은 [k8s/monitoring/README.md](../k8s/monitoring/README.md) (#38). 저장소는 컨테이너 안(Prometheus `emptyDir`, Grafana 내장 SQLite)으로 정했고, 파드가 다시 뜨면 메트릭 이력이 사라지므로 측정 결과는 문서로 옮긴다.
