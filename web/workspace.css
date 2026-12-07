@@ -39,10 +39,14 @@ body:has(.auth-page) { background: #12131c; }
 :is(.auth-page, .app-header, .page) .btn.primary { background: var(--leaf); border-color: var(--leaf); box-shadow: none; }
 :is(.auth-page, .app-header, .page) .btn.primary:hover:enabled { background: var(--leaf-dark); }
 :is(.auth-page, .app-header, .page) .btn:active { transform: none; box-shadow: none; }
+:is(.auth-page, .app-header, .page) .btn.danger { background: #b3261e; border-color: #b3261e; color: #fff; }
+:is(.auth-page, .app-header, .page) .btn.danger:hover:enabled { background: #8f1d17; border-color: #8f1d17; }
+:is(.auth-page, .app-header, .page) .card-tools .icon[aria-label$='삭제']:hover { background: #fbe4e1; }
 :is(.auth-page, .app-header, .page) .btn.small { padding: 7px 12px; font-size: 12px; }
 :is(.auth-page, .app-header, .page) .btn.ghost { border-width: 1px; background: transparent; }
 :is(.auth-page, .app-header, .page) .icon:hover { background: #eeefe7; }
 :is(.auth-page, .app-header, .page) .badge { background: #edf0e7; color: #52614f; font-size: 11px; padding: 3px 9px; border-radius: 3px; }
+:is(.auth-page, .app-header, .page) .badge.owner { background: #f6ecd0; color: #7a5a12; }
 :is(.auth-page, .app-header, .page) .badge.private { background: #f1e9de; color: #855e37; cursor: default; }
 :is(.auth-page, .app-header, .page) .seg { padding: 8px 20px; border-width: 1px; border-radius: 4px; font-size: 13px; }
 :is(.auth-page, .app-header, .page) .seg.on { background: #e9eee5; color: var(--leaf-dark); }

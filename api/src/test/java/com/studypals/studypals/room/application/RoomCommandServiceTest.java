@@ -1,7 +1,9 @@
 package com.studypals.studypals.room.application;
 
+import static com.studypals.studypals.modules.room.exception.RoomExceptionType.FORBIDDEN_NOT_OWNER;
 import static com.studypals.studypals.modules.room.exception.RoomExceptionType.INVALID_MAX_MEMBERS;
 import static com.studypals.studypals.modules.room.exception.RoomExceptionType.JOIN_CODE_RATE_LIMITED;
+import static com.studypals.studypals.modules.room.exception.RoomExceptionType.MAX_BELOW_CURRENT_MEMBERS;
 import static com.studypals.studypals.modules.room.exception.RoomExceptionType.NOT_FOUND_ROOM_BY_CODE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -9,13 +11,16 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import com.studypals.studypals.global.util.RateLimitRedisUtil;
 import com.studypals.studypals.modules.room.application.RoomCommandService;
+import com.studypals.studypals.modules.room.application.RoomPresenceService;
 import com.studypals.studypals.modules.room.application.convenience.RoomConvenience;
 import com.studypals.studypals.modules.room.application.dto.request.JoinByCodeRequest;
 import com.studypals.studypals.modules.room.application.dto.request.RoomCreateRequest;
+import com.studypals.studypals.modules.room.application.dto.request.RoomUpdateRequest;
 import com.studypals.studypals.modules.room.application.dto.response.RoomResponse;
 import com.studypals.studypals.modules.room.domain.Room;
 import com.studypals.studypals.modules.room.domain.RoomAccess;
@@ -46,6 +51,9 @@ class RoomCommandServiceTest {
 
     @Mock
     private RoomConvenience roomConvenience;
+
+    @Mock
+    private RoomPresenceService roomPresenceService;
 
     @Mock
     private RateLimitRedisUtil rateLimitRedisUtil;
@@ -123,5 +131,72 @@ class RoomCommandServiceTest {
         assertThatThrownBy(() -> roomCommandService.joinByCode(1L, new JoinByCodeRequest("ZZZ999")))
                 .isInstanceOf(RoomException.class)
                 .hasMessage(NOT_FOUND_ROOM_BY_CODE.errorMessage());
+    }
+
+    @Test
+    @DisplayName("[성공] 방장이 방을 수정하면 이름과 정원이 바뀌고 방 캐시와 목록 캐시를 갱신한다.")
+    void 방장이_방을_수정하면_이름과_정원이_바뀌고_캐시를_갱신한다() {
+        final Room room = RoomFixture.createPublicRoom(10L, 1L);
+        given(roomConvenience.getValidateExistRoom(10L)).willReturn(room);
+        given(roomPresenceService.getActiveMemberCount(10L)).willReturn(2);
+
+        final RoomResponse response = roomCommandService.updateRoom(1L, 10L, new RoomUpdateRequest("새 이름", 6));
+
+        assertThat(response.room().name()).isEqualTo("새 이름");
+        assertThat(response.room().max()).isEqualTo(6);
+        verify(roomConvenience).cacheRoom(room);
+        verify(roomConvenience).evictRoomListCache();
+    }
+
+    @Test
+    @DisplayName("[실패] 방장이 아니면 방을 수정할 수 없다.")
+    void 방장이_아니면_방을_수정할_수_없다() {
+        final Room room = RoomFixture.createPublicRoom(10L, 1L);
+        given(roomConvenience.getValidateExistRoom(10L)).willReturn(room);
+
+        assertThatThrownBy(() -> roomCommandService.updateRoom(2L, 10L, new RoomUpdateRequest("새 이름", 6)))
+                .isInstanceOf(RoomException.class)
+                .hasMessage(FORBIDDEN_NOT_OWNER.errorMessage());
+        verify(roomConvenience, never()).cacheRoom(any(Room.class));
+    }
+
+    @Test
+    @DisplayName("[실패] 현재 접속 인원보다 적게 정원을 줄일 수 없다.")
+    void 현재_접속_인원보다_적게_정원을_줄일_수_없다() {
+        final Room room = RoomFixture.createPublicRoom(10L, 1L);
+        given(roomConvenience.getValidateExistRoom(10L)).willReturn(room);
+        given(roomPresenceService.getActiveMemberCount(10L)).willReturn(5);
+
+        assertThatThrownBy(() -> roomCommandService.updateRoom(1L, 10L, new RoomUpdateRequest("새 이름", 4)))
+                .isInstanceOf(RoomException.class)
+                .hasMessage(MAX_BELOW_CURRENT_MEMBERS.errorMessage());
+    }
+
+    @Test
+    @DisplayName("[성공] 방장이 방을 삭제하면 접근 권한, 방 캐시, 접속자와 채팅, 방 목록 캐시를 정리한다.")
+    void 방장이_방을_삭제하면_관련_데이터를_정리한다() {
+        final Room room = RoomFixture.createPublicRoom(10L, 1L);
+        given(roomConvenience.getValidateExistRoom(10L)).willReturn(room);
+
+        final Map<String, Boolean> result = roomCommandService.deleteRoom(1L, 10L);
+
+        assertThat(result).containsEntry("deleted", true);
+        verify(roomAccessRepository).deleteAllByRoomId(10L);
+        verify(roomRepository).delete(room);
+        verify(roomConvenience).evictRoomCache(10L);
+        verify(roomConvenience).deleteRoomRealtimeData(10L);
+        verify(roomConvenience).evictRoomListCache();
+    }
+
+    @Test
+    @DisplayName("[실패] 방장이 아니면 방을 삭제할 수 없다.")
+    void 방장이_아니면_방을_삭제할_수_없다() {
+        final Room room = RoomFixture.createPublicRoom(10L, 1L);
+        given(roomConvenience.getValidateExistRoom(10L)).willReturn(room);
+
+        assertThatThrownBy(() -> roomCommandService.deleteRoom(2L, 10L))
+                .isInstanceOf(RoomException.class)
+                .hasMessage(FORBIDDEN_NOT_OWNER.errorMessage());
+        verify(roomRepository, never()).delete(any(Room.class));
     }
 }

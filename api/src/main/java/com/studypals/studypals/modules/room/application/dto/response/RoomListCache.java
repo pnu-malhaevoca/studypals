@@ -23,8 +23,14 @@ public record RoomListCache(
 
             String code,
 
-            int count
+            int count,
+
+            Long ownerId
     ) {
+
+        public boolean isOwner(final Long memberId) {
+            return memberId != null && memberId.equals(ownerId);
+        }
 
         public static RoomSnapshot of(final Room room, final int count) {
             return new RoomSnapshot(
@@ -33,7 +39,8 @@ public record RoomListCache(
                     room.getMaxMembers(),
                     room.isPrivate(),
                     room.getCode(),
-                    count
+                    count,
+                    room.getOwnerId()
             );
         }
     }

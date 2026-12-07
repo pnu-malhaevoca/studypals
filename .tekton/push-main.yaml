@@ -1,0 +1,252 @@
+# main 머지 파이프라인 (S2-5): main에 앱 코드가 머지되면 이미지를 커밋 SHA 태그로 빌드 · push하고,
+# values-dev.yaml 태그를 바꾸는 deploy 커밋을 main에 바로 올린다. Argo CD가 그 커밋을 보고 dev에 반영한다.
+# 연결 방법 · 직접 실행은 .tekton/README.md 참고.
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: studypals-main
+  annotations:
+    pipelinesascode.tekton.dev/on-event: "[push]"
+    pipelinesascode.tekton.dev/on-target-branch: "[main]"
+    # 앱 코드가 바뀐 push에만 돈다. deploy 커밋 · Release/ 머지(charts/만 바뀜)와 문서 머지는 걸리지 않아
+    # 이 파이프라인이 올린 deploy 커밋이 다시 이 파이프라인을 부르는 일이 없다.
+    pipelinesascode.tekton.dev/on-path-change: "[api/***, vision/***, web/***]"
+    # 머지가 연달아 오면 이전 실행은 취소한다. 옛 실행이 나중에 끝나 새 태그를 덮어쓰는 것도 막는다.
+    pipelinesascode.tekton.dev/cancel-in-progress: "true"
+    pipelinesascode.tekton.dev/max-keep-runs: "5"
+spec:
+  params:
+    - name: repo_url
+      value: "{{ repo_url }}"
+    - name: revision
+      value: "{{ revision }}"
+  timeouts:
+    pipeline: 45m
+  taskRunTemplate:
+    serviceAccountName: pipeline
+  workspaces:
+    - name: source
+      volumeClaimTemplate:
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 1Gi
+    # GitHub Deploy key (쓰기). main 보호 규칙을 우회할 수 있는 건 Deploy key뿐이다 (CONTRIBUTING 5장).
+    - name: deploy-key
+      secret:
+        secretName: studypals-deploy-key
+  pipelineSpec:
+    params:
+      - name: repo_url
+      - name: revision
+    workspaces:
+      - name: source
+      - name: deploy-key
+    tasks:
+      - name: fetch-repository
+        taskRef:
+          resolver: cluster
+          params:
+            - name: kind
+              value: task
+            - name: name
+              value: git-clone
+            - name: namespace
+              value: openshift-pipelines
+        params:
+          - name: URL
+            value: $(params.repo_url)
+          - name: REVISION
+            value: $(params.revision)
+        workspaces:
+          - name: output
+            workspace: source
+
+      # 이미지 태그는 커밋 SHA 앞 7자리 (기존 태그 · Release/ 브랜치 이름과 같은 형식).
+      - name: version
+        params:
+          - name: revision
+            value: $(params.revision)
+        taskSpec:
+          params:
+            - name: revision
+          results:
+            - name: tag
+          steps:
+            - name: short-sha
+              image: registry.access.redhat.com/ubi9/ubi-minimal
+              computeResources:
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+                limits:
+                  memory: 64Mi
+              env:
+                - name: REVISION
+                  value: $(params.revision)
+              script: |
+                #!/usr/bin/env bash
+                set -eu
+                printf '%s' "${REVISION:0:7}" | tee "$(results.tag.path)"
+
+      # 바뀐 서비스만이 아니라 세 이미지를 모두 같은 태그로 빌드한다.
+      # web만 고쳐도 /api/version이 새 태그를 돌려줘야 대시보드 버전 표시와 M1 측정이 맞는다.
+      - name: api-build
+        runAfter: ["fetch-repository"]
+        taskRef:
+          resolver: cluster
+          params:
+            - name: kind
+              value: task
+            - name: name
+              value: buildah
+            - name: namespace
+              value: openshift-pipelines
+        params:
+          - name: IMAGE
+            value: image-registry.openshift-image-registry.svc:5000/team1/studypals-api:$(tasks.version.results.tag)
+          - name: CONTEXT
+            value: ./api
+          - name: DOCKERFILE
+            value: ./api/Containerfile
+        workspaces:
+          - name: source
+            workspace: source
+
+      - name: vision-build
+        runAfter: ["fetch-repository"]
+        taskRef:
+          resolver: cluster
+          params:
+            - name: kind
+              value: task
+            - name: name
+              value: buildah
+            - name: namespace
+              value: openshift-pipelines
+        params:
+          - name: IMAGE
+            value: image-registry.openshift-image-registry.svc:5000/team1/studypals-vision:$(tasks.version.results.tag)
+          - name: CONTEXT
+            value: ./vision
+          - name: DOCKERFILE
+            value: ./vision/Containerfile
+        workspaces:
+          - name: source
+            workspace: source
+
+      - name: web-build
+        runAfter: ["fetch-repository"]
+        taskRef:
+          resolver: cluster
+          params:
+            - name: kind
+              value: task
+            - name: name
+              value: buildah
+            - name: namespace
+              value: openshift-pipelines
+        params:
+          - name: IMAGE
+            value: image-registry.openshift-image-registry.svc:5000/team1/studypals-web:$(tasks.version.results.tag)
+          - name: CONTEXT
+            value: ./web
+          - name: DOCKERFILE
+            value: ./web/Containerfile
+        workspaces:
+          - name: source
+            workspace: source
+
+      # 세 이미지가 모두 올라간 뒤에만 dev 태그를 바꾼다.
+      - name: update-dev-values
+        runAfter: ["api-build", "vision-build", "web-build"]
+        params:
+          - name: tag
+            value: $(tasks.version.results.tag)
+          - name: revision
+            value: $(params.revision)
+          - name: committed_at
+            value: $(tasks.fetch-repository.results.COMMITTER_DATE)
+        workspaces:
+          - name: deploy-key
+            workspace: deploy-key
+        taskSpec:
+          params:
+            - name: tag
+            - name: revision
+            - name: committed_at
+          workspaces:
+            - name: deploy-key
+              readOnly: true
+          steps:
+            - name: commit-and-push
+              image: registry.access.redhat.com/ubi9/python-312
+              computeResources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              env:
+                - name: TAG
+                  value: $(params.tag)
+                - name: REVISION
+                  value: $(params.revision)
+                - name: COMMITTED_AT
+                  value: $(params.committed_at)
+                - name: KEY_DIR
+                  value: $(workspaces.deploy-key.path)
+              script: |
+                #!/usr/bin/env bash
+                set -euo pipefail
+                REPO=git@github.com:pnu-malhaevoca/studypals.git
+                VALUES=charts/studypals/values-dev.yaml
+
+                # 임의 UID에는 passwd 항목이 없어 ssh가 "No user exists"로 멈춘다. nss_wrapper로 임시 항목을 준다.
+                export HOME=/tmp/ci-home
+                mkdir -p "$HOME/.ssh"
+                cp /etc/passwd /tmp/passwd
+                echo "studypals-ci:x:$(id -u):0:studypals-ci:$HOME:/bin/bash" >> /tmp/passwd
+                export LD_PRELOAD=libnss_wrapper.so NSS_WRAPPER_PASSWD=/tmp/passwd NSS_WRAPPER_GROUP=/etc/group
+
+                # Secret 파일은 권한이 넓어 ssh가 거부하므로 600으로 복사한다.
+                install -m 600 "$KEY_DIR/id_ed25519" "$HOME/.ssh/id_ed25519"
+                install -m 644 "$KEY_DIR/known_hosts" "$HOME/.ssh/known_hosts"
+                export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes"
+                git config --global user.name studypals-ci
+                git config --global user.email ci@studypals.invalid
+
+                merged_at=$(date -u -d "@$COMMITTED_AT" +%Y-%m-%dT%H:%M:%SZ)
+                printf 'deploy : dev 이미지 태그 %s\n\nSource-Commit: %s\nSource-Committed-At: %s\n' \
+                  "$TAG" "$REVISION" "$merged_at" > /tmp/commit-msg
+
+                git clone --quiet --depth 1 --branch main "$REPO" /tmp/repo
+                cd /tmp/repo
+                for attempt in 1 2 3; do
+                  if [ "$attempt" -gt 1 ]; then
+                    git fetch --quiet --depth 1 origin main
+                    git reset --quiet --hard origin/main
+                  fi
+                  sed -i -E "s/^(    tag: )\"[^\"]*\"$/\1\"$TAG\"/" "$VALUES"
+                  sed -i -E "s/(Images built from source commit )[0-9a-f]+/\1$TAG/" "$VALUES"
+                  count=$(grep -c "^    tag: \"$TAG\"$" "$VALUES" || true)
+                  if [ "$count" != 3 ]; then
+                    echo "$VALUES에서 web · api · vision 이미지 태그 3개를 찾지 못했습니다 (${count}개)"
+                    git diff
+                    exit 1
+                  fi
+                  if git diff --quiet; then
+                    echo "dev는 이미 $TAG 입니다. 올릴 커밋 없음"
+                    exit 0
+                  fi
+                  git diff
+                  git commit --quiet -a -F /tmp/commit-msg
+                  if git push --quiet origin HEAD:main; then
+                    echo "main에 deploy 커밋 push: $(git rev-parse --short HEAD) (dev 이미지 태그 $TAG)"
+                    exit 0
+                  fi
+                  echo "main이 그새 바뀌어 push가 거절됨. 다시 시도 ($attempt/3)"
+                  sleep 5
+                done
+                exit 1

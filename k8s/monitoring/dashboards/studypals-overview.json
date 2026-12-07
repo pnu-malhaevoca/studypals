@@ -1,0 +1,1186 @@
+{
+  "uid": "studypals-overview",
+  "title": "studypals 서비스 현황",
+  "tags": [
+    "studypals"
+  ],
+  "timezone": "browser",
+  "refresh": "10s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "schemaVersion": 39,
+  "editable": true,
+  "graphTooltip": 1,
+  "templating": {
+    "list": [
+      {
+        "name": "env",
+        "label": "환경",
+        "type": "custom",
+        "query": "team1-prod : studypals-openshift-prod,team1-dev : studypals-openshift-dev",
+        "current": {
+          "text": "team1-prod",
+          "value": "studypals-openshift-prod"
+        },
+        "options": [
+          {
+            "text": "team1-prod",
+            "value": "studypals-openshift-prod",
+            "selected": true
+          },
+          {
+            "text": "team1-dev",
+            "value": "studypals-openshift-dev",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "요약",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "동시 접속자 (추정)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"studyroom-api\",namespace=\"${env:text}\",uri=\"/api/rooms/{rid}/heartbeat\",status=\"200\"}[1m])) * 3 or vector(0)",
+          "legendFormat": ""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "description": "하트비트는 3초마다 오므로, 최근 1분 동안 성공한 하트비트 초당 건수 × 3으로 동시 접속자를 추정한다. Redis의 '최근 20초 하트비트' 집계와 정확히 같지는 않다."
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "RPS (api)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"studyroom-api\",namespace=\"${env:text}\"}[1m]))",
+          "legendFormat": ""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "하트비트 p95 (M5)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"studyroom-api\",namespace=\"${env:text}\",uri=\"/api/rooms/{rid}/heartbeat\"}[1m])))",
+          "legendFormat": ""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.3
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "description": "목표 500ms 이하. api 이미지에 히스토그램 설정(#38)이 들어간 뒤부터 값이 나온다."
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "5xx 에러율 (M3)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "(sum(rate(http_server_requests_seconds_count{job=\"studyroom-api\",namespace=\"${env:text}\",status=~\"5..\"}[1m])) or vector(0)) / (sum(rate(http_server_requests_seconds_count{job=\"studyroom-api\",namespace=\"${env:text}\"}[1m])) > 0) or vector(0)",
+          "legendFormat": ""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.005
+              },
+              {
+                "color": "red",
+                "value": 0.01
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "description": "목표 1% 미만"
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "api 파드",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "count(up{job=\"studyroom-api\",namespace=\"${env:text}\"} == 1)",
+          "legendFormat": ""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "description": "Prometheus가 수집 중인 정상 파드 수"
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "vision 파드",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "count(up{job=\"studyroom-vision\",namespace=\"${env:text}\"} == 1)",
+          "legendFormat": ""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "description": "Prometheus가 수집 중인 정상 파드 수"
+    },
+    {
+      "id": 8,
+      "type": "row",
+      "title": "트래픽 · 지연 · 에러",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "동시 접속자 (추정)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"studyroom-api\",namespace=\"${env:text}\",uri=\"/api/rooms/{rid}/heartbeat\",status=\"200\"}[1m])) * 3 or vector(0)",
+          "legendFormat": "접속자"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "하트비트는 3초마다 오므로, 최근 1분 동안 성공한 하트비트 초당 건수 × 3으로 동시 접속자를 추정한다. Redis의 '최근 20초 하트비트' 집계와 정확히 같지는 않다."
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "RPS (경로별 상위 8개)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "topk(8, sum by (method, uri) (rate(http_server_requests_seconds_count{job=\"studyroom-api\",namespace=\"${env:text}\"}[1m])))",
+          "legendFormat": "{{method}} {{uri}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "하트비트 응답 시간",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"studyroom-api\",namespace=\"${env:text}\",uri=\"/api/rooms/{rid}/heartbeat\"}[1m])))",
+          "legendFormat": "p95"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"studyroom-api\",namespace=\"${env:text}\",uri=\"/api/rooms/{rid}/heartbeat\"}[1m])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "max(max_over_time(http_server_requests_seconds_max{job=\"studyroom-api\",namespace=\"${env:text}\",uri=\"/api/rooms/{rid}/heartbeat\"}[1m]))",
+          "legendFormat": "최대"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "빨간 선이 M5 목표(500ms)"
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "5xx 에러율",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "(sum(rate(http_server_requests_seconds_count{job=\"studyroom-api\",namespace=\"${env:text}\",status=~\"5..\"}[1m])) or vector(0)) / (sum(rate(http_server_requests_seconds_count{job=\"studyroom-api\",namespace=\"${env:text}\"}[1m])) > 0) or vector(0)",
+          "legendFormat": "5xx 비율"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum by (status) (rate(http_server_requests_seconds_count{job=\"studyroom-api\",namespace=\"${env:text}\",status=~\"5..\"}[1m]))",
+          "legendFormat": "{{status}} 초당 건수"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.01
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "reqps"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "custom.thresholdsStyle",
+                "value": {
+                  "mode": "off"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "빨간 선이 M3 목표(1%)"
+    },
+    {
+      "id": 13,
+      "type": "row",
+      "title": "파드 · HPA · 리소스",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "HPA 레플리카",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${env}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${env}"
+          },
+          "expr": "kube_horizontalpodautoscaler_status_current_replicas",
+          "legendFormat": "{{horizontalpodautoscaler}} 현재"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${env}"
+          },
+          "expr": "kube_horizontalpodautoscaler_status_desired_replicas",
+          "legendFormat": "{{horizontalpodautoscaler}} 목표"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${env}"
+          },
+          "expr": "kube_horizontalpodautoscaler_spec_max_replicas",
+          "legendFormat": "{{horizontalpodautoscaler}} 최대"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "플랫폼 메트릭(클러스터 모니터링, 데이터소스 OpenShift). 30초 간격"
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "HPA CPU 사용률 (request 대비)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${env}"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 23,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${env}"
+          },
+          "expr": "kube_horizontalpodautoscaler_status_target_metric{metric_name=\"cpu\",metric_target_type=\"utilization\"}",
+          "legendFormat": "{{horizontalpodautoscaler}} 현재"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${env}"
+          },
+          "expr": "kube_horizontalpodautoscaler_spec_target_metric{metric_name=\"cpu\",metric_target_type=\"utilization\"}",
+          "legendFormat": "{{horizontalpodautoscaler}} 목표"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "플랫폼 메트릭(클러스터 모니터링, 데이터소스 OpenShift). 30초 간격. 현재 값이 목표를 넘으면 HPA가 파드를 늘린다"
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "가용 파드 수 (Deployment)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${env}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 23,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${env}"
+          },
+          "expr": "kube_deployment_status_replicas_available{deployment=~\"studyroom-.*\"}",
+          "legendFormat": "{{deployment}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "플랫폼 메트릭(클러스터 모니터링, 데이터소스 OpenShift). 30초 간격"
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "파드별 CPU",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${env}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${env}"
+          },
+          "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{container!=\"\",pod=~\"studyroom-.*\"}[2m]))",
+          "legendFormat": "{{pod}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cores"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "플랫폼 메트릭(클러스터 모니터링, 데이터소스 OpenShift). 30초 간격. api request 250m, vision 200m"
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "파드별 메모리",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${env}"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 31,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${env}"
+          },
+          "expr": "sum by (pod) (container_memory_working_set_bytes{container!=\"\",pod=~\"studyroom-.*\"})",
+          "legendFormat": "{{pod}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "플랫폼 메트릭(클러스터 모니터링, 데이터소스 OpenShift). 30초 간격"
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Redis CPU",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${env}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 31,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${env}"
+          },
+          "expr": "sum(rate(container_cpu_usage_seconds_total{container=\"redis\"}[2m]))",
+          "legendFormat": "사용"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${env}"
+          },
+          "expr": "sum(kube_pod_container_resource_requests{container=\"redis\",resource=\"cpu\"})",
+          "legendFormat": "request"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cores"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "플랫폼 메트릭(클러스터 모니터링, 데이터소스 OpenShift). 30초 간격. Redis 연결 수는 Redis 자체 메트릭(exporter)이 없어 보이지 않는다"
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "커넥션",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "HikariCP 커넥션 (api 전체)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(hikaricp_connections_active{job=\"studyroom-api\",namespace=\"${env:text}\"})",
+          "legendFormat": "사용 중"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(hikaricp_connections_idle{job=\"studyroom-api\",namespace=\"${env:text}\"})",
+          "legendFormat": "유휴"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(hikaricp_connections_pending{job=\"studyroom-api\",namespace=\"${env:text}\"})",
+          "legendFormat": "대기"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum(hikaricp_connections_max{job=\"studyroom-api\",namespace=\"${env:text}\"})",
+          "legendFormat": "최대 (파드 합)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "PostgreSQL max_connections 100 (관리자 예약 3 제외 97)"
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Redis 명령 평균 응답 시간 (api 기준)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum by (command) (rate(lettuce_command_completion_seconds_sum{job=\"studyroom-api\",namespace=\"${env:text}\"}[1m])) / sum by (command) (rate(lettuce_command_completion_seconds_count{job=\"studyroom-api\",namespace=\"${env:text}\"}[1m]))",
+          "legendFormat": "{{command}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "api가 보낸 Redis 명령 기준"
+    },
+    {
+      "id": 23,
+      "type": "row",
+      "title": "vision",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 24,
+      "type": "timeseries",
+      "title": "vision 감지 요청 (결과별)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "sum by (outcome) (rate(vision_detect_requests_total{namespace=\"${env:text}\"}[1m]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "vision 감지 응답 시간",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "studypals-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 49,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(vision_detect_duration_seconds_bucket{namespace=\"${env:text}\"}[1m])))",
+          "legendFormat": "p95"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "studypals-prometheus"
+          },
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(vision_detect_duration_seconds_bucket{namespace=\"${env:text}\"}[1m])))",
+          "legendFormat": "p50"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    }
+  ]
+}

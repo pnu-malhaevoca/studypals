@@ -76,7 +76,10 @@
 .room-card { display: flex; flex-direction: column; gap: 12px; transition: transform 0.15s, border-color 0.15s; }
 .room-card:hover { transform: translateY(-3px); border-color: var(--leaf); }
 .room-card h3 { font-size: 1.25rem; overflow-wrap: anywhere; }
-.room-card-top { display: flex; justify-content: space-between; align-items: center; }
+.room-card-top { display: flex; justify-content: flex-start; align-items: center; gap: 6px; }
+.badge.owner { background: #fff1c9; }
+.card-tools { margin-left: auto; display: flex; gap: 2px; }
+.dialog-warning { margin: 0; padding: 8px 12px; border-radius: 10px; background: #ffe1d1; color: #8a3b12; }
 .room-icon { width: 44px; height: 44px; border-radius: 14px; background: #f4ead8; display: grid; place-items: center; font-size: 1.4rem; }
 .room-card-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: auto; }
 .seats { display: flex; gap: 5px; flex-wrap: wrap; }

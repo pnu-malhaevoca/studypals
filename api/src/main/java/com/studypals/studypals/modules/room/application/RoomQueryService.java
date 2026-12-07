@@ -40,7 +40,7 @@ public class RoomQueryService {
         final List<RoomListItem> items = roomList.rooms().stream()
                 .filter(room -> !room.isPrivate() || allowedRoomIds.contains(room.id()))
                 .limit(MAX_LIST_SIZE)
-                .map(room -> RoomListItem.of(room, room.isPrivate() && allowedRoomIds.contains(room.id())))
+                .map(room -> RoomListItem.of(room, room.isPrivate() && allowedRoomIds.contains(room.id()), memberId))
                 .toList();
 
         return new RoomListResponse(items);

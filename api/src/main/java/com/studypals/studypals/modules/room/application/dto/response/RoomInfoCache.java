@@ -14,11 +14,17 @@ public record RoomInfoCache(
         @JsonProperty("private")
         boolean isPrivate,
 
-        String code
+        String code,
+
+        Long ownerId
 ) {
 
     public boolean isFull(final int currentCount) {
         return currentCount >= max;
+    }
+
+    public boolean isOwner(final Long memberId) {
+        return memberId != null && memberId.equals(ownerId);
     }
 
     public static RoomInfoCache from(final Room room) {
@@ -27,7 +33,8 @@ public record RoomInfoCache(
                 room.getName(),
                 room.getMaxMembers(),
                 room.isPrivate(),
-                room.getCode()
+                room.getCode(),
+                room.getOwnerId()
         );
     }
 }

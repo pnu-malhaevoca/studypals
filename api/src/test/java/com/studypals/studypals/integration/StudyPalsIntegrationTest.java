@@ -223,7 +223,7 @@ class StudyPalsIntegrationTest {
                 memberId, new RoomCreateRequest("집중방", 4, false));
 
         final HeartbeatResponse heartbeat = roomPresenceService.heartbeat(
-                memberId, room.room().id(), new HeartbeatRequest(0, "STUDYING", null, null));
+                memberId, room.room().id(), new HeartbeatRequest(0, "STUDYING", null, null, null));
 
         assertThat(heartbeat.members()).hasSize(1);
         assertThat(heartbeat.members().getFirst().seat()).isEqualTo(0);
