@@ -18,6 +18,7 @@ HPA가 켜진 api · vision Deployment에는 `replicas`를 쓰지 않아 Helm/Ar
 줄어드는 파드도 graceful shutdown으로 요청을 마치지만, 부하 시연 중에는 이런 변경을 머지하지 않는다.
 api HPA 최대치는 DB 커넥션 한도에서 정했다. 파드마다 HikariCP 풀이 10개라 `(maxReplicas + maxSurge 1) × 10`이
 PostgreSQL `max_connections`(100)에서 관리자 예약 3개를 뺀 97 이하여야 한다 (8파드 기준 90). 테스트가 이를 확인한다.
+종료 중인 파드는 다음 새 파드가 커넥션을 열기 전에 반납해서 계산에 넣지 않는다 (dev 실측 #36).
 vision은 종료 전 5초 동안 Service 엔드포인트 변경 전파를 기다린다.
 web은 종료 전 10초 동안 엔드포인트 변경 전파를 기다리고 `nginx -s quit`으로 기존 요청을 마친다.
 종료 유예는 60초다. `maxUnavailable: 0`과 함께 설정해도 실제 무중단 여부는 환경별로 측정해야 한다.
