@@ -91,6 +91,9 @@ deploy : dev 이미지 태그 a1b2c3d
 - **PR 제목:** 브랜치 이름에서 `_` · `-`를 띄어쓰기로 바꾼 것 (예: `Feature/#12_버전-API-추가` → `Feature/#12 버전 API 추가`, 1장 표). PR 검사가 정확히 일치하는지 확인하고, 제목을 고치면 검사가 다시 돈다. GitHub Revert 버튼으로 만든 PR만 자동 제목(`Revert ...`)을 그대로 쓴다.
 - 본문은 PR 템플릿 양식대로 채우고 `close: #이슈번호`로 이슈 연결한다.
 - **리뷰어 1명 이상 approve 후 작성자가 직접 머지한다.**
+- **필수 체크 두 개가 모두 성공해야 머지된다:** `rules`(PR 규칙 검사)와 `Pipelines as Code CI / studypals-pr`(Tekton PR 파이프라인, 2026-12-02 추가). main 머지 파이프라인은 테스트 없이 빌드해 dev에 올리므로 테스트는 PR에서 걸러야 한다. 문서만 바뀐 PR은 검사를 건너뛰고 1분 안에 성공으로 뜬다.
+  - Tekton 검사를 다시 돌리려면 새 커밋을 올리거나 PR을 닫았다 다시 연다. webhook 방식이라 `/retest` 댓글은 안 된다.
+  - Tekton status가 안 뜨면 브랜치에 `.tekton/pull-request.yaml`이 있는지 본다. 없으면(PR 파이프라인 도입 전에 딴 브랜치) `main`을 merge한다.
 - approve 받은 뒤 추가 커밋을 올려도 재승인 없이 머지할 수 있다. 다만 리뷰 반영 수준을 넘어가는 큰 수정이면 다시 봐달라고 요청한다.
 - **머지 방식은 Merge commit 또는 Rebase and merge만 쓴다.** Squash merge는 GitHub가 다른 사람 계정을 `Co-authored-by`로 박아버리고 커밋 기록도 뭉개져서 꺼뒀다. 커밋 여러 개를 통째로 되돌릴 일 있으면 Merge commit이 편하다 (`git revert -m 1 <머지 커밋>`).
 - `main`이랑 충돌 나면 작업 브랜치로 `main`을 merge해서 푼다. 머지 커밋이 생기면 GitHub에서 Rebase merge가 막히니 그때는 Merge commit으로 합친다.
@@ -111,15 +114,15 @@ flowchart LR
     P -->|"ArgoCD"| PROD["ROSA prod"]
 ```
 
-1. **PR 오픈 시** GitHub Actions `PR 규칙 검사`가 브랜치명, PR 제목, 이슈 제목, 커밋 메시지, Co-authored-by를 확인한다. Tekton PR 파이프라인([.tekton/](../.tekton/README.md))은 바뀐 경로에 따라 `./gradlew test`, `pytest`, Containerfile 빌드를 확인한다 (클러스터 webhook 연결 후 동작).
-2. **`main` 머지 시** Tekton이 `main` 최신 SHA 태그로 이미지를 빌드·푸시하고, `values-dev.yaml` 태그를 바꾸는 `deploy : dev 이미지 태그 <SHA>` 커밋을 `main`에 바로 올린다. ArgoCD가 이걸 보고 dev를 맞춘다.
-   - `deploy` 커밋은 코드 변경이 아니므로 CI 트리거에서 제외해 무한 빌드를 막는다.
+1. **PR 오픈 시** GitHub Actions `PR 규칙 검사`가 브랜치명, PR 제목, 이슈 제목, 커밋 메시지, Co-authored-by를 확인한다. Tekton PR 파이프라인([.tekton/](../.tekton/README.md))은 바뀐 경로에 따라 `./gradlew test`, `pytest`, Containerfile 빌드를 확인하고, 결과를 status `Pipelines as Code CI / studypals-pr`와 PR 댓글로 남긴다 (2026-12-02 webhook 연결).
+2. **`main` 머지 시** Tekton([.tekton/push-main.yaml](../.tekton/push-main.yaml))이 `main` 최신 SHA 태그로 이미지를 빌드·푸시하고, `values-dev.yaml` 태그를 바꾸는 `deploy : dev 이미지 태그 <SHA>` 커밋을 `main`에 바로 올린다. ArgoCD가 이걸 보고 dev를 맞춘다.
+   - `deploy` 커밋은 코드 변경이 아니므로 CI 트리거에서 제외해 무한 빌드를 막는다. `api/` · `vision/` · `web/`이 바뀐 push에만 돌게 해서, `charts/`만 바꾸는 `deploy` 커밋과 `Release/` 머지는 걸리지 않는다.
    - CI는 `main` 보호 규칙을 우회해 push해야 하므로 Ruleset Bypass에 등록된 **Deploy key**(쓰기 권한 SSH 키)를 쓴다 (5장 참고). 개인 토큰(PAT)은 Bypass 대상이 아니라서 push가 막힌다. 머지가 겹쳐 push 거절당하면 `git pull --rebase` 후 다시 올리고 `--force`는 안 쓴다.
-   - CI 구축 전에는 `oc start-build`로 빌드한 뒤 같은 `deploy` 커밋을 `Release/dev-<SHA>` 브랜치 PR로 올린다.
+   - 파이프라인이 실패하거나 멈췄을 때는 예전처럼 `oc start-build`로 빌드한 뒤 같은 `deploy` 커밋을 `Release/dev-<SHA>` 브랜치 PR로 올린다.
 3. **prod 승격:** Sprint 2에는 `Release/prod-<SHA>` 브랜치에서 `deploy : prod 이미지 태그 <SHA>` 커밋을 PR로 올려 approve 받아 머지한다. Sprint 3부터는 dev 스모크 테스트(`/api/healthz`, `/api/version`) 통과 시 CI가 자동으로 올린다.
 4. **롤백:** 문제 된 `deploy` 커밋을 `git revert`해서 `Release/{dev|prod}-<돌아갈 SHA>` 브랜치로 PR 올린다. ArgoCD가 이전 태그로 되돌린다.
    - ArgoCD 기본 Git 폴링 주기는 약 3분(+ jitter)이라 변경 감지에만 최대 4분 가까이 걸린다 (2026-12-01 폴링 실측: dev 머지 → 반영 완료 2분 25초 ~ 3분 6초, prod 승격 #23은 감지에만 4분 22초). M6(3분 내 복구)를 맞추려고 GitHub push webhook을 Argo CD에 연결했다 (2026-12-01). webhook이 실패하면 Argo CD UI에서 앱 **REFRESH**를 눌러 바로 감지시킨다.
-   - **한계:** `main` 보호 규칙상 롤백용 `Release/` PR도 `PR 규칙 검사` 액션 실행과 리뷰어 1명 approve를 거쳐야 머지된다. 시연 때는 리뷰어가 바로 대기해서 3분 안에 맞출 수 있지만, GitHub Actions 큐 지연이나 리뷰어 부재가 겹치면 3분을 넘길 수 있는 어쩔 수 없는 한계가 있다.
+   - **한계:** `main` 보호 규칙상 롤백용 `Release/` PR도 `PR 규칙 검사` 액션 실행, Tekton PR 파이프라인(`charts/`만 바뀌어 검사를 건너뛰는 경로, 2026-12-02 실측 31초), 리뷰어 1명 approve를 거쳐야 머지된다. 시연 때는 리뷰어가 바로 대기해서 3분 안에 맞출 수 있지만, GitHub Actions 큐 지연이나 리뷰어 부재가 겹치면 3분을 넘길 수 있는 어쩔 수 없는 한계가 있다.
 
 ## 5. 규칙 강제 장치
 
@@ -127,6 +130,7 @@ flowchart LR
 |---|---|---|
 | 로컬 훅 `.githooks/commit-msg` | 커밋 형식 위반, Co-authored-by | 클론 후 `git config core.hooksPath .githooks` |
 | `PR 규칙 검사` (`.github/workflows/pr-rules.yml`) | 브랜치명, PR 제목, 이슈 제목, 커밋 메시지, Co-authored-by | 자동 (`main` 대상 PR) |
+| Tekton PR 파이프라인 (`.tekton/pull-request.yaml`) | 테스트 실패, Containerfile 빌드 깨짐 | 자동 (`main` 대상 PR, status `Pipelines as Code CI / studypals-pr`). 필수 체크 (2026-12-02 등록) |
 | `main` 브랜치 보호 | 직접 push, approve 없는 머지, 체크 실패 PR 머지 | 아래 표 |
 
 `main` 브랜치 보호 (Settings → Rules → Rulesets)
@@ -134,9 +138,9 @@ flowchart LR
 | 항목 | 값 |
 |---|---|
 | Require a pull request before merging | 켜기, Required approvals **1**, Allowed merge methods: Merge · Rebase. Dismiss stale approvals는 끄기 (approve 후 추가 커밋 시 재승인 불필요) |
-| Require status checks to pass | `rules` (PR 규칙 검사). Tekton PR 파이프라인 연결 후 그 status도 같이 넣음 ([.tekton/README.md](../.tekton/README.md) 2장) |
+| Require status checks to pass | `rules` (PR 규칙 검사), `Pipelines as Code CI / studypals-pr` (Tekton PR 파이프라인, 2026-12-02 추가). 클러스터나 PaC가 멈추거나 PaC 토큰이 만료되면(2027-01-01) 모든 머지가 막히므로 그때는 이 체크를 잠시 뺀다 ([.tekton/README.md](../.tekton/README.md) 2장) |
 | Block force pushes, Restrict deletions | 켜기 |
-| Bypass list | **Deploy key**. CI가 `deploy` 커밋을 `main`에 바로 올릴 때만 쓴다. 키는 CI 구축 때 Settings → Deploy keys에 쓰기 권한으로 등록하고, 개인키는 Tekton Secret으로만 보관한다 |
+| Bypass list | **Deploy key**. CI가 `deploy` 커밋을 `main`에 바로 올릴 때만 쓴다. 2026-12-02 쓰기 권한으로 등록했고(조직 설정에서 Deploy key 허용을 켬), 개인키는 `team1` Secret `studypals-deploy-key`에만 있다 ([.tekton/README.md](../.tekton/README.md) 6장) |
 
 저장소 설정 (Settings → General → Pull Requests)
 

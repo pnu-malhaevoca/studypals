@@ -2,8 +2,10 @@
 
 [PRD.md](PRD.md)를 기준으로 **이미 완료된 1단계 스택 전환 이후** 실제로 수행해야 할 작업과 세부 체크리스트를 정리한 문서입니다.
 
-> **현재 완료 상태 요약 (S2-0 · S2-3 · S3-1 완료):**
-> Spring Boot 3.5 `api` 전환, PostgreSQL 16 + Redis 7 이원화, Redis 분산 락(`LockRedisUtil`), `graceful shutdown` + `preStop` + `:8081` 프로브, `vision` 서비스(FastAPI + YuNet, `vision-hpa.yaml`), 방 안 채팅(3초 하트비트 + Redis Stream), `Containerfile` 3종, `k8s/` 매니페스트 17개 작성 완료.
+> **현재 완료 상태 요약 (2026-12-02):**
+> - 스택 전환(S2-0 · S2-3 · S3-1): Spring Boot 3.5 `api` 전환, PostgreSQL 16 + Redis 7 이원화, Redis 분산 락(`LockRedisUtil`), `graceful shutdown` + `preStop` + `:8081` 프로브, `vision` 서비스(FastAPI + YuNet, `vision-hpa.yaml`), 방 안 채팅(3초 하트비트 + Redis Stream), `Containerfile` 3종, `k8s/` 매니페스트 17개 작성 완료.
+> - 배포 자동화: Helm 차트(S2-4, dev 검증), Argo CD GitOps(S2-6, dev · prod 자동 동기화 + webhook), Tekton CI(S2-5: PR 파이프라인과 main 머지 파이프라인 동작 확인, Pipelines as Code webhook 연결). main에 앱 코드가 머지되면 이미지 빌드 → `deploy` 커밋 → dev 반영까지 사람 손 없이 이어진다 (#33 머지 후).
+> - 모니터링(S3-4, #38): `team1`에 COO Prometheus · Alertmanager · Grafana. dev · prod `api` · `vision` 수집, 서비스 현황 대시보드(플랫폼 메트릭 포함), 5xx 메일 알림. [k8s/monitoring/README.md](../k8s/monitoring/README.md)
 
 ---
 
@@ -29,13 +31,16 @@
   - LokiStack / Tempo — 미설치 시 로깅·트레이싱 범위 조정
     - 결과: LokiStack(Logging 6.7) 있고 그룹 `team1`에 앱 로그 조회 권한 있음. Tempo 없음 → 09 트레이싱 제외
 - [ ] **남은 확인 (S2-1 후속):** 자세한 내용은 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 7장
-  - [ ] **Argo CD 첫 동기화 (필수):** 첫 dev 배포(3.2) 때 AppProject `team1-dev`로 `team1-dev` 대상 Application을 실제로 만들어 동기화되는지 확인. 처음에는 수동 동기화로 시작
-  - [ ] **AppProject `team1-dev` · `team1-prod` 규칙:** Argo CD UI에서 두 프로젝트의 Destinations(각자 같은 이름의 네임스페이스) · Source repositories · 리소스 규칙 확인 (첫 배포 전)
+  - [x] **Argo CD 첫 동기화 (필수):** 첫 dev 배포(3.2) 때 AppProject `team1-dev`로 `team1-dev` 대상 Application을 실제로 만들어 동기화되는지 확인. 처음에는 수동 동기화로 시작 (2026-12-01 dev · prod 등록 · 동기화, [argocd/README.md](../argocd/README.md))
+  - [x] **AppProject `team1-dev` · `team1-prod` 규칙:** Argo CD UI에서 두 프로젝트의 Destinations(각자 같은 이름의 네임스페이스) · Source repositories · 리소스 규칙 확인 (첫 배포 전) (2026-12-01 확인, ROSA_ENV_CHECK 7장)
   - [ ] **부하 테스트 상한:** 메일로 문의했지만 답변에 없었음. 시연 전에 다시 문의 (동시 가상 사용자 수 · 파드 수 · 테스트 시간 상한과 피할 시간대)
-  - [ ] **COO MonitoringStack:** 실제로 만들어 Prometheus가 뜨는지와 리소스 사용량 확인 (4.2)
-  - [ ] **UWM 활성 여부 (선택):** 웹 콘솔 Observe → Metrics에서 `team1` 메트릭 조회 여부 확인. Argo CD는 UWM `ServiceMonitor`도 만들 수 있어 대안이 될 수 있음 (4.2)
-  - [ ] **LokiStack 조회:** 첫 배포 후 웹 콘솔 Observe → Logs에서 `team1-dev` · `team1-prod` 앱 로그가 보이는지 확인. 새 네임스페이스에는 `workshop=pnu2026` 라벨이 없어서, 안 보이면 이 라벨이 로그 수집에 쓰이는지 조교에게 문의 (4.3)
-  - [ ] **restricted-v2 SCC:** 첫 dev 배포(`team1-dev`) 때 모든 파드가 그대로 뜨는지 확인
+  - [x] **COO MonitoringStack:** 실제로 만들어 Prometheus가 뜨는지와 리소스 사용량 확인 (4.2)
+    - 2026-12-02 `team1`에 MonitoringStack `studypals` 생성, `Available=True`. Prometheus request CPU 160m · 메모리 434Mi(사이드카 포함), 사용량 CPU 5m · 메모리 90Mi (트래픽 거의 없을 때)
+  - [x] **UWM 활성 여부 (선택):** 웹 콘솔 Observe → Metrics에서 `team1` 메트릭 조회 여부 확인. Argo CD는 UWM `ServiceMonitor`도 만들 수 있어 대안이 될 수 있음 (4.2)
+    - COO로 확정해 UWM은 따로 확인하지 않았다. 플랫폼 메트릭은 클러스터 모니터링 `thanos-querier` 네임스페이스 조회 포트로 Grafana에서 읽는다 (4.2)
+  - [x] **LokiStack 조회:** 첫 배포 후 웹 콘솔 Observe → Logs에서 `team1-dev` · `team1-prod` 앱 로그가 보이는지 확인. 새 네임스페이스에는 `workshop=pnu2026` 라벨이 없어서, 안 보이면 이 라벨이 로그 수집에 쓰이는지 조교에게 문의 (4.3)
+    - 2026-12-02 두 네임스페이스 모두 보인다 (`team1-dev` api 접근 로그, `team1-prod` redis 로그). 라벨 없이도 수집되므로 문의할 필요 없음. 쿼리는 `{ kubernetes_namespace_name="team1-dev" } | json`처럼 네임스페이스를 지정해야 한다
+  - [x] **restricted-v2 SCC:** 첫 dev 배포(`team1-dev`) 때 모든 파드가 그대로 뜨는지 확인 (Helm 첫 배포 때 전체 Pod `restricted-v2`로 기동, 3.1 "실제 클러스터 배포")
 
 ### 1.2 중간 과제 기준선 측정 (`S2-2` · `B1~B4`) — 팀원C
 스택 전환 후 비교할 **Before 기준선**을 중간 과제 원본(`students/202355536/k8s/`)으로 먼저 측정한다.
@@ -75,6 +80,7 @@
   - 요청당 조회: DB 3번(회원 · 방 목록 · 접근 권한) + 방 개수만큼 Redis → 캐시 적중 시 DB 1번(접근 권한, 비공개 방이 없으면 생략) + Redis 1번. 회원은 `@LoginMember` 대신 토큰의 회원 id만 쓰고, 트랜잭션을 걸지 않아 캐시 적중 시 DB 커넥션을 빌리지 않는다
   - 방 생성 · 비활성 방 정리 때는 커밋 후 캐시를 지운다. 커밋 전에 목록을 다시 만들기 시작한 요청과 겹치면 옛 목록이 다시 쓰여 최대 3초 늦게 보일 수 있다. 접속자 수도 최대 3초 늦게 반영된다
   - 캐시 만료 순간 여러 요청이 동시에 목록을 다시 만들 수 있다(도입 전에는 모든 요청이 이 작업을 했다). 부하 테스트에서 만료 시점 지연이 튀면 접속자 수 조회를 Redis 파이프라인으로 묶는 것부터 검토
+  - dev 반영: 2026-12-02 `c3be8db` (main 머지 파이프라인 첫 실행, 3.3)
 - [x] **nginx 연결 재사용 (#16):** `web/nginx/api-proxy.conf`의 `/api/` 프록시를 `upstream` 블록 + `keepalive`로 변경
   - `upstream`은 http 컨텍스트에만 둘 수 있어 `api-proxy.conf`(server 컨텍스트)가 아닌 `web/nginx/upstream.conf`(`nginx.d`)에 둔다. 이름은 `studyroom-api-pool`(`_`가 든 이름이 Host로 가면 Tomcat이 400으로 거절)
   - 워커마다 유휴 연결 16개, 연결 수명 `keepalive_time 2s` · 유휴 `keepalive_timeout 1s`, 연결당 요청 `keepalive_requests 100`(Tomcat 기본값과 같음)
@@ -85,7 +91,28 @@
     - 최종 설정: 초당 20~800요청에서 7번, 약 2만 2천 요청(POST 75%) 중 502 · 503 0건. SIGTERM 시점에 종료 파드로 남은 연결이 매번 0개
     - 연결 수명 제한 전(유휴 30초, 수명 1시간): 10번, 약 5만 요청 중 실패는 0건이었지만 초당 20~180요청에서는 종료 파드 연결이 2~8개 남아 있었다
   - 남은 확인: 실제 클러스터에서 부하를 건 채 `studyroom-api` 롤링 배포 시 `POST`(하트비트 · 채팅) 502가 없는지 확인 (실제 Endpoint 제거 반영 시간이 2초 안인지 포함)
+  - dev 반영: 2026-12-02 `c3be8db` (main 머지 파이프라인 첫 실행, 3.3). 위 남은 확인은 이제 dev에서 할 수 있다
 - [ ] **시연용 디자인 변경 준비:** Showcase에서 "눈에 보이는 버그/UI 수정 배포"를 시연할 프론트엔드 변경사항 준비
+
+### 2.3 방 채팅 웹소켓 전환 및 연결 지표 (#46)
+- [x] **채팅 지표:** 폴링 · 웹소켓을 같은 이름으로 비교하도록 `transport` 태그(`http` · `websocket`)를 둔다. 방 id · 회원 id는 태그로 쓰지 않는다
+  - `studypals_room_chat_sent_total{transport,result}`: 전송 시도 (`result` = success · invalid_text · not_in_room · rate_limited · error)
+  - `studypals_room_chat_message_size_bytes{transport}`: 성공한 메시지 크기(UTF-8)
+  - `studypals_room_chat_delivered_total{transport}`: 수신자에게 내려간 채팅 수 (하트비트 응답에 실린 것 / 웹소켓으로 전달한 것)
+- [x] **웹소켓 서버:** `/api/ws/chat?roomId=&after=`. 쿠키 JWT 인증, 방 접근 권한(비공개방 포함) 검사. 채팅 저장은 Redis Stream, 파드 간 전달은 Redis Pub/Sub(`chat:room:{roomId}`)이라 `api`가 여러 개여도 같은 방에 전달된다
+  - 연결은 하트비트로 입장한 사람만 할 수 있고(접속자 목록 기준), 연결이 끊겨도 바로 퇴장하지 않는다. 30초마다 점검해 90초 동안 메시지가 없는 연결(클라이언트는 25초마다 ping)과 방에서 나간 사람의 연결을 닫는다
+  - 출처 검사: Origin의 호스트가 요청 Host와 같을 때만 연결한다. 같은 클러스터 도메인의 다른 팀 페이지는 같은 사이트라 `SameSite=Lax` 쿠키가 실리므로 호스트로 막는다 (Origin이 없는 비브라우저 클라이언트는 허용)
+  - 연결마다 전송 대기열(상한 200)을 두고 별도 스레드가 보낸다. 느린 클라이언트가 Pub/Sub 구독 스레드를 붙잡아 다른 방 전달을 막지 않게 하고, 못 따라오는 연결은 닫는다
+  - 파드가 종료되기 시작하면 연결을 `1012`로 먼저 닫아 클라이언트가 다른 파드로 재연결하게 한다 (nginx의 짧은 연결 수명은 웹소켓에 적용되지 않는다)
+  - 클라이언트가 보낸 메시지 `type`은 알려진 값만 지표 태그로 쓴다 (임의 값으로 지표가 늘어나지 않게)
+- [x] **전환 스위치:** Redis `config:chat:transport`(`websocket` / 없으면 `polling`)를 하트비트 응답 `chatTransport`로 내려 클라이언트가 따라간다. 웹소켓이 끊겨 있으면(`wsConnected=false`) 하트비트가 채팅을 다시 실어 보낸다. 연결 중에는 하트비트에 채팅을 싣지 않되, Pub/Sub이 놓친 채팅을 건지도록 보낸 지 5초가 지났는데 못 받은 것만 보강한다. 채팅은 서버가 저장했다는 확인(`ack`)을 받은 뒤에야 입력창을 비운다 값을 바꾸는 API는 관리자 대시보드(5)에서 만든다
+- [x] **웹 클라이언트 · nginx:** `chat-socket.js`(지수 백오프 + 무작위 지연 재연결, 재연결 때 `after`로 이어받기, 연결이 없으면 HTTP 전송으로 폴백), `/api/ws/` location(업그레이드 헤더, 읽기 제한 120초)
+- [x] **지표는 시작할 때 0으로 등록:** 알려진 사유 · 종류 · 전달 방식 조합(채팅 48개 시리즈)을 파드가 뜰 때 0으로 만든다. 처음 쓸 때 만들면 Prometheus `rate()`가 새 시리즈의 첫 증가(0 → 1)를 놓쳐, 파드마다 첫 비정상 끊김이 대시보드에 안 잡힌다 (#48)
+- [x] **연결 지표:** `studypals_room_chat_ws_connections`(현재 연결 수), `_opened_total`, `_closed_total{reason}`(normal · abnormal · server_restart · idle_timeout · left_room · slow_consumer · error), `_session_duration_seconds`, `_handshake_rejected_total{reason}`(disabled · bad_origin · not_in_room · forbidden · not_found · bad_request), `_messages_total{direction,type}`, `_bytes_total{direction}`
+- [x] **로컬 검증:** 두 계정으로 웹소켓 채팅 · HTTP 전송 수신 · 재연결 이어받기, 프록시 재시작으로 연결을 끊었을 때 자동 재연결과 놓친 채팅 이어받기, SIGTERM 때 `1012` 종료, nginx 경유 38초 유휴 후에도 유지 확인
+- [ ] **남은 확인 (머지 후 dev):** OpenShift Route의 웹소켓 유휴 타임아웃. 스위치를 켠 채 방에 5~10분 앉아 연결이 유지되는지, `studypals_room_chat_ws_closed_total{reason="abnormal"}`가 늘지 않는지 본다. 끊기면 `charts/studypals/templates/route.yaml`에 `haproxy.router.openshift.io/timeout-tunnel` annotation을 추가한다 (`oc annotate`로 바꾸면 Argo CD가 되돌린다)
+- [x] **Grafana 패널 (#48):** 연결 · 메시지 · 네트워크 · 메모리 패널은 "studypals 채팅 · 웹소켓" 대시보드(`k8s/monitoring/dashboards/studypals-chat.json`)로 만들었다 (4.2)
+- [ ] **남은 작업:** 방 삭제 시 연결 닫기(#41 머지 후 `deleteRoom`에서 `closeRoom` 호출), k6 시나리오에 웹소켓 추가, 폴링 / 웹소켓 Before / After 측정(스위치를 바꿔 같은 코드로 비교)
 
 ---
 
@@ -130,23 +157,32 @@
 도구는 Tekton 기반 OpenShift Pipelines로 확정했다 (S2-1, `PRD.md` 13장, 고른 이유는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 6장). 클러스터 안에서 빌드하므로 arm64 맥 → amd64 노드 문제와 외부 레지스트리 시크릿이 없다. 내부 레지스트리는 외부 주소가 없어서 클러스터 밖 CI는 이미지를 올릴 수 없다. 공용 Task(`buildah`, `git-clone`, `git-cli`, `argocd-task-sync-and-wait` 등)를 쓸 수 있다.
 - [x] **GitHub Branch Protection 설정:** `main` 머지 시 PR 리뷰 1명 이상 필수. 파이프라인 결과를 GitHub 상태 체크로 보고할 수 있으면 CI 통과도 필수로 설정 (DoD 준수)
   - 결과: Ruleset `main 보호`로 적용 (2026-11-30, #1). approve 1명, 필수 체크 `rules`(PR 규칙 검사), force push · 삭제 차단, 우회는 Deploy key만. 자세한 설정은 [CONTRIBUTING.md](CONTRIBUTING.md) 5장
-  - Tekton CI 체크는 아직 없으므로 아래 트리거 연결 때 필수 체크에 추가한다
-- [ ] **트리거 연결:** GitHub 웹훅 → Tekton Triggers(`EventListener` + Route) 또는 Pipelines as Code로 PR · `main` 푸시 이벤트 수신
+  - 2026-12-02 Tekton PR 파이프라인 status `Pipelines as Code CI / studypals-pr`를 필수 체크에 추가 (Ruleset `main 보호`, 팀원A). 이미 열려 있던 #29 · #31은 PR을 닫았다 다시 열어 PaC를 돌렸다. 클러스터 · PaC 장애나 토큰 만료 때는 이 체크를 잠시 뺀다 (CONTRIBUTING 5장)
+- [x] **트리거 연결:** GitHub 웹훅 → Tekton Triggers(`EventListener` + Route) 또는 Pipelines as Code로 PR · `main` 푸시 이벤트 수신
+  - 2026-12-02 Pipelines as Code webhook 방식으로 연결: `team1` Repository `studypals` + Secret `studypals-pac` + 저장소 webhook(Pull requests · Pushes · Issue comments · Commit comments). 토큰은 팀원A 발급(fine-grained, 이 저장소만), **만료 2027-01-01**. 그 전에 새 토큰으로 Secret `provider.token`을 바꾼다 ([.tekton/README.md](../.tekton/README.md) 2장)
+  - 확인: #34에 커밋을 올려 PR 파이프라인이 webhook으로 자동 실행됨 (다섯 작업 성공, 3분). PR status `Pipelines as Code CI / studypals-pr` success, 결과 댓글은 토큰 주인(팀원A) 계정으로 달린다
   - 클러스터에 GitHub App이 없으므로 Pipelines as Code는 webhook 방식: `team1`에 `Repository`(`git_provider.secret` = 이 저장소 전용 GitHub fine-grained 토큰, `webhook_secret`) + 저장소 webhook(`openshift-pipelines/pipelines-as-code-info`의 `controller-url`). 결과는 commit status로 보고되므로 브랜치 보호 필수 체크에 그 이름을 등록 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 4장)
   - 토큰은 만든 사람 계정에 묶이고 만료되므로 만든 사람 · 만료일을 여기에 기록
 - [ ] **이미지 레지스트리 준비:** 내부 레지스트리(ImageStream) 사용. 이미지는 `team1`에서 빌드하므로(3.1) `team1`에서 `system:serviceaccounts:team1-dev` · `system:serviceaccounts:team1-prod`에 `system:image-puller` 권한 부여 (두 권한 모두 부여 완료, prod는 2026-12-01 #17)
-- [ ] **Git 쓰기 권한:** `values-dev.yaml` 태그 커밋용 GitHub 토큰(또는 Deploy key)을 Secret으로 등록
+- [x] **Git 쓰기 권한:** `values-dev.yaml` 태그 커밋용 GitHub 토큰(또는 Deploy key)을 Secret으로 등록 (2026-12-02 Deploy key, `team1` Secret `studypals-deploy-key`. 아래 `main` 머지 파이프라인 참고)
 - [ ] **k6 이미지 미러링:** Docker Hub pull 제한 회피를 위해 k6 이미지를 팀 레지스트리로 복사
 - [ ] **PR 파이프라인 (#8):** `./gradlew test`, `vision` `pytest`, `web`/`api`/`vision` Containerfile 빌드 검증
   - [x] 정의 작성: [.tekton/pull-request.yaml](../.tekton/pull-request.yaml) (Pipelines as Code, 연결 방법은 [.tekton/README.md](../.tekton/README.md))
   - 바뀐 경로(`api/` · `vision/` · `web/` · `.tekton/`)에 해당하는 작업만 돌고, 문서 · `Release/` PR은 바로 통과한다. 필수 체크로 걸어도 롤백 PR이 테스트 · 빌드를 기다리지 않는다
   - `api` 통합 테스트는 Testcontainers 대신 postgres · redis sidecar에 붙는다 (`TEST_DB_URL`이 있으면 sidecar, 없으면 로컬처럼 Testcontainers)
   - [ ] 클러스터에서 직접 실행해 `git-clone` · `buildah` 공용 Task 파라미터(`SKIP_PUSH`)와 sidecar 기동 확인 (README 3장)
-  - [ ] 트리거 연결 후 PR status 확인 → `main` Ruleset 필수 체크에 등록
+  - [x] 트리거 연결 후 PR status 확인 → `main` Ruleset 필수 체크에 등록 (2026-12-02, 위 Branch Protection · 트리거 연결 참고)
 - [ ] **`main` 머지 파이프라인:**
   - `web` · `api` · `vision` · `admin` 이미지 빌드 및 커밋 SHA 태그 푸시
   - `values-dev.yaml`의 이미지 태그를 새 SHA로 자동 업데이트 및 커밋
   - 머지 시각 기록 (M1 리드타임 측정용)
+  - 정의: [.tekton/push-main.yaml](../.tekton/push-main.yaml) (#33). `api/` · `vision/` · `web/`이 바뀐 push에만 돌고, 세 이미지를 SHA 7자리 태그로 빌드 · push한 뒤 `deploy` 커밋을 Deploy key로 `main`에 push. 머지 시각은 `deploy` 커밋 본문 `Source-Committed-At`에 남긴다
+  - Deploy key: 2026-12-02 등록 (쓰기, 개인키는 `team1` Secret `studypals-deploy-key`에만 있음). 조직 설정에서 Deploy key가 꺼져 있어 켰다 (`deploy_keys_enabled_for_repositories`)
+  - [x] 빌드 · push 부분 직접 실행: 2026-12-02 `c3be8db` 세 이미지 push 성공, 약 2분 20초
+  - [x] 전체 실행: `deploy` 커밋 → Argo CD dev 반영 확인
+    - 2026-12-02 webhook 없이 `c3be8db`로 직접 실행: 2분 37초 만에 `main`에 `f420036 deploy : dev 이미지 태그 c3be8db` push (Deploy key로 보호 규칙 우회, GitHub 로그 `Bypassed rule violations`). Argo CD가 바로 받아 dev 세 Deployment가 `c3be8db`로 롤링, `APP_VERSION` · `GIT_SHA` = `c3be8db`. 파이프라인 시작부터 새 api 파드 기동까지 약 3분 15초
+    - 이 실행으로 #15(방 목록 캐시) · #16(nginx 연결 재사용)이 dev에 처음 반영됐다
+  - [ ] #33 머지 후 실제 앱 코드 머지로 자동 실행되는지, `deploy` 커밋에는 다시 돌지 않는지 확인
 
 ---
 
@@ -167,17 +203,31 @@
   - 확인 쿼리: `oc exec <postgres 파드> -- psql -c "select count(*) from pg_stat_activity where application_name = 'PostgreSQL JDBC Driver'"`
 
 ### 4.2 Prometheus · Grafana 대시보드 및 알림 (`S3-4`) — 팀원C
-- [ ] **메트릭 스크래핑 설정:** Cluster Observability Operator `MonitoringStack`으로 `team1`에 Prometheus를 띄우고, `ServiceMonitor`(`monitoring.rhobs/v1`)로 `api` `:8081/actuator/prometheus`, `vision` `:8000/metrics` 수집 (UWM `ServiceMonitor`는 권한 없음, S2-1)
+매니페스트와 사용법은 [k8s/monitoring/README.md](../k8s/monitoring/README.md) (#38). 저장소는 컨테이너 안(Prometheus `emptyDir`, Grafana 내장 SQLite)으로 정했고, 파드가 다시 뜨면 메트릭 이력이 사라지므로 측정 결과는 문서로 옮긴다.
+- [x] **메트릭 스크래핑 설정:** Cluster Observability Operator `MonitoringStack`으로 `team1`에 Prometheus를 띄우고, `ServiceMonitor`(`monitoring.rhobs/v1`)로 `api` `:8081/actuator/prometheus`, `vision` `:8000/metrics` 수집 (UWM `ServiceMonitor`는 권한 없음, S2-1)
+  - 2026-12-02 `team1`에 Prometheus · Alertmanager. ServiceMonitor는 `team1`에 두고 `namespaceSelector`로 dev · prod를 고른다. Prometheus가 두 네임스페이스를 읽도록 Role · RoleBinding을 직접 만들었다 (`createClusterRoleBindings: NoClusterRoleBindings`). 수집 대상 6개(api 4 · vision 2) 모두 `up`
+  - `api`에 `http.server.requests` 히스토그램 설정 추가 (p95 계산용). 이 PR이 배포된 뒤부터 값이 나온다
   - 파드 수 · HPA 상태 · 컨테이너 CPU는 플랫폼 메트릭이라 우리 Prometheus로는 수집되지 않는다. 웹 콘솔 Observe → Metrics에서 보이는지, Grafana에서 쓰려면 어떻게 연결할지 확인
-- [ ] **Grafana 대시보드 구성:** 클러스터에 Grafana가 없으므로 `team1`에 직접 배포
+    - Grafana가 클러스터 모니터링 `thanos-querier` 네임스페이스 조회 포트(`:9092`)에 직접 질의한다. Grafana 전용 ServiceAccount에 dev · prod `view`만 주고 그 토큰을 쓴다. HPA · Deployment · 컨테이너 CPU/메모리 모두 조회됨
+- [x] **Grafana 대시보드 구성:** 클러스터에 Grafana가 없으므로 `team1`에 직접 배포
   - 동시 접속자 수(최근 20초 내 하트비트 기준), RPS, 하트비트 p95 지연(M5 ≤ 500ms)
   - HTTP `5xx` 에러율(M3 < 1%), `api` / `vision` 파드 수 및 HPA 상태
   - PostgreSQL HikariCP 활성 커넥션 수, Redis CPU·연결 수
-- [ ] **알림 설정 (`M6`):** `5xx` 에러율 임계치 초과 시 1분 이내 알림 발송 (Slack/웹훅 등) 확인
+  - 2026-12-02 Grafana 13.3.2와 "studypals 서비스 현황" 대시보드(ConfigMap 프로비저닝). "환경" 하나로 dev · prod 전환
+  - 동시 접속자는 성공한 하트비트 초당 건수 × 3으로 **추정**한다. 정확한 "최근 20초 인원"이 필요하면 api에 게이지를 따로 추가해야 한다
+  - **Redis 연결 수는 범위 밖:** Redis 자체 메트릭(`redis_exporter`)이 없다. Redis CPU와 api 쪽 Redis 명령 응답 시간만 본다
+  - 하트비트 경로 라벨(`/api/rooms/{rid}/heartbeat`)은 아직 하트비트 요청이 없어 실제 값으로 확인하지 못했다. k6 부하 테스트 때 확인
+- [x] **채팅 웹소켓 대시보드 (#48):** "studypals 채팅 · 웹소켓"(`k8s/monitoring/dashboards/studypals-chat.json`). 연결 · 메시지 · 네트워크 · 메모리 패널을 `transport` 태그로 폴링과 웹소켓을 비교할 수 있게 구성했다. 앱 쿼리는 로컬 Prometheus에서 실제 데이터로 확인했고, 파드 네트워크 · 메모리(플랫폼)는 문법만 확인했다. **클러스터 적용 후 컨테이너 네트워크 지표가 나오는지 확인 필요**
+- [x] **알림 설정 (`M6`):** `5xx` 에러율 임계치 초과 시 1분 이내 알림 발송 (Slack/웹훅 등) 확인
+  - api 5xx 비율 1% 초과가 30초 이어지면 알림(규칙 평가 15초 간격). Alertmanager → Gmail SMTP 메일, 본문에 Grafana 알림 · 대시보드 · 무음 링크
+  - 2026-12-02 테스트 알림: Alertmanager 발송 후 같은 분 안에 메일 도착. 5xx 발생부터 메일 도착까지 전체 구간은 6장 After 측정 때 잰다
 
 ### 4.3 LokiStack 로그 연동 (`S3-5`) — 팀원C
 - [ ] **로그 수집 확인:** LokiStack에서 `studyroom-api`, `studyroom-vision` JSON 로그 조회 확인
+  - 2026-12-02 `team1-dev`의 api 접근 로그가 `| json`으로 `status` · `latency_ms` · `path` · `trace_id` 필드까지 분리되는 것 확인. vision 로그는 아직 확인 안 함
 - [ ] **필터 쿼리 저장:** `status>=500`, `latency_ms>500` 지연·에러 필터 쿼리 저장 및 Grafana 대시보드 연결
+  - #48: Loki 데이터소스(`grafana.yaml`)와 "studypals 로그 (에러 · 느린 요청)" 대시보드(`studypals-logs.json`)를 작성했다. 게이트웨이 `logging-loki-gateway-http.openshift-logging.svc:8080`은 `team1` 임시 파드에서 접속(200) 확인, Grafana 전용 ServiceAccount에 dev · prod `cluster-logging-application-view`를 줄 수 있는 것도 `--dry-run=server`로 확인했다. LogQL은 로컬 Loki에 같은 형식의 로그를 넣어 문법과 결과를 확인했다
+  - **남은 확인(클러스터 적용 후):** 토큰으로 실제 로그가 읽히는지, 네임스페이스 · 파드 라벨 이름(`kubernetes_namespace_name` · `kubernetes_pod_name` 가정, 다르면 대시보드 변수로 바꾼다), vision 로그 조회, 게이트웨이 인증서가 서비스 CA로 검증되는지
   - 필드 이름은 2.1 참고. LogQL 예: `| json | status >= 500`, `| json | latency_ms > 500`, 한 요청의 로그 모아보기는 `| json | trace_id = "<값>"`
 
 ---
@@ -226,4 +276,4 @@
   - `/api/version`은 외부에서 막혀 클러스터 안에서만 호출하므로 `admin → api:8080`, 스모크 테스트(Tekton `PipelineRun` 파드) `→ api:8080`도 허용해야 함
 - [ ] **백업 (`11`):** PostgreSQL `pg_dump` · Redis AOF 백업 `CronJob` 구성
 - [ ] **졸음(`DROWSY`) 감지:** 눈 감김 점수 기반 모델(MediaPipe Face Landmarker 등) 전환 및 1~2초 주기 부하 대응
-- [ ] **정적 파일 해시 캐시 · WebRTC P2P 캠:** 정적 에셋 해시 캐시 및 WebSocket 기반 실시간 시그널링·채팅 이관
+- [ ] **정적 파일 해시 캐시 · WebRTC P2P 캠:** 정적 에셋 해시 캐시 및 WebSocket 기반 실시간 시그널링 (채팅 이관은 2.3)

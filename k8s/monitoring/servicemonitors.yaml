@@ -1,0 +1,44 @@
+# api · vision 메트릭 수집 대상 (#38)
+# ServiceMonitor는 team1에 두고 namespaceSelector로 team1-dev · team1-prod의 Service를 고른다
+# 수집된 시계열에는 namespace 라벨이 붙어 dev · prod를 구분할 수 있다
+#
+# 적용: oc -n team1 apply -f k8s/monitoring/servicemonitors.yaml
+apiVersion: monitoring.rhobs/v1
+kind: ServiceMonitor
+metadata:
+  name: studyroom-api
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    monitoring.studypals/stack: studypals
+spec:
+  namespaceSelector:
+    matchNames: [team1-dev, team1-prod]
+  selector:
+    matchLabels:
+      app: studyroom
+      component: api
+  endpoints:
+    - port: actuator
+      path: /actuator/prometheus
+      interval: 15s
+---
+apiVersion: monitoring.rhobs/v1
+kind: ServiceMonitor
+metadata:
+  name: studyroom-vision
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    monitoring.studypals/stack: studypals
+spec:
+  namespaceSelector:
+    matchNames: [team1-dev, team1-prod]
+  selector:
+    matchLabels:
+      app: studyroom
+      component: vision
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

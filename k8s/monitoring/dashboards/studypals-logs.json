@@ -1,0 +1,665 @@
+{
+  "uid": "studypals-logs",
+  "title": "studypals 로그 (에러 · 느린 요청)",
+  "tags": [
+    "studypals"
+  ],
+  "timezone": "browser",
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "schemaVersion": 39,
+  "editable": true,
+  "graphTooltip": 1,
+  "templating": {
+    "list": [
+      {
+        "name": "env",
+        "label": "환경",
+        "type": "custom",
+        "query": "team1-prod : team1-prod,team1-dev : team1-dev",
+        "current": {
+          "text": "team1-prod",
+          "value": "team1-prod"
+        },
+        "options": [
+          {
+            "text": "team1-prod",
+            "value": "team1-prod",
+            "selected": true
+          },
+          {
+            "text": "team1-dev",
+            "value": "team1-dev",
+            "selected": false
+          }
+        ]
+      },
+      {
+        "name": "trace_id",
+        "label": "trace_id",
+        "type": "textbox",
+        "query": "none",
+        "current": {
+          "text": "none",
+          "value": "none"
+        },
+        "options": [
+          {
+            "text": "none",
+            "value": "none",
+            "selected": true
+          }
+        ],
+        "description": "한 요청의 로그를 모아 보려면 trace_id를 따옴표 없이 넣는다 (기본값 none은 아무 로그와도 맞지 않는다)"
+      },
+      {
+        "name": "ns_label",
+        "label": "네임스페이스 라벨",
+        "type": "textbox",
+        "query": "kubernetes_namespace_name",
+        "current": {
+          "text": "kubernetes_namespace_name",
+          "value": "kubernetes_namespace_name"
+        },
+        "options": [
+          {
+            "text": "kubernetes_namespace_name",
+            "value": "kubernetes_namespace_name",
+            "selected": true
+          }
+        ],
+        "description": "Loki의 네임스페이스 라벨 이름. 로그가 안 나오면 k8s_namespace_name으로 바꿔 본다"
+      },
+      {
+        "name": "pod_label",
+        "label": "파드 라벨",
+        "type": "textbox",
+        "query": "kubernetes_pod_name",
+        "current": {
+          "text": "kubernetes_pod_name",
+          "value": "kubernetes_pod_name"
+        },
+        "options": [
+          {
+            "text": "kubernetes_pod_name",
+            "value": "kubernetes_pod_name",
+            "selected": true
+          }
+        ],
+        "description": "Loki의 파드 라벨 이름. 로그가 안 나오면 k8s_pod_name으로 바꿔 본다"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "요약 (선택한 시간 범위)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "api 5xx 응답",
+      "datasource": {
+        "type": "loki",
+        "uid": "studypals-loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "studypals-loki"
+          },
+          "expr": "sum(count_over_time({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json | status >= 500 [$__range])) or vector(0)",
+          "legendFormat": "",
+          "queryType": "instant"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "description": "접근 로그에서 status가 500 이상인 건수"
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "api 느린 요청 (500ms 초과)",
+      "datasource": {
+        "type": "loki",
+        "uid": "studypals-loki"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "studypals-loki"
+          },
+          "expr": "sum(count_over_time({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json | latency_ms > 500 [$__range])) or vector(0)",
+          "legendFormat": "",
+          "queryType": "instant"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "description": "접근 로그에서 latency_ms가 500을 넘는 건수 (M5 목표 기준)"
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "api ERROR 로그",
+      "datasource": {
+        "type": "loki",
+        "uid": "studypals-loki"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "studypals-loki"
+          },
+          "expr": "sum(count_over_time({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json | level = \"ERROR\" [$__range])) or vector(0)",
+          "legendFormat": "",
+          "queryType": "instant"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "description": "level이 ERROR인 로그 건수"
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "vision 5xx · 느린 요청",
+      "datasource": {
+        "type": "loki",
+        "uid": "studypals-loki"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "studypals-loki"
+          },
+          "expr": "sum(count_over_time({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-vision-.*\"} | json | status >= 500 or latency_ms > 500 [$__range])) or vector(0)",
+          "legendFormat": "",
+          "queryType": "instant"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "description": "vision 접근 로그에서 5xx이거나 500ms를 넘는 건수"
+    },
+    {
+      "id": 6,
+      "type": "row",
+      "title": "추이",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "api 5xx 응답 (건/분)",
+      "datasource": {
+        "type": "loki",
+        "uid": "studypals-loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "studypals-loki"
+          },
+          "expr": "sum(rate({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json | status >= 500 [$__auto])) * 60",
+          "legendFormat": "5xx",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "알림 규칙(5xx 비율)과 같은 현상을 로그로 본다. 점 하나는 그 구간의 분당 평균 건수라 시간 범위를 길게 잡아도 값이 틀어지지 않는다."
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "api 느린 요청 (건/분)",
+      "datasource": {
+        "type": "loki",
+        "uid": "studypals-loki"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 6,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "studypals-loki"
+          },
+          "expr": "sum(rate({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json | latency_ms > 500 [$__auto])) * 60",
+          "legendFormat": "500ms 초과",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "점 하나는 그 구간의 분당 평균 건수다"
+    },
+    {
+      "id": 9,
+      "type": "row",
+      "title": "에러 · 느린 요청 로그",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 10,
+      "type": "logs",
+      "title": "api 5xx",
+      "datasource": {
+        "type": "loki",
+        "uid": "studypals-loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "studypals-loki"
+          },
+          "expr": "{${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json | status >= 500",
+          "legendFormat": "",
+          "queryType": "range",
+          "maxLines": 200
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "dedupStrategy": "none"
+      },
+      "description": "한 요청의 로그를 모아 보려면 줄을 펼쳐 trace_id를 복사해 위쪽 trace_id 변수에 넣고, 맨 아래 \"trace_id로 모아 보기\" 패널을 본다"
+    },
+    {
+      "id": 11,
+      "type": "logs",
+      "title": "api 느린 요청 (500ms 초과)",
+      "datasource": {
+        "type": "loki",
+        "uid": "studypals-loki"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "studypals-loki"
+          },
+          "expr": "{${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json | latency_ms > 500",
+          "legendFormat": "",
+          "queryType": "range",
+          "maxLines": 200
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "dedupStrategy": "none"
+      },
+      "description": ""
+    },
+    {
+      "id": 12,
+      "type": "logs",
+      "title": "api ERROR 레벨",
+      "datasource": {
+        "type": "loki",
+        "uid": "studypals-loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "studypals-loki"
+          },
+          "expr": "{${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json | level = \"ERROR\"",
+          "legendFormat": "",
+          "queryType": "range",
+          "maxLines": 200
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "dedupStrategy": "none"
+      },
+      "description": ""
+    },
+    {
+      "id": 13,
+      "type": "logs",
+      "title": "vision 5xx · 느린 요청",
+      "datasource": {
+        "type": "loki",
+        "uid": "studypals-loki"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "studypals-loki"
+          },
+          "expr": "{${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-vision-.*\"} | json | status >= 500 or latency_ms > 500",
+          "legendFormat": "",
+          "queryType": "range",
+          "maxLines": 200
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "dedupStrategy": "none"
+      },
+      "description": ""
+    },
+    {
+      "id": 14,
+      "type": "row",
+      "title": "한 요청 따라가기",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 15,
+      "type": "logs",
+      "title": "trace_id로 모아 보기 (api · vision)",
+      "datasource": {
+        "type": "loki",
+        "uid": "studypals-loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "studypals-loki"
+          },
+          "expr": "{${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-(api|vision)-.*\"} |= \"${trace_id}\" | json | trace_id = \"${trace_id}\"",
+          "legendFormat": "",
+          "queryType": "range",
+          "maxLines": 200
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "dedupStrategy": "none"
+      },
+      "description": "위쪽 변수 trace_id에 값을 넣으면 그 요청이 거친 api · vision 로그가 시간순으로 나온다. 값은 따옴표 없이 id만 붙여 넣는다(따옴표가 있으면 쿼리 오류가 난다). 기본값 none은 아무 로그와도 맞지 않는다."
+    }
+  ]
+}

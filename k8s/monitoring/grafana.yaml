@@ -1,0 +1,290 @@
+# team1 Grafana (#38, TODO 4.2)
+# - 저장소는 컨테이너 안(emptyDir, 내장 SQLite). 파드가 다시 뜨면 UI에서 만든 변경은 사라진다
+#   데이터소스 · 대시보드는 ConfigMap 프로비저닝으로 저장소에서 관리한다
+# - 이미지는 Docker Hub pull 제한을 피하려고 team1 ImageStream으로 가져온다 (k6와 같은 방식)
+# - 관리자 계정은 저장소에 두지 않고 Secret으로 따로 만든다 (아래 명령)
+#
+# 준비 (한 번만):
+#   oc -n team1 create secret generic studypals-grafana-admin \
+#     --from-literal=GF_SECURITY_ADMIN_USER=admin \
+#     --from-literal=GF_SECURITY_ADMIN_PASSWORD="$(openssl rand -base64 18)"
+# 적용: oc -n team1 apply -k k8s/monitoring/dashboards  (대시보드 ConfigMap, 먼저)
+#       oc apply -f k8s/monitoring/grafana-platform-rbac.yaml  (플랫폼 메트릭 토큰, 먼저)
+#       oc -n team1 apply -f k8s/monitoring/grafana.yaml
+# 비밀번호 확인: oc -n team1 extract secret/studypals-grafana-admin --to=-
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: grafana
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    component: grafana
+spec:
+  lookupPolicy:
+    local: true
+  tags:
+    - name: "13.3.2"
+      from:
+        kind: DockerImage
+        name: docker.io/grafana/grafana:13.3.2
+      referencePolicy:
+        type: Local
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: studypals-grafana-datasources
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    component: grafana
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: studypals-prometheus
+        type: prometheus
+        access: proxy
+        url: http://studypals-prometheus.team1.svc:9090
+        isDefault: true
+        editable: false
+        jsonData:
+          timeInterval: 15s
+      # 알림 메일 링크가 여는 화면 (Alerting → Alert groups). Alertmanager는 로그인이 없어 Route로 열지 않는다
+      - name: Alertmanager
+        uid: studypals-alertmanager
+        type: alertmanager
+        access: proxy
+        url: http://studypals-alertmanager.team1.svc:9093
+        editable: false
+        jsonData:
+          implementation: prometheus
+          handleGrafanaManagedAlerts: false
+      # 플랫폼 메트릭(파드 · HPA · 컨테이너 CPU/메모리). 클러스터 모니터링의 네임스페이스 조회 포트를 쓴다
+      # 토큰은 grafana-platform-rbac.yaml의 ServiceAccount(team1-dev · team1-prod view)
+      - name: OpenShift (dev)
+        uid: studypals-openshift-dev
+        type: prometheus
+        access: proxy
+        url: https://thanos-querier.openshift-monitoring.svc:9092
+        editable: false
+        jsonData:
+          httpMethod: GET
+          customQueryParameters: namespace=team1-dev
+          timeInterval: 30s
+          tlsAuthWithCACert: true
+          httpHeaderName1: Authorization
+        secureJsonData:
+          httpHeaderValue1: Bearer ${PLATFORM_TOKEN}
+          tlsCACert: $__file{/etc/grafana/service-ca/service-ca.crt}
+      - name: OpenShift (prod)
+        uid: studypals-openshift-prod
+        type: prometheus
+        access: proxy
+        url: https://thanos-querier.openshift-monitoring.svc:9092
+        editable: false
+        jsonData:
+          httpMethod: GET
+          customQueryParameters: namespace=team1-prod
+          timeInterval: 30s
+          tlsAuthWithCACert: true
+          httpHeaderName1: Authorization
+        secureJsonData:
+          httpHeaderValue1: Bearer ${PLATFORM_TOKEN}
+          tlsCACert: $__file{/etc/grafana/service-ca/service-ca.crt}
+      # 앱 로그(LokiStack). OpenShift Logging 게이트웨이의 application 테넌트를 쓴다 (#48)
+      # 토큰은 플랫폼 메트릭과 같은 ServiceAccount이고, grafana-platform-rbac.yaml이
+      # team1-dev · team1-prod의 cluster-logging-application-view(로그 읽기)도 준다
+      # 어느 네임스페이스의 로그를 볼지는 쿼리의 네임스페이스 라벨로 고른다 (대시보드 변수 env)
+      - name: Loki
+        uid: studypals-loki
+        type: loki
+        access: proxy
+        url: https://logging-loki-gateway-http.openshift-logging.svc:8080/api/logs/v1/application
+        editable: false
+        jsonData:
+          maxLines: 500
+          tlsAuthWithCACert: true
+          httpHeaderName1: Authorization
+        secureJsonData:
+          httpHeaderValue1: Bearer ${PLATFORM_TOKEN}
+          tlsCACert: $__file{/etc/grafana/service-ca/service-ca.crt}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: studypals-grafana-dashboard-provider
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    component: grafana
+data:
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: studypals
+        folder: studypals
+        type: file
+        disableDeletion: true
+        allowUiUpdates: false
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana-dashboards
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: studypals-grafana
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    component: grafana
+  annotations:
+    # ImageStream 태그를 컨테이너 이미지로 풀어 준다
+    image.openshift.io/triggers: '[{"from":{"kind":"ImageStreamTag","name":"grafana:13.3.2"},"fieldPath":"spec.template.spec.containers[?(@.name==\"grafana\")].image"}]'
+spec:
+  replicas: 1
+  # emptyDir SQLite라 두 파드가 같이 뜰 일이 없게 한다
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: studypals-monitoring
+      component: grafana
+  template:
+    metadata:
+      labels:
+        app: studypals-monitoring
+        component: grafana
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: grafana
+          image: grafana:13.3.2
+          ports:
+            - name: http
+              containerPort: 3000
+          envFrom:
+            - secretRef:
+                name: studypals-grafana-admin
+          env:
+            - name: GF_PATHS_DATA
+              value: /var/lib/grafana
+            - name: GF_PATHS_LOGS
+              value: /var/log/grafana
+            - name: GF_USERS_ALLOW_SIGN_UP
+              value: "false"
+            - name: GF_AUTH_ANONYMOUS_ENABLED
+              value: "false"
+            # 바깥(grafana.com)으로 나가는 호출을 끈다
+            - name: GF_ANALYTICS_REPORTING_ENABLED
+              value: "false"
+            - name: GF_ANALYTICS_CHECK_FOR_UPDATES
+              value: "false"
+            - name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES
+              value: "false"
+            - name: GF_PLUGINS_PREINSTALL_DISABLED
+              value: "true"
+            # 플랫폼 메트릭 데이터소스 인증 (grafana-platform-rbac.yaml)
+            - name: PLATFORM_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: studypals-grafana-platform-token
+                  key: token
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/grafana
+            - name: logs
+              mountPath: /var/log/grafana
+            - name: datasources
+              mountPath: /etc/grafana/provisioning/datasources
+              readOnly: true
+            - name: dashboard-provider
+              mountPath: /etc/grafana/provisioning/dashboards
+              readOnly: true
+            - name: dashboards
+              mountPath: /var/lib/grafana-dashboards
+              readOnly: true
+            - name: service-ca
+              mountPath: /etc/grafana/service-ca
+              readOnly: true
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: logs
+          emptyDir: {}
+        - name: datasources
+          configMap:
+            name: studypals-grafana-datasources
+        - name: dashboard-provider
+          configMap:
+            name: studypals-grafana-dashboard-provider
+        # OpenShift가 모든 네임스페이스에 넣어 주는 서비스 CA (thanos-querier TLS 검증)
+        - name: service-ca
+          configMap:
+            name: openshift-service-ca.crt
+        # k8s/monitoring/dashboards에서 만든다 (oc apply -k)
+        - name: dashboards
+          configMap:
+            name: studypals-grafana-dashboards
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: studypals-grafana
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    component: grafana
+spec:
+  selector:
+    app: studypals-monitoring
+    component: grafana
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: studypals-grafana
+  namespace: team1
+  labels:
+    app: studypals-monitoring
+    component: grafana
+spec:
+  to:
+    kind: Service
+    name: studypals-grafana
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
