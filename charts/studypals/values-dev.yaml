@@ -1,16 +1,16 @@
-# Deploy to team1-dev. Images built from source commit 85f3b7e in team1.
+# Deploy to team1-dev. Images built from source commit 0085a5b in team1.
 web:
   image:
-    tag: "85f3b7e"
+    tag: "0085a5b"
   replicas: 2
 api:
   image:
-    tag: "85f3b7e"
+    tag: "0085a5b"
   gitSha: ""
   replicas: 2
 vision:
   image:
-    tag: "85f3b7e"
+    tag: "0085a5b"
   autoscaling:
     minReplicas: 1
     maxReplicas: 4
