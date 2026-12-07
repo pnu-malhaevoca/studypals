@@ -1,0 +1,24 @@
+# k6 부하 테스트 이미지 (TODO 3.3 k6 이미지 미러링).
+# Docker Hub pull 제한을 피하려고 team1 ImageStream으로 한 번 가져와 내부 레지스트리 주소로 쓴다.
+# - referencePolicy Local: 파드는 내부 레지스트리에서 받고, 레이어는 처음 받을 때 내부 레지스트리가 보관한다 (pullthrough)
+# - importPolicy.scheduled는 켜지 않는다. 주기적으로 다시 가져오면 그때마다 Docker Hub를 부른다
+# 적용: oc -n team1 apply -f k8s/k6-imagestream.yaml
+# 사용: image-registry.openshift-image-registry.svc:5000/team1/k6:2.4.0
+#       (team1에서는 k6:2.4.0, team1-dev · team1-prod는 image-puller 권한으로 전체 경로 사용)
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: k6
+  labels:
+    app: studyroom
+    component: k6
+spec:
+  lookupPolicy:
+    local: true
+  tags:
+    - name: "2.4.0"
+      from:
+        kind: DockerImage
+        name: docker.io/grafana/k6:2.4.0
+      referencePolicy:
+        type: Local

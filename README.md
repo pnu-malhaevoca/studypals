@@ -100,6 +100,7 @@ studypals/
 | 파일 | Kind | 이름 | 역할 |
 |---|---|---|---|
 | `buildconfig.yaml` | BuildConfig, ImageStream | `studypals-{api,vision,web}` | 클러스터 내 Docker 전략 바이너리 빌드 |
+| `k6-imagestream.yaml` | ImageStream | `k6` | 부하 테스트용 k6 이미지를 Docker Hub에서 한 번 가져와 내부 레지스트리로 제공 (`team1`에만 적용) |
 | `route.yaml` | Route | `studyroom` | 외부 HTTPS 진입 (`edge` TLS, `Redirect`) |
 | `web-deployment.yaml`, `web-service.yaml` | Deployment, Service | `studyroom-web` | nginx 정적 파일 및 `/api`, `/vision` 프록시 |
 | `api-deployment.yaml`, `api-service.yaml` | Deployment, Service | `studyroom-api` | Spring Boot API (`replicas: 2`, `maxUnavailable: 0`, `preStop`, `:8081` 프로브) |
