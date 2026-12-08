@@ -32,10 +32,6 @@ rules:
   - apiGroups: [autoscaling]
     resources: [horizontalpodautoscalers]
     verbs: [get, list, watch]
-  # 클러스터 모니터링 thanos-querier 네임스페이스 조회 포트(9092)가 이 권한으로 네임스페이스 접근을 확인한다 (GET 질의).
-  - apiGroups: [metrics.k8s.io]
-    resources: [pods]
-    verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

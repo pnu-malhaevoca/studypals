@@ -249,7 +249,6 @@ class ChartTest(unittest.TestCase):
         expected |= {("batch", "jobs", verb) for verb in ("get", "list", "watch", "create", "delete")}
         expected |= {("apps", "deployments", verb) for verb in ("get", "list", "watch")}
         expected |= {("autoscaling", "horizontalpodautoscalers", verb) for verb in ("get", "list", "watch")}
-        expected |= {("metrics.k8s.io", "pods", "get")}
         self.assertEqual(granted, expected)
         binding = objects[("RoleBinding", "studyroom-admin")]
         self.assertEqual(binding["roleRef"], {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "studyroom-admin"})
