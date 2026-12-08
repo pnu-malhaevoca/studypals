@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StudyPals 관리자</title>
+  <link rel="stylesheet" href="/admin/static/admin.css">
+  <script src="/admin/static/admin.js" defer></script>
+</head>
+<body>
+  <main id="login-view" class="login" hidden>
+    <form id="login-form" class="login-card">
+      <h1>StudyPals 관리자</h1>
+      <label>아이디
+        <input name="username" autocomplete="username" required maxlength="128">
+      </label>
+      <label>비밀번호
+        <input name="password" type="password" autocomplete="current-password" required maxlength="256">
+      </label>
+      <p id="login-error" class="error" role="alert"></p>
+      <button type="submit">로그인</button>
+    </form>
+  </main>
+
+  <div id="dashboard-view" hidden>
+    <header class="topbar">
+      <h1>StudyPals 관리자</h1>
+      <dl class="status">
+        <div><dt>환경</dt><dd id="env">-</dd></div>
+        <div><dt>현재 버전</dt><dd>-</dd></div>
+        <div><dt>마지막 배포</dt><dd>-</dd></div>
+      </dl>
+      <div class="account">
+        <span id="username"></span>
+        <button id="logout" type="button" class="secondary">로그아웃</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <section aria-labelledby="metrics-title">
+        <h2 id="metrics-title">지표</h2>
+        <div class="tiles">
+          <div class="tile"><span class="label">동시 접속자</span><span class="value">-</span></div>
+          <div class="tile"><span class="label">RPS</span><span class="value">-</span></div>
+          <div class="tile"><span class="label">p95</span><span class="value">-</span></div>
+          <div class="tile"><span class="label">에러율</span><span class="value">-</span></div>
+          <div class="tile"><span class="label">파드 수</span><span class="value">-</span></div>
+          <div class="tile"><span class="label">웹소켓 연결</span><span class="value">-</span></div>
+        </div>
+        <p class="hint">지표 연결은 준비 중이에요.</p>
+      </section>
+
+      <section aria-labelledby="actions-title">
+        <h2 id="actions-title">시연 버튼</h2>
+        <p id="actions-off" class="notice" hidden>부하 · 장애 버튼이 꺼져 있어요. 시연 때 <code>ADMIN_ACTIONS_ENABLED=true</code>로 켜요.</p>
+        <div class="actions">
+          <button type="button" class="action" disabled>접속 폭증</button>
+          <button type="button" class="action" disabled>배포</button>
+          <button type="button" class="action" disabled>방 죽이기</button>
+          <button type="button" class="action" disabled>비전 폭증</button>
+          <button type="button" class="action" disabled>무작위</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="events-title">
+        <h2 id="events-title">이벤트 기록</h2>
+        <p class="hint">아직 기록이 없어요.</p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
