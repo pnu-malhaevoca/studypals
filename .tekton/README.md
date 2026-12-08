@@ -19,6 +19,8 @@ flowchart LR
     C -->|"vision/"| VT["vision-test<br/>pytest"]
     C -->|"vision/"| VB["vision-build<br/>buildah"]
     C -->|"web/"| WB["web-build<br/>buildah"]
+    C -->|"admin/"| MT["admin-test<br/>pytest"]
+    C -->|"admin/"| MB["admin-build<br/>buildah"]
 ```
 
 | 작업 | 내용 | 이미지 / Task |
@@ -26,8 +28,8 @@ flowchart LR
 | `fetch-repository` | PR 머리 커밋을 전체 기록과 함께 받는다 | 공용 Task `git-clone` (`openshift-pipelines`) |
 | `changes` | `main`과 갈라진 지점부터 바뀐 파일을 보고 아래 작업을 돌릴지 정한다 | `ubi9/python-312` (git 포함) |
 | `api-test` | `./gradlew test`. 통합 테스트는 Testcontainers 대신 sidecar DB에 붙는다 (`TEST_DB_URL`) | `ubi9/openjdk-21`, sidecar `sclorg/postgresql-16-c9s` · `sclorg/redis-7-c9s` (Helm 차트와 같은 이미지) |
-| `vision-test` | `requirements-dev.txt` 설치 후 `pytest` | `ubi9/python-312` |
-| `api-build` · `vision-build` · `web-build` | 각 `Containerfile` 빌드 (`SKIP_PUSH`) | 공용 Task `buildah` (`openshift-pipelines`) |
+| `vision-test` · `admin-test` | `requirements-dev.txt` 설치 후 `pytest` | `ubi9/python-312` |
+| `api-build` · `vision-build` · `web-build` · `admin-build` | 각 `Containerfile` 빌드 (`SKIP_PUSH`) | 공용 Task `buildah` (`openshift-pipelines`) |
 
 ### 건너뛰기 규칙
 
@@ -36,6 +38,7 @@ flowchart LR
 | `api/` | `api-test`, `api-build` |
 | `vision/` | `vision-test`, `vision-build` |
 | `web/` | `web-build` |
+| `admin/` | `admin-test`, `admin-build` |
 | `.tekton/` | 전부 (파이프라인 정의 자체를 검증) |
 | 그 밖 (`docs/`, `charts/`, `argocd/` 등) | 없음. 바로 통과 |
 

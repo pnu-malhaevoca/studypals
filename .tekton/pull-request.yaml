@@ -80,6 +80,7 @@ spec:
             - name: api
             - name: vision
             - name: web
+            - name: admin
           steps:
             - name: diff
               image: registry.access.redhat.com/ubi9/python-312
@@ -120,6 +121,7 @@ spec:
                 mark "$(results.api.path)" api 'api/'
                 mark "$(results.vision.path)" vision 'vision/'
                 mark "$(results.web.path)" web 'web/'
+                mark "$(results.admin.path)" admin 'admin/'
 
       - name: api-test
         when:
@@ -233,6 +235,38 @@ spec:
                 /tmp/venv/bin/pip install --quiet --no-cache-dir -r requirements-dev.txt
                 /tmp/venv/bin/python -m pytest -p no:cacheprovider
 
+      - name: admin-test
+        when:
+          - input: $(tasks.changes.results.admin)
+            operator: in
+            values: ["true"]
+        workspaces:
+          - name: source
+            workspace: source
+        taskSpec:
+          workspaces:
+            - name: source
+          steps:
+            - name: pytest
+              image: registry.access.redhat.com/ubi9/python-312
+              workingDir: $(workspaces.source.path)/admin
+              computeResources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  memory: 512Mi
+              env:
+                # 같은 작업 공간을 읽는 admin 이미지 빌드와 겹치지 않게 캐시 파일을 남기지 않는다.
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: "1"
+              script: |
+                #!/usr/bin/env bash
+                set -eu
+                python -m venv /tmp/venv
+                /tmp/venv/bin/pip install --quiet --no-cache-dir -r requirements-dev.txt
+                /tmp/venv/bin/python -m pytest -p no:cacheprovider
+
       # Containerfile 빌드만 확인하고 push는 하지 않는다 (main 머지 파이프라인이 SHA 태그로 push).
       # IMAGE를 localhost/로 둬서 SKIP_PUSH가 빠져도 내부 레지스트리에 올라가지 않는다.
       - name: api-build
@@ -310,6 +344,33 @@ spec:
             value: ./web
           - name: DOCKERFILE
             value: ./web/Containerfile
+          - name: SKIP_PUSH
+            value: "true"
+        workspaces:
+          - name: source
+            workspace: source
+
+      - name: admin-build
+        when:
+          - input: $(tasks.changes.results.admin)
+            operator: in
+            values: ["true"]
+        taskRef:
+          resolver: cluster
+          params:
+            - name: kind
+              value: task
+            - name: name
+              value: buildah
+            - name: namespace
+              value: openshift-pipelines
+        params:
+          - name: IMAGE
+            value: localhost/studypals-admin:pr
+          - name: CONTEXT
+            value: ./admin
+          - name: DOCKERFILE
+            value: ./admin/Containerfile
           - name: SKIP_PUSH
             value: "true"
         workspaces:
