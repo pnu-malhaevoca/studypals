@@ -34,6 +34,13 @@
 | `ADMIN_ACTIONS_ENABLED` | `false` | 부하 · 장애 버튼 활성화 |
 | `APP_ENV` | `local` | 화면 상단 환경 표시 (`dev` · `prod`) |
 
+## 배포
+
+Helm 차트(`charts/studypals`)의 `admin`으로 배포한다. Secret · 권한 · 켜고 끄기는 [차트 README "관리자 대시보드"](../charts/studypals/README.md#관리자-대시보드-admin-55) 참고.
+
+- 외부 주소: 앱 Route의 `/admin/` (web nginx가 `studyroom-admin:8000`으로 경로 그대로 넘긴다)
+- 이미지: `team1/studypals-admin:<SHA>`, main 머지 파이프라인이 빌드
+
 ## 로컬 실행 · 테스트
 
 ```bash
