@@ -247,7 +247,7 @@
   - 일반 사용자와 분리된 관리자 인증 적용
   - 부하·장애 버튼 활성화 플래그(환경변수)로 평소 비활성화 가능하게 구성
 - [ ] **RBAC 최소 권한 설정:** `admin` 전용 ServiceAccount에 자기 네임스페이스 내 Pod 조회·삭제, Job 생성·조회, Deployment 조회, (CI 구축 시) `PipelineRun` 생성 권한만 부여
-  - #55: Role `studyroom-admin`(Pod 조회 · 삭제, Job 생성 · 조회 · 삭제, Deployment · HPA 조회, thanos-querier 조회용 `metrics.k8s.io` pods get). `PipelineRun`은 `team1` 네임스페이스라 #58에서 따로
+  - #55: Role `studyroom-admin`(Pod 조회 · 삭제, Job 생성 · 조회 · 삭제, Deployment · HPA 조회). `PipelineRun`은 `team1` 네임스페이스라 #58에서 따로
 - [ ] **대시보드 화면 구현:**
   - 상단: 환경(`dev`/`prod`), 현재 버전(`/api/version`), 마지막 배포 시각
   - 지표: 동시 접속자, RPS, p95, 에러율, 파드 수(`api`·`web`·`vision`)·HPA 목표치, 배포 진행 상태

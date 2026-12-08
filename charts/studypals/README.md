@@ -170,8 +170,19 @@ oc apply -n team1-dev -f k8s/secret.yaml
   oc -n team1-dev extract secret/studyroom-admin-secret --keys=ADMIN_PASSWORD --to=-
   ```
 
+  Windows PowerShell은 줄 끝 `\`로 명령을 이어 쓸 수 없고 `openssl`이 없을 수 있어 .NET으로 만든다.
+
+  ```powershell
+  function New-RandomBase64([int]$n) { $b = New-Object byte[] $n; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b) }
+  $pw = New-RandomBase64 18
+  $key = New-RandomBase64 48
+  oc -n team1-dev create secret generic studyroom-admin-secret "--from-literal=ADMIN_USERNAME=admin" "--from-literal=ADMIN_PASSWORD=$pw" "--from-literal=ADMIN_SESSION_SECRET=$key"
+  Write-Output "관리자 비밀번호: $pw"
+  Remove-Variable pw, key
+  ```
+
 - **이미지:** `team1`의 `studypals-admin` ImageStream (`k8s/buildconfig.yaml`). main 머지 파이프라인이 다른 이미지와 같은 SHA 태그로 빌드하고 `values-dev.yaml`의 `admin.image.tag`도 함께 바꾼다.
-- **권한(Role):** 자기 네임스페이스의 Pod 조회 · 삭제, Job 생성 · 조회 · 삭제, Deployment · HPA 조회, thanos-querier 네임스페이스 조회(`metrics.k8s.io` pods get)만. Secret · ConfigMap 읽기와 Deployment 수정은 없다. Tekton `PipelineRun`은 `team1`에 있어 이 차트(dev 네임스페이스) 밖이므로 [배포] 버튼(#58)에서 따로 준다.
+- **권한(Role):** 자기 네임스페이스의 Pod 조회 · 삭제, Job 생성 · 조회 · 삭제, Deployment · HPA 조회만. 파드 수 · HPA는 Kubernetes API로 직접 읽고, 앱 지표는 `team1` Prometheus(인증 없음)에서 읽어 thanos-querier 권한은 필요 없다. Secret · ConfigMap 읽기와 Deployment 수정은 없다. Tekton `PipelineRun`은 `team1`에 있어 이 차트(dev 네임스페이스) 밖이므로 [배포] 버튼(#58)에서 따로 준다.
 - **시연 버튼:** `admin.actionsEnabled`(기본 `false`)를 시연 때만 `true`로 바꾼다.
 - **prod:** dev에서 검증한 admin 이미지 태그가 생기면 `values-prod.yaml`에 태그를 넣고 `admin.enabled: true`로 승격한다.
 
