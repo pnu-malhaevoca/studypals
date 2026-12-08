@@ -1,0 +1,67 @@
+{{- if .Values.admin.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: studyroom-admin
+  labels:
+    app: studyroom
+    component: admin
+spec:
+  # 이벤트 기록 · 실행 중인 시연 동작을 메모리에 두므로 한 개만 띄운다.
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: studyroom
+      component: admin
+  template:
+    metadata:
+      labels:
+        app: studyroom
+        component: admin
+    spec:
+      serviceAccountName: studyroom-admin
+      containers:
+        - name: admin
+          image: {{ include "studypals.image" .Values.admin.image | quote }}
+          imagePullPolicy: {{ .Values.admin.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: APP_ENV
+              value: {{ required "admin.environment is required" .Values.admin.environment | quote }}
+            - name: ADMIN_ACTIONS_ENABLED
+              value: {{ .Values.admin.actionsEnabled | toString | quote }}
+            {{- range $key := list "ADMIN_USERNAME" "ADMIN_PASSWORD" "ADMIN_SESSION_SECRET" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "admin.existingSecret is required" $.Values.admin.existingSecret | quote }}
+                  key: {{ $key }}
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /admin/healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /admin/healthz
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.admin.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+{{- end }}

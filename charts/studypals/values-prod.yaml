@@ -17,5 +17,9 @@ vision:
   autoscaling:
     minReplicas: 1
     maxReplicas: 4
+# Enable after an admin image tag has been verified in dev.
+admin:
+  enabled: false
+  environment: prod
 route:
   host: ""

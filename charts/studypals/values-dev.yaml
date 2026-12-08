@@ -16,5 +16,10 @@ vision:
   autoscaling:
     minReplicas: 1
     maxReplicas: 4
+admin:
+  enabled: true
+  image:
+    tag: "0085a5b"
+  environment: dev
 route:
   host: ""
