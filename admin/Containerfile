@@ -1,0 +1,19 @@
+FROM registry.access.redhat.com/ubi9/python-312
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+COPY --chown=1001:0 requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY --chown=1001:0 config.py auth.py request_log.py app.py log_config.json ./
+COPY --chown=1001:0 static/ ./static/
+
+USER 1001
+
+EXPOSE 8000
+
+# 계정 · 세션 키(ADMIN_USERNAME · ADMIN_PASSWORD · ADMIN_SESSION_SECRET)는 Secret으로 주입한다.
+CMD ["uvicorn", "app:build_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--log-config", "log_config.json", "--no-access-log"]
