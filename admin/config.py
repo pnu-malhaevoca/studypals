@@ -2,6 +2,8 @@
 import os
 from dataclasses import dataclass
 
+from kube import in_cluster_namespace
+
 MIN_SESSION_SECRET_BYTES = 32
 
 
@@ -18,6 +20,11 @@ class AdminSettings:
     cookie_secure: bool
     actions_enabled: bool
     app_env: str
+    # 지표 · 상태 출처. 앱 지표를 거를 네임스페이스는 파드 자신의 네임스페이스(ServiceAccount)가 기본이다.
+    namespace: str = ""
+    prometheus_url: str = ""
+    version_url: str = ""
+    request_timeout_seconds: float = 3.0
 
 
 def _flag(name: str, default: bool) -> bool:
@@ -53,4 +60,8 @@ def load_settings() -> AdminSettings:
         # 부하 · 장애 버튼(접속 폭증 · 방 죽이기 등)은 시연 때만 켠다.
         actions_enabled=_flag("ADMIN_ACTIONS_ENABLED", False),
         app_env=os.environ.get("APP_ENV", "local"),
+        namespace=os.environ.get("METRICS_NAMESPACE") or in_cluster_namespace() or "",
+        prometheus_url=os.environ.get("PROMETHEUS_URL", "http://studypals-prometheus.team1.svc:9090"),
+        version_url=os.environ.get("API_VERSION_URL", "http://studyroom-api:8080/api/version"),
+        request_timeout_seconds=float(os.environ.get("ADMIN_REQUEST_TIMEOUT_SECONDS", "3")),
     )
