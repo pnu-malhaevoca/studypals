@@ -27,8 +27,9 @@
       <h1>StudyPals 관리자</h1>
       <dl class="status">
         <div><dt>환경</dt><dd id="env">-</dd></div>
-        <div><dt>현재 버전</dt><dd>-</dd></div>
-        <div><dt>마지막 배포</dt><dd>-</dd></div>
+        <div><dt>현재 버전</dt><dd id="version" title="">-</dd></div>
+        <div><dt>마지막 배포</dt><dd id="last-rollout">-</dd></div>
+        <div><dt>배포 상태</dt><dd id="rollout-state">-</dd></div>
       </dl>
       <div class="account">
         <span id="username"></span>
@@ -38,16 +39,23 @@
 
     <main class="content">
       <section aria-labelledby="metrics-title">
-        <h2 id="metrics-title">지표</h2>
+        <h2 id="metrics-title">지표 <span id="updated-at" class="updated"></span></h2>
+        <ul id="status-errors" class="errors" hidden></ul>
         <div class="tiles">
-          <div class="tile"><span class="label">동시 접속자</span><span class="value">-</span></div>
-          <div class="tile"><span class="label">RPS</span><span class="value">-</span></div>
-          <div class="tile"><span class="label">p95</span><span class="value">-</span></div>
-          <div class="tile"><span class="label">에러율</span><span class="value">-</span></div>
-          <div class="tile"><span class="label">파드 수</span><span class="value">-</span></div>
-          <div class="tile"><span class="label">웹소켓 연결</span><span class="value">-</span></div>
+          <div class="tile" data-metric="activeUsers"><span class="label">동시 접속자 (추정)</span><span class="value">-</span></div>
+          <div class="tile" data-metric="rps"><span class="label">RPS (api)</span><span class="value">-</span></div>
+          <div class="tile" data-metric="heartbeatP95Seconds"><span class="label">하트비트 p95</span><span class="value">-</span><span class="goal">목표 500ms 이하</span></div>
+          <div class="tile" data-metric="errorRate"><span class="label">5xx 에러율</span><span class="value">-</span><span class="goal">목표 1% 미만</span></div>
+          <div class="tile" data-metric="wsConnections"><span class="label">웹소켓 연결</span><span class="value">-</span></div>
+          <div class="tile" data-metric="wsAbnormalPerMin"><span class="label">비정상 끊김 (건/분)</span><span class="value">-</span></div>
         </div>
-        <p class="hint">지표 연결은 준비 중이에요.</p>
+
+        <table class="components">
+          <thead>
+            <tr><th>서비스</th><th>파드 (준비 / 목표)</th><th>HPA (현재 · 범위)</th><th>CPU (현재 / 목표)</th><th>이미지</th><th>배포</th></tr>
+          </thead>
+          <tbody id="components"></tbody>
+        </table>
       </section>
 
       <section aria-labelledby="actions-title">
