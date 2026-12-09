@@ -16,6 +16,9 @@
 | `POST /admin/api/loadtests/{surge\|vision}` | 관리자 + 버튼 플래그 | `{"count", "rampSeconds", "holdSeconds"}`로 k6 Job 시작 |
 | `GET /admin/api/loadtests/{name}/result` | 관리자 | k6 결과 요약 (Job 파드 로그 끝 80줄) |
 | `DELETE /admin/api/loadtests/{name}` | 관리자 | 부하 멈추기 (플래그가 꺼져 있어도 가능) |
+| `POST /admin/api/actions/restart` | 관리자 + 버튼 플래그 | `{"targets": ["api", "web"]}` 롤링 재시작 (비우면 api · web) |
+| `POST /admin/api/actions/kill-pod` | 관리자 + 버튼 플래그 | 준비된 api 파드 1개 무작위 삭제 |
+| `GET /admin/api/pipeline` | 관리자 | main 파이프라인 최근 3회 상태 (가장 최근 실행은 단계별) |
 
 ## 부하 버튼 (#57)
 
@@ -30,6 +33,19 @@
 - 가상 학생 계정 · 방은 실행마다 새로 만든다 (`lt<실행 id>v<번호>`, 방 `부하 <실행 id> <번호>`). 비밀번호도 실행마다 무작위. 빈 방은 api의 비활성 방 정리가 지운다.
 - 결과 요약의 `heartbeat_gap_over_15s`가 M4(공부시간 15초 끊김) 횟수, `http_req_failed`가 에러율, `heartbeat_gap_ms`가 하트비트 간격이다. 하트비트 p95는 대시보드 지표 칸(Prometheus)에서 본다.
 - k6 스크립트만 직접 돌릴 때: `k6 run -e TARGET=http://localhost:8080 -e STUDENTS=5 -e HOLD_SECONDS=30 charts/studypals/files/k6/students.js`
+
+## 배포 · 방 죽이기 버튼, 파이프라인 표시 (#58)
+
+| 버튼 | 하는 일 | 막는 경우 |
+| --- | --- | --- |
+| 배포 (롤링 재시작) | 고른 서비스(api · web · vision, 기본 api · web) Deployment의 파드 템플릿에 `kubectl.kubernetes.io/restartedAt`을 patch. `oc rollout restart`와 같다 | 고른 서비스 중 하나라도 이미 배포 중이면 409 (아무것도 바꾸지 않음) |
+| 방 죽이기 | 준비된(`Ready`) api 파드 중 1개를 무작위로 기본 유예 시간으로 삭제 (B4와 같은 조건) | 준비된 api 파드가 2개 미만이면 409 |
+
+- **새 버전 배포는 버튼이 아니라 main 머지**로 한다 (Tekton → `deploy` 커밋 → Argo CD). 같은 커밋으로 파이프라인을 다시 돌려도 이미지 태그가 같아 롤링 업데이트가 일어나지 않으므로, 버튼은 "부하 중 롤링 업데이트가 끊김 없이 지나가는지"를 바로 보여 주는 재시작 모드만 둔다.
+- Argo CD는 last-applied 기준으로 비교해서, 차트에 없는 `restartedAt` 주석을 차이로 보지 않는다 (되돌리지 않음).
+- `api` PodDisruptionBudget(`minAvailable: 1`)은 축출(eviction)에만 적용되고 직접 삭제에는 적용되지 않는다. 그래서 마지막 파드를 지우지 않도록 서버가 준비된 파드 수를 확인한다.
+- **파이프라인 표시(읽기 전용):** `team1`의 PipelineRun(`tekton.dev/pipeline=studypals-main`) 최근 3회의 커밋 · 제목 · 시작 시각 · 걸린 시간 · 상태, 가장 최근 실행의 단계별 상태(✓ 성공, … 진행 중, ✗ 실패). 시연 3단계(머지 → 파이프라인 → 롤링 업데이트)를 화면 하나에서 본다.
+  - Tekton은 dev 네임스페이스 밖이라 차트로 권한을 줄 수 없다. `team1` 관리자가 한 번 적용한다: `oc apply -n team1 -f k8s/admin-pipeline-viewer.yaml` (PipelineRun · TaskRun 조회만). 없으면 화면에 이유만 표시한다.
 
 ## 상태 · 지표 출처 (#56)
 
@@ -74,6 +90,8 @@
 | `K6_IMAGE` | `.../team1/k6:2.4.0` | 부하 Job 이미지 |
 | `K6_SCRIPTS_CONFIGMAP` | `studyroom-k6-scripts` | k6 스크립트 ConfigMap |
 | `LOADTEST_TARGET` | `http://studyroom-web:8080` | 부하 대상 |
+| `PIPELINE_NAMESPACE` | `team1` | 파이프라인 표시: PipelineRun이 있는 네임스페이스 |
+| `PIPELINE_NAME` | `studypals-main` | 파이프라인 표시: 대상 Pipeline 이름 (`tekton.dev/pipeline` 라벨) |
 
 ## 배포
 

@@ -29,6 +29,9 @@ class AdminSettings:
     k6_image: str = "image-registry.openshift-image-registry.svc:5000/team1/k6:2.4.0"
     k6_scripts_configmap: str = "studyroom-k6-scripts"
     loadtest_target: str = "http://studyroom-web:8080"
+    # 배포 파이프라인 표시 (읽기 전용). Tekton은 dev 네임스페이스 밖(team1)에 있다.
+    pipeline_namespace: str = "team1"
+    pipeline_name: str = "studypals-main"
 
 
 def _flag(name: str, default: bool) -> bool:
@@ -72,4 +75,6 @@ def load_settings() -> AdminSettings:
         k6_scripts_configmap=os.environ.get("K6_SCRIPTS_CONFIGMAP", "studyroom-k6-scripts"),
         # 공용 Router를 거치지 않고 같은 네임스페이스의 web Service로 바로 보낸다.
         loadtest_target=os.environ.get("LOADTEST_TARGET", "http://studyroom-web:8080"),
+        pipeline_namespace=os.environ.get("PIPELINE_NAMESPACE", "team1"),
+        pipeline_name=os.environ.get("PIPELINE_NAME", "studypals-main"),
     )

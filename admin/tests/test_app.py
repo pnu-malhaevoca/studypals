@@ -9,6 +9,7 @@ import app as admin_app
 from app import create_app
 from auth import SESSION_COOKIE_NAME
 from config import AdminSettings
+from actions import ActionError
 from loadtest import LoadTestError
 
 SETTINGS = AdminSettings(
@@ -56,8 +57,37 @@ class StubLoadTests:
         self.stopped.append(name)
 
 
-def make_client(settings: AdminSettings = SETTINGS, loadtests: StubLoadTests | None = None) -> TestClient:
-    return TestClient(create_app(settings, StubCollector(), loadtests or StubLoadTests()))
+class StubActions:
+    def __init__(self, error: ActionError | None = None) -> None:
+        self.error = error
+        self.calls: list[tuple] = []
+
+    async def restart(self, targets, *, requested_by: str) -> dict[str, object]:
+        if self.error:
+            raise self.error
+        self.calls.append(("restart", targets, requested_by))
+        return {"targets": targets or ["api", "web"], "restartedAt": "2026-12-09T07:00:00Z"}
+
+    async def kill_pod(self, *, requested_by: str) -> dict[str, object]:
+        if self.error:
+            raise self.error
+        self.calls.append(("kill_pod", requested_by))
+        return {"pod": "studyroom-api-x", "remainingReady": 1}
+
+
+class StubPipeline:
+    async def recent(self) -> dict[str, object]:
+        return {"available": True, "namespace": "team1", "runs": []}
+
+
+def make_client(
+    settings: AdminSettings = SETTINGS,
+    loadtests: StubLoadTests | None = None,
+    actions: StubActions | None = None,
+) -> TestClient:
+    return TestClient(
+        create_app(settings, StubCollector(), loadtests or StubLoadTests(), actions or StubActions(), StubPipeline())
+    )
 
 
 def login(client: TestClient, password: str = "correct-password"):
@@ -239,3 +269,57 @@ def test_list_loadtests_requires_login() -> None:
     assert client.get("/admin/api/loadtests").status_code == 401
     login(client)
     assert client.get("/admin/api/loadtests").json()["items"][0]["state"] == "running"
+
+
+@pytest.mark.parametrize(("path", "body"), [("/admin/api/actions/restart", {"targets": ["api"]}), ("/admin/api/actions/kill-pod", {})])
+def test_demo_actions_require_actions_flag(path: str, body: dict) -> None:
+    actions = StubActions()
+    client = make_client(actions=actions)
+    assert client.post(path, json=body).status_code == 401
+    login(client)
+    assert client.post(path, json=body).status_code == 403
+    assert actions.calls == []
+
+
+def test_restart_when_enabled() -> None:
+    actions = StubActions()
+    client = make_client(replace(SETTINGS, actions_enabled=True), actions=actions)
+    login(client)
+    res = client.post("/admin/api/actions/restart", json={"targets": ["api", "web"]})
+    assert res.status_code == 200
+    assert actions.calls == [("restart", ["api", "web"], "admin")]
+
+
+def test_restart_rejects_too_many_targets() -> None:
+    client = make_client(replace(SETTINGS, actions_enabled=True))
+    login(client)
+    res = client.post("/admin/api/actions/restart", json={"targets": ["api", "web", "vision", "admin"]})
+    assert res.status_code == 422
+
+
+def test_kill_pod_when_enabled() -> None:
+    actions = StubActions()
+    client = make_client(replace(SETTINGS, actions_enabled=True), actions=actions)
+    login(client)
+    res = client.post("/admin/api/actions/kill-pod", json={})
+    assert res.status_code == 200
+    assert res.json()["pod"] == "studyroom-api-x"
+    assert actions.calls == [("kill_pod", "admin")]
+
+
+def test_action_errors_keep_status_code() -> None:
+    actions = StubActions(ActionError("준비된 api 파드가 1개뿐이라 지우면 서비스가 멈춰요", status_code=409))
+    client = make_client(replace(SETTINGS, actions_enabled=True), actions=actions)
+    login(client)
+    res = client.post("/admin/api/actions/kill-pod", json={})
+    assert res.status_code == 409
+    assert "1개뿐" in res.json()["error"]
+
+
+def test_pipeline_requires_login() -> None:
+    client = make_client()
+    assert client.get("/admin/api/pipeline").status_code == 401
+    login(client)
+    res = client.get("/admin/api/pipeline")
+    assert res.status_code == 200
+    assert res.json()["available"] is True

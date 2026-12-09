@@ -12,6 +12,20 @@ const loginError = document.getElementById("login-error");
 
 let refreshTimer = null;
 let actionsEnabled = false;
+let lastComponents = {};
+
+// [방 죽이기]는 준비된 api 파드가 이 수 이상일 때만 누를 수 있다 (서버도 409로 막는다).
+const MIN_READY_TO_KILL = 2;
+const RESTART_TARGETS = ["api", "web", "vision"];
+
+const PIPELINE_STATES = {
+  pending: "대기",
+  running: "진행 중",
+  succeeded: "성공",
+  failed: "실패",
+  cancelled: "취소됨",
+};
+const TASK_MARKS = { succeeded: "✓", running: "…", failed: "✗", cancelled: "–", pending: "·" };
 
 const LOAD_STATES = {
   running: "실행 중",
@@ -126,6 +140,8 @@ function renderStatus(status) {
 
   renderMetrics(status.metrics);
   renderComponents(status.components);
+  lastComponents = status.components || {};
+  updateActionButtons();
 
   const errors = document.getElementById("status-errors");
   errors.replaceChildren(...status.errors.map((message) => {
@@ -241,6 +257,90 @@ async function showResult(name) {
   }
 }
 
+function updateActionButtons() {
+  const restartButton = document.querySelector("#restart-form button");
+  const rolling = RESTART_TARGETS.filter((name) => lastComponents[name]?.rollingOut);
+  restartButton.disabled = !actionsEnabled || rolling.length > 0;
+  restartButton.title = !actionsEnabled
+    ? "ADMIN_ACTIONS_ENABLED가 꺼져 있어요"
+    : rolling.length > 0 ? `배포가 끝나면 누를 수 있어요 (${rolling.join(", ")})` : "";
+
+  const killButton = document.getElementById("kill-pod");
+  const apiReady = lastComponents.api?.ready ?? 0;
+  killButton.disabled = !actionsEnabled || apiReady < MIN_READY_TO_KILL;
+  killButton.title = !actionsEnabled
+    ? "ADMIN_ACTIONS_ENABLED가 꺼져 있어요"
+    : apiReady < MIN_READY_TO_KILL ? `준비된 api 파드가 ${apiReady}개라 지울 수 없어요` : "";
+}
+
+async function runAction(path, body, confirmText, describe) {
+  if (!confirm(confirmText)) return;
+  setText("action-message", "");
+  setText("action-info", "");
+  try {
+    const res = await postJson(path, body);
+    if (res.ok) {
+      setText("action-info", describe(await res.json()));
+    } else {
+      setText("action-message", await errorMessage(res, "실행하지 못했어요"));
+    }
+  } catch {
+    setText("action-message", "서버에 연결하지 못했어요");
+  }
+  refreshStatus();
+}
+
+function formatDuration(startIso, endIso) {
+  if (!startIso) return "-";
+  const seconds = Math.max(0, Math.round(((endIso ? new Date(endIso) : new Date()) - new Date(startIso)) / 1000));
+  return `${Math.floor(seconds / 60)}분 ${seconds % 60}초`;
+}
+
+function renderPipeline(data) {
+  const body = document.getElementById("pipeline");
+  const note = document.getElementById("pipeline-note");
+  body.replaceChildren();
+  note.hidden = data.available;
+  if (!data.available) {
+    note.textContent = data.reason;
+    return;
+  }
+  if (data.runs.length === 0) {
+    const row = document.createElement("tr");
+    const td = cell("아직 실행 기록이 없어요", "empty");
+    td.colSpan = 6;
+    row.append(td);
+    body.append(row);
+  }
+  for (const run of data.runs) {
+    const row = document.createElement("tr");
+    const stateClass = run.state === "running" ? "warn" : run.state === "failed" ? "error-text" : run.state === "succeeded" ? "ok" : "";
+    const tasks = (run.tasks || []).map((task) => `${TASK_MARKS[task.state] ?? "·"} ${task.name}`).join("  ");
+    row.append(
+      cell(run.sha ?? "-", "mono"),
+      cell(run.title || "-"),
+      cell(formatTime(run.startedAt)),
+      cell(formatDuration(run.startedAt, run.completedAt)),
+      cell(PIPELINE_STATES[run.state] ?? run.state, stateClass),
+      cell(tasks || "", "tasks"),
+    );
+    body.append(row);
+  }
+}
+
+async function refreshPipeline() {
+  try {
+    const res = await fetch("/admin/api/pipeline", { credentials: "same-origin" });
+    if (res.ok) {
+      renderPipeline(await res.json());
+    } else if (res.status !== 401) {
+      renderPipeline({ available: false, reason: await errorMessage(res, "파이프라인 상태를 불러오지 못했어요") });
+    }
+  } catch {
+    // 상태 영역이 이미 연결 실패를 보여 준다
+  }
+}
+
 async function refreshStatus() {
   try {
     const res = await fetch("/admin/api/status", { credentials: "same-origin" });
@@ -257,6 +357,7 @@ async function refreshStatus() {
 function refreshAll() {
   refreshStatus();
   refreshLoadtests();
+  refreshPipeline();
 }
 
 function startRefresh() {
@@ -285,6 +386,7 @@ function showDashboard(session) {
   setText("username", session.username);
   actionsEnabled = session.actionsEnabled;
   document.getElementById("actions-off").hidden = session.actionsEnabled;
+  updateActionButtons();
   loginView.hidden = true;
   dashboardView.hidden = false;
   startRefresh();
@@ -342,5 +444,29 @@ for (const form of document.querySelectorAll(".load-form")) {
     startLoadtest(form);
   });
 }
+
+document.getElementById("restart-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const targets = [...event.target.querySelectorAll("input[name=target]:checked")].map((input) => input.value);
+  if (targets.length === 0) {
+    setText("action-message", "배포할 서비스를 하나 이상 골라 주세요");
+    return;
+  }
+  runAction(
+    "/admin/api/actions/restart",
+    { targets },
+    `${targets.join(", ")}을(를) 롤링 재시작할까요?`,
+    (result) => `배포 시작: ${result.targets.join(", ")} 롤링 재시작 (${formatTime(result.restartedAt)})`,
+  );
+});
+
+document.getElementById("kill-pod").addEventListener("click", () => {
+  runAction(
+    "/admin/api/actions/kill-pod",
+    {},
+    "준비된 api 파드 중 1개를 지울까요?",
+    (result) => `방 죽이기: ${result.pod} 삭제, 남은 준비 파드 ${result.remainingReady}개`,
+  );
+});
 
 loadSession();

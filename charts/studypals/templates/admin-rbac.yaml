@@ -8,7 +8,7 @@ metadata:
     component: admin
 ---
 # 관리자 대시보드 최소 권한: 자기 네임스페이스에서만, 시연 버튼과 상태 표시에 필요한 것만 준다.
-# Secret · ConfigMap 읽기, Deployment 수정은 주지 않는다.
+# Secret · ConfigMap 읽기는 주지 않는다. Deployment는 [배포](롤링 재시작)용 patch만 준다.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -29,10 +29,10 @@ rules:
   - apiGroups: [batch]
     resources: [jobs]
     verbs: [get, list, watch, create, delete]
-  # 배포 진행 상태(롤링 업데이트), HPA 현재 · 목표 레플리카 표시
+  # 배포 진행 상태(롤링 업데이트) 표시, [배포](파드 템플릿 restartedAt 주석 patch = oc rollout restart)
   - apiGroups: [apps]
     resources: [deployments]
-    verbs: [get, list, watch]
+    verbs: [get, list, watch, patch]
   - apiGroups: [autoscaling]
     resources: [horizontalpodautoscalers]
     verbs: [get, list, watch]

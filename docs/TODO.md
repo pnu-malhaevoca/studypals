@@ -253,7 +253,7 @@
   - 일반 사용자와 분리된 관리자 인증 적용
   - 부하·장애 버튼 활성화 플래그(환경변수)로 평소 비활성화 가능하게 구성
 - [ ] **RBAC 최소 권한 설정:** `admin` 전용 ServiceAccount에 자기 네임스페이스 내 Pod 조회·삭제, Job 생성·조회, Deployment 조회, (CI 구축 시) `PipelineRun` 생성 권한만 부여
-  - #55: Role `studyroom-admin`(Pod 조회 · 삭제, Job 생성 · 조회 · 삭제, Deployment · HPA 조회). `PipelineRun`은 `team1` 네임스페이스라 #58에서 따로
+  - #55: Role `studyroom-admin`(Pod 조회 · 삭제, Job 생성 · 조회 · 삭제, Deployment · HPA 조회). #58에서 Deployment patch 추가, `team1` PipelineRun · TaskRun 조회는 `k8s/admin-pipeline-viewer.yaml`로 따로
 - [ ] **대시보드 화면 구현:**
   - 상단: 환경(`dev`/`prod`), 현재 버전(`/api/version`), 마지막 배포 시각
   - 지표: 동시 접속자, RPS, p95, 에러율, 파드 수(`api`·`web`·`vision`)·HPA 목표치, 배포 진행 상태
@@ -262,9 +262,11 @@
 - [ ] **Sprint 2 MVP 최소판 (`S2-8`, ~12/4):** 현재 버전·파드 수 표시 + **`[접속 폭증]`** 버튼 우선 구현
 - [ ] **5개 시연 버튼 구현 (`S3-6`):**
   1. **`[접속 폭증]`**: k6 Job 실행 (가상 학생 수·시간 상한 적용, 공용 Router 우회해 `studyroom-web` Service 직접 요청)
-     - #57: `charts/studypals/files/k6/students.js`. 상한 400명 · 유지 900초, 한 번에 부하 하나, 결과 요약을 화면에서 본다. 2026-12-09 dev에서 4명 40초 실행: 하트비트 46회 모두 200, 간격 3초, 15초 끊김 0
+     - #57: `charts/studypals/files/k6/students.js`. 상한 700명(#66, B2 약 325명의 2배) · 유지 900초, 한 번에 부하 하나, 결과 요약을 화면에서 본다. 2026-12-09 dev에서 4명 40초 실행: 하트비트 46회 모두 200, 간격 3초, 15초 끊김 0
   2. **`[배포]`**: Tekton `PipelineRun` 트리거 (짧은 시연용 롤링 업데이트 재시작 모드 포함. CI 미구축 시 재시작 모드만 사용)
+     - #58: 재시작 모드(api · web · vision 중 골라 롤링 재시작)로 구현. 같은 커밋으로 파이프라인을 다시 돌리면 이미지 태그가 같아 롤링 업데이트가 일어나지 않으므로 트리거는 두지 않고, 새 버전 배포는 main 머지로 한다. 대신 main 파이프라인 최근 3회와 단계별 진행을 읽기 전용으로 보여 준다 (`team1` 조회 권한은 `k8s/admin-pipeline-viewer.yaml`)
   3. **`[방 죽이기]`**: `api` 파드 1개 강제 삭제
+     - #58: 준비된 api 파드 중 1개 무작위 삭제 (기본 유예 시간, B4와 같은 조건). 준비된 파드가 2개 미만이면 거절
   4. **`[비전 폭증]`**: 다수 클라이언트가 `/vision/detect`를 동시 호출하는 k6 Job 실행
      - #57: `vision.js`. 상한 60명 · 유지 600초. 2026-12-09 dev에서 3명 25초 실행: 판정 66회 모두 200
   5. **`[무작위]`**: 위 액션을 정해진 시간 동안 무작위 순서·간격으로 실행
