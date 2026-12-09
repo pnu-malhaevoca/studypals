@@ -226,11 +226,11 @@ class ChartTest(unittest.TestCase):
                 # The app secret (JWT_SECRET, DB/Redis passwords) is never exposed to the admin pod.
                 self.assertEqual(reference, {"name": "studyroom-admin-secret", "key": key})
         self.assertEqual(env["APP_ENV"]["value"], "dev")
-        self.assertEqual(env["ADMIN_ACTIONS_ENABLED"]["value"], "false")
+        self.assertEqual(env["ADMIN_ACTIONS_ENABLED"]["value"], "true")  # dev는 부하 버튼을 켠다
         self.assertNotIn("JWT_SECRET", env)
         self.assertRegex(admin["image"], r"/team1/studypals-admin:[0-9a-f]{7,40}$")
-        enabled = {entry["name"]: entry.get("value") for entry in container(render("dev", "admin.actionsEnabled=true"), "admin")["env"]}
-        self.assertEqual(enabled["ADMIN_ACTIONS_ENABLED"], "true")
+        disabled = {entry["name"]: entry.get("value") for entry in container(render("dev", "admin.actionsEnabled=false"), "admin")["env"]}
+        self.assertEqual(disabled["ADMIN_ACTIONS_ENABLED"], "false")
         pod = objects[("Deployment", "studyroom-admin")]["spec"]
         self.assertEqual(pod["replicas"], 1)
         self.assertEqual(pod["template"]["spec"]["serviceAccountName"], "studyroom-admin")

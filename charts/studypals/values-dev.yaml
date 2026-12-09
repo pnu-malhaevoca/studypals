@@ -21,5 +21,6 @@ admin:
   image:
     tag: "3fbfbba"
   environment: dev
+  actionsEnabled: true  # 부하 · 장애 버튼. 부하는 team1-dev에만 걸린다 (prod는 끔)
 route:
   host: ""
