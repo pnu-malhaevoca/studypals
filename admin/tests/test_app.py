@@ -10,6 +10,7 @@ from app import create_app
 from auth import SESSION_COOKIE_NAME
 from config import AdminSettings
 from actions import ActionError
+from chat_switch import ChatSwitchError
 from loadtest import LoadTestError
 
 SETTINGS = AdminSettings(
@@ -80,13 +81,35 @@ class StubPipeline:
         return {"available": True, "namespace": "team1", "runs": []}
 
 
+class StubChatSwitch:
+    def __init__(self) -> None:
+        self.transport = "polling"
+
+    async def current(self) -> str:
+        return self.transport
+
+    async def change(self, transport: str) -> str:
+        if transport not in ("websocket", "polling"):
+            raise ChatSwitchError("전송 방식은 websocket, polling 중 하나예요")
+        self.transport = transport
+        return transport
+
+
 def make_client(
     settings: AdminSettings = SETTINGS,
     loadtests: StubLoadTests | None = None,
     actions: StubActions | None = None,
+    chat: StubChatSwitch | None = None,
 ) -> TestClient:
     return TestClient(
-        create_app(settings, StubCollector(), loadtests or StubLoadTests(), actions or StubActions(), StubPipeline())
+        create_app(
+            settings,
+            StubCollector(),
+            loadtests or StubLoadTests(),
+            actions or StubActions(),
+            StubPipeline(),
+            chat or StubChatSwitch(),
+        )
     )
 
 
@@ -323,3 +346,66 @@ def test_pipeline_requires_login() -> None:
     res = client.get("/admin/api/pipeline")
     assert res.status_code == 200
     assert res.json()["available"] is True
+
+
+def test_button_presses_are_recorded_with_metrics() -> None:
+    actions = StubActions()
+    client = make_client(replace(SETTINGS, actions_enabled=True), actions=actions)
+    login(client)
+    client.post("/admin/api/actions/restart", json={})
+    client.post("/admin/api/loadtests/surge", json={"count": 30})
+
+    items = client.get("/admin/api/events").json()["items"]
+    assert [e["label"] for e in items] == ["surge", "배포"]
+    assert items[1]["detail"] == "api, web 롤링 재시작"
+    assert items[1]["by"] == "admin" and items[1]["ok"] is True
+    # StubCollector 지표에는 errorRate가 없어 None으로 남는다
+    assert "errorRate" in items[1] and items[1]["errorRate"] is None
+
+
+def test_rejected_action_is_recorded_as_failure() -> None:
+    actions = StubActions(ActionError("준비된 api 파드가 2개 미만이에요", status_code=409))
+    client = make_client(replace(SETTINGS, actions_enabled=True), actions=actions)
+    login(client)
+    assert client.post("/admin/api/actions/kill-pod", json={}).status_code == 409
+    event = client.get("/admin/api/events").json()["items"][0]
+    assert event["ok"] is False and event["detail"].startswith("거절:")
+
+
+def test_events_require_login() -> None:
+    assert make_client().get("/admin/api/events").status_code == 401
+
+
+def test_random_requires_actions_flag_but_status_does_not() -> None:
+    client = make_client()
+    login(client)
+    assert client.get("/admin/api/random").json()["running"] is False
+    assert client.post("/admin/api/random", json={}).status_code == 403
+
+
+def test_random_rejects_bad_settings() -> None:
+    client = make_client(replace(SETTINGS, actions_enabled=True))
+    login(client)
+    res = client.post("/admin/api/random", json={"durationSeconds": 5})
+    assert res.status_code == 400
+    assert client.delete("/admin/api/random", headers={"content-type": "application/json"}).status_code == 404
+
+
+def test_chat_transport_switch() -> None:
+    chat = StubChatSwitch()
+    client = make_client(replace(SETTINGS, actions_enabled=True), chat=chat)
+    login(client)
+    assert client.get("/admin/api/chat-transport").json() == {"transport": "polling"}
+    res = client.put("/admin/api/chat-transport", json={"transport": "websocket"})
+    assert res.status_code == 200 and chat.transport == "websocket"
+    assert client.put("/admin/api/chat-transport", json={"transport": "sse"}).status_code == 400
+    assert client.get("/admin/api/events").json()["items"][0]["label"] == "채팅 전송 방식"
+
+
+def test_chat_transport_change_requires_actions_flag() -> None:
+    chat = StubChatSwitch()
+    client = make_client(chat=chat)
+    login(client)
+    assert client.get("/admin/api/chat-transport").status_code == 200
+    assert client.put("/admin/api/chat-transport", json={"transport": "websocket"}).status_code == 403
+    assert chat.transport == "polling"

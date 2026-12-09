@@ -32,6 +32,9 @@ class AdminSettings:
     # 배포 파이프라인 표시 (읽기 전용). Tekton은 dev 네임스페이스 밖(team1)에 있다.
     pipeline_namespace: str = "team1"
     pipeline_name: str = "studypals-main"
+    # 채팅 전송 방식 스위치: api 내부 API와 두 서비스만 아는 토큰 (앱 Secret의 INTERNAL_API_TOKEN). 비면 스위치를 쓸 수 없다.
+    chat_transport_url: str = "http://studyroom-api:8080/api/internal/chat-transport"
+    internal_token: str = ""
 
 
 def _flag(name: str, default: bool) -> bool:
@@ -77,4 +80,8 @@ def load_settings() -> AdminSettings:
         loadtest_target=os.environ.get("LOADTEST_TARGET", "http://studyroom-web:8080"),
         pipeline_namespace=os.environ.get("PIPELINE_NAMESPACE", "team1"),
         pipeline_name=os.environ.get("PIPELINE_NAME", "studypals-main"),
+        chat_transport_url=os.environ.get(
+            "CHAT_TRANSPORT_URL", "http://studyroom-api:8080/api/internal/chat-transport"
+        ),
+        internal_token=os.environ.get("INTERNAL_API_TOKEN", "").strip(),
     )

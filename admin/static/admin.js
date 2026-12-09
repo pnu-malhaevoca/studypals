@@ -257,6 +257,94 @@ async function showResult(name) {
   }
 }
 
+const CHAT_TRANSPORTS = { websocket: "웹소켓", polling: "폴링 (하트비트)" };
+let randomRunning = false;
+let chatTransport = null;
+
+function formatPercent(value) {
+  return value === null || value === undefined ? "-" : `${formatNumber(value * 100, 2)}%`;
+}
+
+function formatMs(seconds) {
+  return seconds === null || seconds === undefined ? "-" : `${formatNumber(seconds * 1000)}ms`;
+}
+
+function renderEvents(items) {
+  const body = document.getElementById("events");
+  body.replaceChildren();
+  if (items.length === 0) {
+    const row = document.createElement("tr");
+    const empty = cell("아직 기록이 없어요", "empty");
+    empty.colSpan = 6;
+    row.append(empty);
+    body.append(row);
+    return;
+  }
+  for (const event of items) {
+    const row = document.createElement("tr");
+    row.append(
+      cell(formatTime(event.at)),
+      cell(event.label),
+      cell(event.detail),
+      cell(event.ok ? "성공" : "실패", event.ok ? "ok" : "error-text"),
+      cell(formatPercent(event.errorRate)),
+      cell(formatMs(event.heartbeatP95Seconds)),
+    );
+    body.append(row);
+  }
+}
+
+async function refreshEvents() {
+  try {
+    const res = await fetch("/admin/api/events", { credentials: "same-origin" });
+    if (res.ok) renderEvents((await res.json()).items);
+  } catch {
+    // 상태 영역이 이미 연결 실패를 보여 준다
+  }
+}
+
+function renderRandom(status) {
+  randomRunning = status.running;
+  const form = document.getElementById("random-form");
+  form.querySelector("button[type=submit]").hidden = status.running;
+  document.getElementById("random-stop").hidden = !status.running;
+  setText(
+    "random-status",
+    status.running
+      ? `실행 중: ${formatTime(status.endsAt)}까지, ${status.steps}번 실행 (${status.requestedBy})`
+      : status.startedAt ? `마지막 실행: ${formatTime(status.startedAt)} 시작, ${status.steps}번 실행` : "",
+  );
+  updateActionButtons();
+}
+
+async function refreshRandom() {
+  try {
+    const res = await fetch("/admin/api/random", { credentials: "same-origin" });
+    if (res.ok) renderRandom(await res.json());
+  } catch {
+    // 상태 영역이 이미 연결 실패를 보여 준다
+  }
+}
+
+function renderChatTransport(transport, error = "") {
+  chatTransport = transport;
+  setText("chat-transport", transport ? CHAT_TRANSPORTS[transport] || transport : error || "-");
+  updateActionButtons();
+}
+
+async function refreshChatTransport() {
+  try {
+    const res = await fetch("/admin/api/chat-transport", { credentials: "same-origin" });
+    if (res.ok) {
+      renderChatTransport((await res.json()).transport);
+    } else if (res.status !== 401) {
+      renderChatTransport(null, await errorMessage(res, "불러오지 못했어요"));
+    }
+  } catch {
+    // 상태 영역이 이미 연결 실패를 보여 준다
+  }
+}
+
 function updateActionButtons() {
   const restartButton = document.querySelector("#restart-form button");
   const rolling = RESTART_TARGETS.filter((name) => lastComponents[name]?.rollingOut);
@@ -271,14 +359,23 @@ function updateActionButtons() {
   killButton.title = !actionsEnabled
     ? "ADMIN_ACTIONS_ENABLED가 꺼져 있어요"
     : apiReady < MIN_READY_TO_KILL ? `준비된 api 파드가 ${apiReady}개라 지울 수 없어요` : "";
+
+  const randomButton = document.querySelector("#random-form button[type=submit]");
+  randomButton.disabled = !actionsEnabled || randomRunning;
+  randomButton.title = !actionsEnabled ? "ADMIN_ACTIONS_ENABLED가 꺼져 있어요" : "";
+
+  for (const button of document.querySelectorAll(".chat-transport")) {
+    button.disabled = !actionsEnabled || chatTransport === null || button.dataset.transport === chatTransport;
+    button.title = !actionsEnabled ? "ADMIN_ACTIONS_ENABLED가 꺼져 있어요" : "";
+  }
 }
 
-async function runAction(path, body, confirmText, describe) {
+async function runAction(path, body, confirmText, describe, method = "POST") {
   if (!confirm(confirmText)) return;
   setText("action-message", "");
   setText("action-info", "");
   try {
-    const res = await postJson(path, body);
+    const res = await postJson(path, body, method);
     if (res.ok) {
       setText("action-info", describe(await res.json()));
     } else {
@@ -288,6 +385,7 @@ async function runAction(path, body, confirmText, describe) {
     setText("action-message", "서버에 연결하지 못했어요");
   }
   refreshStatus();
+  refreshEvents();
 }
 
 function formatDuration(startIso, endIso) {
@@ -358,6 +456,9 @@ function refreshAll() {
   refreshStatus();
   refreshLoadtests();
   refreshPipeline();
+  refreshEvents();
+  refreshRandom();
+  refreshChatTransport();
 }
 
 function startRefresh() {
@@ -468,5 +569,52 @@ document.getElementById("kill-pod").addEventListener("click", () => {
     (result) => `방 죽이기: ${result.pod} 삭제, 남은 준비 파드 ${result.remainingReady}개`,
   );
 });
+
+document.getElementById("random-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const actions = [...form.querySelectorAll("input[name=randomAction]:checked")].map((input) => input.value);
+  if (actions.length === 0) {
+    setText("action-message", "무작위로 누를 버튼을 하나 이상 골라 주세요");
+    return;
+  }
+  const body = {
+    durationSeconds: Number(form.durationSeconds.value),
+    minIntervalSeconds: Number(form.minIntervalSeconds.value),
+    maxIntervalSeconds: Number(form.maxIntervalSeconds.value),
+    actions,
+  };
+  runAction(
+    "/admin/api/random",
+    body,
+    `${body.durationSeconds}초 동안 ${body.minIntervalSeconds}~${body.maxIntervalSeconds}초 간격으로 무작위 실행할까요?`,
+    (result) => `무작위 시작: ${formatTime(result.endsAt)}까지`,
+  ).then(refreshRandom);
+});
+
+document.getElementById("random-stop").addEventListener("click", async () => {
+  if (!confirm("무작위 실행을 멈출까요?")) return;
+  try {
+    const res = await postJson("/admin/api/random", {}, "DELETE");
+    if (!res.ok) setText("action-message", await errorMessage(res, "멈추지 못했어요"));
+  } catch {
+    setText("action-message", "서버에 연결하지 못했어요");
+  }
+  refreshRandom();
+  refreshEvents();
+});
+
+for (const button of document.querySelectorAll(".chat-transport")) {
+  button.addEventListener("click", () => {
+    const transport = button.dataset.transport;
+    runAction(
+      "/admin/api/chat-transport",
+      { transport },
+      `채팅 전송 방식을 ${CHAT_TRANSPORTS[transport]}(으)로 바꿀까요?`,
+      (result) => `채팅 전송 방식: ${CHAT_TRANSPORTS[result.transport]}`,
+      "PUT",
+    ).then(refreshChatTransport);
+  });
+}
 
 loadSession();

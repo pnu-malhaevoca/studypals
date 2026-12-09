@@ -19,6 +19,12 @@
 | `POST /admin/api/actions/restart` | 관리자 + 버튼 플래그 | `{"targets": ["api", "web"]}` 롤링 재시작 (비우면 api · web) |
 | `POST /admin/api/actions/kill-pod` | 관리자 + 버튼 플래그 | 준비된 api 파드 1개 무작위 삭제 |
 | `GET /admin/api/pipeline` | 관리자 | main 파이프라인 최근 3회 상태 (가장 최근 실행은 단계별) |
+| `GET /admin/api/events` | 관리자 | 이벤트 기록 (최근 순, 최대 200개) |
+| `GET /admin/api/random` | 관리자 | [무작위] 실행 상태 |
+| `POST /admin/api/random` | 관리자 + 버튼 플래그 | `{"durationSeconds", "minIntervalSeconds", "maxIntervalSeconds", "actions"}`로 [무작위] 시작 |
+| `DELETE /admin/api/random` | 관리자 | [무작위] 멈추기 (플래그가 꺼져 있어도 가능) |
+| `GET /admin/api/chat-transport` | 관리자 | 채팅 전송 방식 (`websocket` / `polling`) |
+| `PUT /admin/api/chat-transport` | 관리자 + 버튼 플래그 | `{"transport"}`로 채팅 전송 방식 변경 |
 
 ## 부하 버튼 (#57)
 
@@ -46,6 +52,18 @@
 - `api` PodDisruptionBudget(`minAvailable: 1`)은 축출(eviction)에만 적용되고 직접 삭제에는 적용되지 않는다. 그래서 마지막 파드를 지우지 않도록 서버가 준비된 파드 수를 확인한다.
 - **파이프라인 표시(읽기 전용):** `team1`의 PipelineRun(`tekton.dev/pipeline=studypals-main`) 최근 3회의 커밋 · 제목 · 시작 시각 · 걸린 시간 · 상태, 가장 최근 실행의 단계별 상태(✓ 성공, … 진행 중, ✗ 실패). 시연 3단계(머지 → 파이프라인 → 롤링 업데이트)를 화면 하나에서 본다.
   - Tekton은 dev 네임스페이스 밖이라 차트로 권한을 줄 수 없다. `team1` 관리자가 한 번 적용한다: `oc apply -n team1 -f k8s/admin-pipeline-viewer.yaml` (PipelineRun · TaskRun 조회만). 없으면 화면에 이유만 표시한다.
+
+## [무작위] · 이벤트 기록 · 채팅 전송 방식 스위치 (#59)
+
+- **[무작위]:** 정해진 시간(30~900초) 동안 고른 버튼([배포] · [방 죽이기])을 무작위 순서로, 최소~최대 간격(20~300초) 사이 무작위 간격으로 누른다. 한 번에 하나만 돌고 언제든 멈출 수 있다. 부하([접속 폭증])는 따로 켠다.
+  - 각 동작은 버튼과 같은 검사를 거친다. 이미 배포 중이거나 준비된 api 파드가 2개 미만이면 그 차례는 건너뛰고(이벤트에 "건너뜀") 계속한다.
+  - admin 파드 안의 작업이라 admin 파드가 다시 뜨면 멈춘다(다시 시작하지 않는다).
+- **이벤트 기록:** 버튼(부하 시작 · 멈춤, 배포, 방 죽이기, [무작위] 시작 · 동작 · 끝, 채팅 전송 방식)마다 시각 · 누른 사람 · 내용 · 성공 여부와 그때의 5xx 에러율 · 하트비트 p95를 남긴다. 거절된 요청도 "실패"로 남긴다.
+  - DB 없이 admin 파드 메모리에 최근 200개만 둔다. 파드가 다시 뜨면 비워진다. 측정 기록은 k6 결과와 Prometheus에 남는다.
+- **채팅 전송 방식 스위치:** Redis `config:chat:transport`를 `websocket` / `polling`으로 바꾼다. 학생 화면은 다음 하트비트(3초)에 따라 바꾼다.
+  - admin은 Redis 비밀번호를 모르게 해 두었으므로 api의 내부 API(`/api/internal/chat-transport`)를 클러스터 안에서 `studyroom-api:8080`으로 부르고, 두 서비스만 아는 토큰을 `X-Internal-Token` 헤더로 보낸다.
+  - 토큰은 앱 Secret의 `INTERNAL_API_TOKEN` 한 키다. api는 Secret 전체를 `envFrom`으로 받고, admin은 이 키 하나만 받는다(`optional`). 키가 없으면 api 내부 API는 404로 꺼지고, 화면은 이유만 보여 준다.
+  - 외부 Route에서는 nginx가 `/api/internal/`을 404로 막는다.
 
 ## 상태 · 지표 출처 (#56)
 
@@ -92,6 +110,8 @@
 | `LOADTEST_TARGET` | `http://studyroom-web:8080` | 부하 대상 |
 | `PIPELINE_NAMESPACE` | `team1` | 파이프라인 표시: PipelineRun이 있는 네임스페이스 |
 | `PIPELINE_NAME` | `studypals-main` | 파이프라인 표시: 대상 Pipeline 이름 (`tekton.dev/pipeline` 라벨) |
+| `INTERNAL_API_TOKEN` | (없음) | 채팅 전송 방식 스위치: api 내부 API 토큰. 앱 Secret에서 이 키만 주입 |
+| `CHAT_TRANSPORT_URL` | `http://studyroom-api:8080/api/internal/chat-transport` | 채팅 전송 방식 스위치 대상 |
 
 ## 배포
 
