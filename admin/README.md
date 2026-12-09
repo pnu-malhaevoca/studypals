@@ -12,6 +12,24 @@
 | `POST /admin/api/logout` | 없음 | 쿠키 삭제 |
 | `GET /admin/api/session` | 관리자 | 아이디 · 환경 · 버튼 활성화 여부 |
 | `GET /admin/api/status` | 관리자 | 버전 · 배포 · 파드 · HPA · 앱 지표 (화면이 5초마다 부른다) |
+| `GET /admin/api/loadtests` | 관리자 | 부하 Job 목록 (최근 순) |
+| `POST /admin/api/loadtests/{surge\|vision}` | 관리자 + 버튼 플래그 | `{"count", "rampSeconds", "holdSeconds"}`로 k6 Job 시작 |
+| `GET /admin/api/loadtests/{name}/result` | 관리자 | k6 결과 요약 (Job 파드 로그 끝 80줄) |
+| `DELETE /admin/api/loadtests/{name}` | 관리자 | 부하 멈추기 (플래그가 꺼져 있어도 가능) |
+
+## 부하 버튼 (#57)
+
+| 버튼 | 스크립트 | 하는 일 | 기본값 | 상한 |
+| --- | --- | --- | --- | --- |
+| 접속 폭증 | `students.js` | 가상 학생 가입 → 8명씩 방 입장 → 3초마다 하트비트 (웹과 같은 본문) | 100명, 60초 늘리고 240초 유지 | 400명, 늘리기 300초, 유지 900초 |
+| 비전 폭증 | `vision.js` | 학생마다 로그인 쿠키로 320×240 JPEG를 1초마다 `/vision/detect` | 20명, 30초 늘리고 180초 유지 | 60명, 늘리기 300초, 유지 600초 |
+
+- 스크립트는 `charts/studypals/files/k6/`에 있고 ConfigMap `studyroom-k6-scripts`로 Job에 마운트된다. 이미지는 `team1/k6:2.4.0`(미러링).
+- 대상은 공용 Router를 거치지 않는 `studyroom-web:8080` Service. nginx 경유라 `/vision/` 속도 제한(쿠키당 초당 2회)도 실제와 같다.
+- 부하는 한 번에 하나만 돈다 (서버가 409로 막는다). Job에 `activeDeadlineSeconds`(늘리기 + 유지 + 180초)를 걸어 관리자 대시보드가 죽어도 끝난다. 끝난 Job은 30분 뒤 지워진다.
+- 가상 학생 계정 · 방은 실행마다 새로 만든다 (`lt<실행 id>v<번호>`, 방 `부하 <실행 id> <번호>`). 비밀번호도 실행마다 무작위. 빈 방은 api의 비활성 방 정리가 지운다.
+- 결과 요약의 `heartbeat_gap_over_15s`가 M4(공부시간 15초 끊김) 횟수, `http_req_failed`가 에러율, `heartbeat_gap_ms`가 하트비트 간격이다. 하트비트 p95는 대시보드 지표 칸(Prometheus)에서 본다.
+- k6 스크립트만 직접 돌릴 때: `k6 run -e TARGET=http://localhost:8080 -e STUDENTS=5 -e HOLD_SECONDS=30 charts/studypals/files/k6/students.js`
 
 ## 상태 · 지표 출처 (#56)
 
@@ -53,6 +71,9 @@
 | `API_VERSION_URL` | `http://studyroom-api:8080/api/version` | 현재 버전 |
 | `METRICS_NAMESPACE` | 파드의 네임스페이스 | 지표 · Kubernetes 조회 대상 네임스페이스 |
 | `ADMIN_REQUEST_TIMEOUT_SECONDS` | `3` | 출처별 요청 제한 시간 |
+| `K6_IMAGE` | `.../team1/k6:2.4.0` | 부하 Job 이미지 |
+| `K6_SCRIPTS_CONFIGMAP` | `studyroom-k6-scripts` | k6 스크립트 ConfigMap |
+| `LOADTEST_TARGET` | `http://studyroom-web:8080` | 부하 대상 |
 
 ## 배포
 

@@ -1,4 +1,5 @@
 """Offline chart contracts. Run: python -m unittest discover -s tests/helm -v."""
+import base64
 import math
 import os
 from pathlib import Path
@@ -62,7 +63,7 @@ class ChartTest(unittest.TestCase):
                     expected |= {
                         (kind, "studyroom-admin")
                         for kind in ("Deployment", "ServiceAccount", "Role", "RoleBinding")
-                    }
+                    } | {("ConfigMap", "studyroom-k6-scripts")}
                 self.assertEqual(set(objects), expected)
                 # Namespace comes from Helm/ArgoCD's destination, never hardcoded.
                 self.assertTrue(all("namespace" not in item["metadata"] for item in objects.values()))
@@ -246,6 +247,7 @@ class ChartTest(unittest.TestCase):
             for verb in rule["verbs"]
         }
         expected = {("", "pods", verb) for verb in ("get", "list", "watch", "delete")}
+        expected |= {("", "pods/log", "get")}
         expected |= {("batch", "jobs", verb) for verb in ("get", "list", "watch", "create", "delete")}
         expected |= {("apps", "deployments", verb) for verb in ("get", "list", "watch")}
         expected |= {("autoscaling", "horizontalpodautoscalers", verb) for verb in ("get", "list", "watch")}
@@ -253,6 +255,25 @@ class ChartTest(unittest.TestCase):
         binding = objects[("RoleBinding", "studyroom-admin")]
         self.assertEqual(binding["roleRef"], {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "studyroom-admin"})
         self.assertEqual(binding["subjects"], [{"kind": "ServiceAccount", "name": "studyroom-admin"}])
+
+    def test_admin_load_buttons_use_mirrored_k6_and_chart_scripts(self):
+        objects = render("dev")
+        env = {entry["name"]: entry.get("value") for entry in container(objects, "admin")["env"]}
+        self.assertEqual(env["K6_IMAGE"], "image-registry.openshift-image-registry.svc:5000/team1/k6:2.4.0")
+        self.assertEqual(env["K6_SCRIPTS_CONFIGMAP"], "studyroom-k6-scripts")
+        # Load goes straight to the web Service, not through the shared Router.
+        self.assertEqual(env["LOADTEST_TARGET"], "http://studyroom-web:8080")
+        scripts = objects[("ConfigMap", "studyroom-k6-scripts")]
+        files = CHART / "files/k6"
+        for name in ("students.js", "vision.js"):
+            with self.subTest(script=name):
+                expected = (files / name).read_text(encoding="utf-8").replace("\r\n", "\n")
+                self.assertEqual(scripts["data"][name].strip(), expected.strip())
+        frame = base64.b64decode(scripts["binaryData"]["frame.jpg"])
+        self.assertEqual(frame, (files / "frame.jpg").read_bytes())
+        # vision rejects bodies over 64KB (VISION_MAX_IMAGE_BYTES).
+        self.assertLess(len(frame), 64 * 1024)
+        self.assertEqual(frame[:2], b"\xff\xd8")
 
     def test_admin_requires_environment_when_enabled(self):
         with self.assertRaises(subprocess.CalledProcessError) as caught:

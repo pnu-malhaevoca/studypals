@@ -25,6 +25,10 @@ class AdminSettings:
     prometheus_url: str = ""
     version_url: str = ""
     request_timeout_seconds: float = 3.0
+    # 부하 버튼 (k6 Job)
+    k6_image: str = "image-registry.openshift-image-registry.svc:5000/team1/k6:2.4.0"
+    k6_scripts_configmap: str = "studyroom-k6-scripts"
+    loadtest_target: str = "http://studyroom-web:8080"
 
 
 def _flag(name: str, default: bool) -> bool:
@@ -64,4 +68,8 @@ def load_settings() -> AdminSettings:
         prometheus_url=os.environ.get("PROMETHEUS_URL", "http://studypals-prometheus.team1.svc:9090"),
         version_url=os.environ.get("API_VERSION_URL", "http://studyroom-api:8080/api/version"),
         request_timeout_seconds=float(os.environ.get("ADMIN_REQUEST_TIMEOUT_SECONDS", "3")),
+        k6_image=os.environ.get("K6_IMAGE", "image-registry.openshift-image-registry.svc:5000/team1/k6:2.4.0"),
+        k6_scripts_configmap=os.environ.get("K6_SCRIPTS_CONFIGMAP", "studyroom-k6-scripts"),
+        # 공용 Router를 거치지 않고 같은 네임스페이스의 web Service로 바로 보낸다.
+        loadtest_target=os.environ.get("LOADTEST_TARGET", "http://studyroom-web:8080"),
     )

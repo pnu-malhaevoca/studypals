@@ -9,6 +9,7 @@ import app as admin_app
 from app import create_app
 from auth import SESSION_COOKIE_NAME
 from config import AdminSettings
+from loadtest import LoadTestError
 
 SETTINGS = AdminSettings(
     username="admin",
@@ -37,8 +38,26 @@ class StubCollector:
         self.closed = True
 
 
-def make_client(settings: AdminSettings = SETTINGS) -> TestClient:
-    return TestClient(create_app(settings, StubCollector()))
+class StubLoadTests:
+    def __init__(self) -> None:
+        self.started: list[tuple[str, str, dict]] = []
+        self.stopped: list[str] = []
+
+    async def list(self) -> list[dict[str, object]]:
+        return [{"name": "studyroom-loadtest-surge-a", "state": "running"}]
+
+    async def start(self, kind: str, *, requested_by: str, **params) -> dict[str, object]:
+        if kind == "chaos":
+            raise LoadTestError("알 수 없는 부하 종류예요", status_code=404)
+        self.started.append((kind, requested_by, params))
+        return {"name": f"studyroom-loadtest-{kind}-x", "label": kind, "count": params.get("count"), "state": "running"}
+
+    async def stop(self, name: str) -> None:
+        self.stopped.append(name)
+
+
+def make_client(settings: AdminSettings = SETTINGS, loadtests: StubLoadTests | None = None) -> TestClient:
+    return TestClient(create_app(settings, StubCollector(), loadtests or StubLoadTests()))
 
 
 def login(client: TestClient, password: str = "correct-password"):
@@ -144,13 +163,13 @@ def test_status_returns_snapshot() -> None:
 
 def test_collector_is_closed_on_shutdown() -> None:
     collector = StubCollector()
-    with TestClient(create_app(SETTINGS, collector)):
+    with TestClient(create_app(SETTINGS, collector, StubLoadTests())):
         pass
     assert collector.closed
 
 
 def make_action_client(settings: AdminSettings) -> TestClient:
-    application = create_app(settings, StubCollector())
+    application = create_app(settings, StubCollector(), StubLoadTests())
 
     @application.post("/admin/api/test-action")
     async def test_action(username: str = Depends(application.state.require_actions_enabled)) -> dict[str, str]:
@@ -178,3 +197,45 @@ def test_action_allowed_when_flag_on() -> None:
     res = client.post("/admin/api/test-action", json={})
     assert res.status_code == 200
     assert res.json() == {"by": "admin"}
+
+
+def test_start_loadtest_requires_actions_flag() -> None:
+    loadtests = StubLoadTests()
+    client = make_client(loadtests=loadtests)
+    login(client)
+    res = client.post("/admin/api/loadtests/surge", json={"count": 50})
+    assert res.status_code == 403
+    assert loadtests.started == []
+
+
+def test_start_loadtest_when_enabled() -> None:
+    loadtests = StubLoadTests()
+    client = make_client(replace(SETTINGS, actions_enabled=True), loadtests)
+    login(client)
+    res = client.post("/admin/api/loadtests/surge", json={"count": 50, "holdSeconds": 120})
+    assert res.status_code == 200
+    assert loadtests.started == [("surge", "admin", {"count": 50, "ramp_seconds": None, "hold_seconds": 120})]
+
+
+def test_loadtest_errors_keep_status_code() -> None:
+    client = make_client(replace(SETTINGS, actions_enabled=True))
+    login(client)
+    res = client.post("/admin/api/loadtests/chaos", json={})
+    assert res.status_code == 404
+    assert res.json() == {"error": "알 수 없는 부하 종류예요"}
+
+
+def test_stop_loadtest_allowed_even_when_flag_off() -> None:
+    loadtests = StubLoadTests()
+    client = make_client(loadtests=loadtests)
+    login(client)
+    res = client.delete("/admin/api/loadtests/studyroom-loadtest-surge-a", headers={"Content-Type": "application/json"})
+    assert res.status_code == 200
+    assert loadtests.stopped == ["studyroom-loadtest-surge-a"]
+
+
+def test_list_loadtests_requires_login() -> None:
+    client = make_client()
+    assert client.get("/admin/api/loadtests").status_code == 401
+    login(client)
+    assert client.get("/admin/api/loadtests").json()["items"][0]["state"] == "running"

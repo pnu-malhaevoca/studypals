@@ -182,8 +182,9 @@ oc apply -n team1-dev -f k8s/secret.yaml
   ```
 
 - **이미지:** `team1`의 `studypals-admin` ImageStream (`k8s/buildconfig.yaml`). main 머지 파이프라인이 다른 이미지와 같은 SHA 태그로 빌드하고 `values-dev.yaml`의 `admin.image.tag`도 함께 바꾼다.
-- **권한(Role):** 자기 네임스페이스의 Pod 조회 · 삭제, Job 생성 · 조회 · 삭제, Deployment · HPA 조회만. 파드 수 · HPA는 Kubernetes API로 직접 읽고, 앱 지표는 `team1` Prometheus(인증 없음)에서 읽어 thanos-querier 권한은 필요 없다. Secret · ConfigMap 읽기와 Deployment 수정은 없다. Tekton `PipelineRun`은 `team1`에 있어 이 차트(dev 네임스페이스) 밖이므로 [배포] 버튼(#58)에서 따로 준다.
+- **권한(Role):** 자기 네임스페이스의 Pod 조회 · 삭제, Pod 로그 조회(k6 결과 요약), Job 생성 · 조회 · 삭제, Deployment · HPA 조회만. 파드 수 · HPA는 Kubernetes API로 직접 읽고, 앱 지표는 `team1` Prometheus(인증 없음)에서 읽어 thanos-querier 권한은 필요 없다. Secret · ConfigMap 읽기와 Deployment 수정은 없다. Tekton `PipelineRun`은 `team1`에 있어 이 차트(dev 네임스페이스) 밖이므로 [배포] 버튼(#58)에서 따로 준다.
 - **시연 버튼:** `admin.actionsEnabled`(기본 `false`)를 시연 때만 `true`로 바꾼다.
+- **부하 버튼 k6 스크립트:** `files/k6/`(students.js · vision.js · frame.jpg)를 ConfigMap `studyroom-k6-scripts`로 만든다. 이미지는 `admin.k6Image`(`team1/k6:2.4.0`, `k8s/k6-imagestream.yaml`로 미러링).
 - **prod:** dev에서 검증한 admin 이미지 태그가 생기면 `values-prod.yaml`에 태그를 넣고 `admin.enabled: true`로 승격한다.
 
 ## 3. 서버 검증 → dev 설치
