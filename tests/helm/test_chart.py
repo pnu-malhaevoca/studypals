@@ -55,7 +55,14 @@ class ChartTest(unittest.TestCase):
                     ("HorizontalPodAutoscaler", "studyroom-vision"),
                     ("HorizontalPodAutoscaler", "studyroom-api"),
                     ("PodDisruptionBudget", "studyroom-api"),
+                    # nginx proxies /admin/ to this Service, so it exists even when admin is disabled.
+                    ("Service", "studyroom-admin"),
                 }
+                if environment == "dev":
+                    expected |= {
+                        (kind, "studyroom-admin")
+                        for kind in ("Deployment", "ServiceAccount", "Role", "RoleBinding")
+                    }
                 self.assertEqual(set(objects), expected)
                 # Namespace comes from Helm/ArgoCD's destination, never hardcoded.
                 self.assertTrue(all("namespace" not in item["metadata"] for item in objects.values()))
@@ -82,7 +89,7 @@ class ChartTest(unittest.TestCase):
 
     def test_unquoted_numeric_tags_in_values_fail(self):
         cases = [("api", tag) for tag in ("1234567", "1234e56", "0123456")]
-        cases += [(component, "1234567") for component in ("web", "vision", "postgres", "redis")]
+        cases += [(component, "1234567") for component in ("web", "vision", "admin", "postgres", "redis")]
         with tempfile.TemporaryDirectory() as directory:
             values_file = Path(directory) / "numeric-tag.yaml"
             for component, tag in cases:
@@ -153,7 +160,7 @@ class ChartTest(unittest.TestCase):
 
     def test_service_selectors_and_named_ports(self):
         objects = render()
-        for name in ("web", "api", "vision", "postgres", "redis"):
+        for name in ("web", "api", "vision", "admin", "postgres", "redis"):
             with self.subTest(component=name):
                 deployment = objects[("Deployment", f"studyroom-{name}")]
                 service = objects[("Service", f"studyroom-{name}")]
@@ -197,7 +204,7 @@ class ChartTest(unittest.TestCase):
         self.assertEqual(container(objects, "web")["lifecycle"]["preStop"]["exec"]["command"], ["sh", "-c", "sleep 10; nginx -s quit"])
         self.assertEqual(container(objects, "vision")["lifecycle"]["preStop"]["exec"]["command"], ["sh", "-c", "sleep 5"])
         self.assertEqual(objects[("PodDisruptionBudget", "studyroom-api")]["spec"]["minAvailable"], 1)
-        for name in ("web", "api", "vision", "postgres", "redis"):
+        for name in ("web", "api", "vision", "admin", "postgres", "redis"):
             spec = container(objects, name)
             self.assertTrue(spec["resources"]["requests"])
             self.assertTrue(spec["resources"]["limits"])
@@ -207,6 +214,57 @@ class ChartTest(unittest.TestCase):
             self.assertEqual(security["capabilities"]["drop"], ["ALL"])
             self.assertEqual(security["seccompProfile"]["type"], "RuntimeDefault")
             self.assertNotIn("runAsUser", security)
+
+    def test_admin_uses_its_own_secret_and_safe_defaults(self):
+        objects = render("dev", "existingSecret=custom-secret")
+        admin = container(objects, "admin")
+        env = {entry["name"]: entry for entry in admin["env"]}
+        for key in ("ADMIN_USERNAME", "ADMIN_PASSWORD", "ADMIN_SESSION_SECRET"):
+            with self.subTest(key=key):
+                reference = env[key]["valueFrom"]["secretKeyRef"]
+                # The app secret (JWT_SECRET, DB/Redis passwords) is never exposed to the admin pod.
+                self.assertEqual(reference, {"name": "studyroom-admin-secret", "key": key})
+        self.assertEqual(env["APP_ENV"]["value"], "dev")
+        self.assertEqual(env["ADMIN_ACTIONS_ENABLED"]["value"], "false")
+        self.assertNotIn("JWT_SECRET", env)
+        self.assertRegex(admin["image"], r"/team1/studypals-admin:[0-9a-f]{7,40}$")
+        enabled = {entry["name"]: entry.get("value") for entry in container(render("dev", "admin.actionsEnabled=true"), "admin")["env"]}
+        self.assertEqual(enabled["ADMIN_ACTIONS_ENABLED"], "true")
+        pod = objects[("Deployment", "studyroom-admin")]["spec"]
+        self.assertEqual(pod["replicas"], 1)
+        self.assertEqual(pod["template"]["spec"]["serviceAccountName"], "studyroom-admin")
+        self.assertEqual(admin["readinessProbe"]["httpGet"]["path"], "/admin/healthz")
+
+    def test_admin_role_is_least_privilege(self):
+        objects = render("dev")
+        rules = objects[("Role", "studyroom-admin")]["rules"]
+        granted = {
+            (group, resource, verb)
+            for rule in rules
+            for group in rule["apiGroups"]
+            for resource in rule["resources"]
+            for verb in rule["verbs"]
+        }
+        expected = {("", "pods", verb) for verb in ("get", "list", "watch", "delete")}
+        expected |= {("batch", "jobs", verb) for verb in ("get", "list", "watch", "create", "delete")}
+        expected |= {("apps", "deployments", verb) for verb in ("get", "list", "watch")}
+        expected |= {("autoscaling", "horizontalpodautoscalers", verb) for verb in ("get", "list", "watch")}
+        self.assertEqual(granted, expected)
+        binding = objects[("RoleBinding", "studyroom-admin")]
+        self.assertEqual(binding["roleRef"], {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "studyroom-admin"})
+        self.assertEqual(binding["subjects"], [{"kind": "ServiceAccount", "name": "studyroom-admin"}])
+
+    def test_admin_requires_environment_when_enabled(self):
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            render("prod", "admin.enabled=true", "admin.environment=")
+        self.assertIn("admin.environment is required", caught.exception.stderr)
+
+    def test_dev_values_hold_four_app_image_tags_for_ci(self):
+        # .tekton/push-main.yaml rewrites every 4-space "tag:" line and expects exactly four (web, api, vision, admin).
+        lines = (CHART / "values-dev.yaml").read_text(encoding="utf-8").splitlines()
+        tags = [line for line in lines if line.startswith("    tag: ")]
+        self.assertEqual(len(tags), 4)
+        self.assertEqual(len(set(tags)), 1)
 
     def test_autoscaling_controls_replica_ownership(self):
         for environment in ("dev", "prod"):

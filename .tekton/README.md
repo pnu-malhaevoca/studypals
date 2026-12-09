@@ -5,7 +5,7 @@ Pipelines as Code(PaC)가 이 폴더의 PipelineRun을 `team1`에서 실행한�
 | 파일 | 언제 | 하는 일 |
 | --- | --- | --- |
 | [pull-request.yaml](pull-request.yaml) (#8) | `main` 대상 PR을 열거나 커밋을 올릴 때 | 테스트와 이미지 빌드만 확인하고 push하지 않는다. 결과는 PR의 commit status로 올라간다 (1 ~ 5장) |
-| [push-main.yaml](push-main.yaml) | `main`에 앱 코드(`api/` · `vision/` · `web/`)가 머지될 때 | 이미지를 커밋 SHA 태그로 빌드 · push하고 `values-dev.yaml` 태그를 바꾸는 `deploy` 커밋을 `main`에 올린다 (6장) |
+| [push-main.yaml](push-main.yaml) | `main`에 앱 코드(`api/` · `vision/` · `web/` · `admin/`)가 머지될 때 | 이미지를 커밋 SHA 태그로 빌드 · push하고 `values-dev.yaml` 태그를 바꾸는 `deploy` 커밋을 `main`에 올린다 (6장) |
 
 PaC는 이 폴더의 `.yaml` · `.yml`만 읽으므로 이 문서는 실행에 영향을 주지 않는다.
 
@@ -159,17 +159,17 @@ docker rm -f ci-pg ci-redis
 
 ```mermaid
 flowchart LR
-    M["main push<br/>api/ · vision/ · web/ 변경"] --> F["fetch-repository"]
+    M["main push<br/>api/ · vision/ · web/ · admin/ 변경"] --> F["fetch-repository"]
     M --> V["version<br/>SHA 앞 7자리"]
-    F --> B["api · vision · web build<br/>buildah → team1 ImageStream"]
+    F --> B["api · vision · web · admin build<br/>buildah → team1 ImageStream"]
     V --> B
     B --> U["update-dev-values<br/>deploy 커밋 → main"]
     U -->|"Argo CD webhook"| D["team1-dev 반영"]
 ```
 
-- **언제 도나:** `main` push 중 `api/` · `vision/` · `web/`이 바뀐 것만 (`on-path-change`). 이 파이프라인이 올리는 `deploy` 커밋과 `Release/` 머지는 `charts/`만 바꾸므로 다시 돌지 않는다. 문서 머지도 돌지 않는다.
-- **이미지:** 바뀐 서비스와 상관없이 세 이미지를 모두 같은 태그(`<SHA 7자리>`)로 빌드해 `team1`의 `studypals-{api,vision,web}`에 push한다. web만 고쳐도 `/api/version`이 새 태그를 돌려줘야 관리자 대시보드 버전 표시와 M1 측정이 맞기 때문이다.
-- **deploy 커밋:** 세 이미지가 다 올라간 뒤 `values-dev.yaml`의 태그 세 개와 맨 위 주석을 바꿔 `main`에 push한다. 메시지는 CONTRIBUTING 2장 형식이고, 본문에 M1용 정보를 남긴다.
+- **언제 도나:** `main` push 중 `api/` · `vision/` · `web/` · `admin/`이 바뀐 것만 (`on-path-change`). 이 파이프라인이 올리는 `deploy` 커밋과 `Release/` 머지는 `charts/`만 바꾸므로 다시 돌지 않는다. 문서 머지도 돌지 않는다.
+- **이미지:** 바뀐 서비스와 상관없이 네 이미지를 모두 같은 태그(`<SHA 7자리>`)로 빌드해 `team1`의 `studypals-{api,vision,web,admin}`에 push한다. web만 고쳐도 `/api/version`이 새 태그를 돌려줘야 관리자 대시보드 버전 표시와 M1 측정이 맞기 때문이다.
+- **deploy 커밋:** 네 이미지가 다 올라간 뒤 `values-dev.yaml`의 태그 네 개와 맨 위 주석을 바꿔 `main`에 push한다. 메시지는 CONTRIBUTING 2장 형식이고, 본문에 M1용 정보를 남긴다.
 
   ```
   deploy : dev 이미지 태그 a1b2c3d

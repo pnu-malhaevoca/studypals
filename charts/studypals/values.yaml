@@ -79,6 +79,27 @@ vision:
       cpu: 1000m
       memory: 512Mi
 
+# Admin dashboard (#54, #55). The Service is always rendered because web/nginx proxies /admin/ to it.
+admin:
+  enabled: false
+  image:
+    repository: image-registry.openshift-image-registry.svc:5000/team1/studypals-admin
+    tag: latest
+    pullPolicy: Always
+  # Shown at the top of the dashboard: dev or prod.
+  environment: ""
+  # Demo load/failure buttons stay off unless enabled for a showcase.
+  actionsEnabled: false
+  # Keys: ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_SESSION_SECRET (32+ bytes). Managed outside this chart.
+  existingSecret: studyroom-admin-secret
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 192Mi
+
 postgres:
   image:
     repository: quay.io/sclorg/postgresql-16-c9s

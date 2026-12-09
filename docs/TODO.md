@@ -243,11 +243,13 @@
 
 - [ ] **`admin/` 서비스 구현 및 컨테이너화:**
   - 프론트 + 경량 API 서버 작성, `Containerfile` 생성, Helm 차트에 포함 (`requests`/`limits` 및 `restricted-v2` SCC: `runAsNonRoot`, `drop: ["ALL"]`, `RuntimeDefault` 적용)
-  - #54: FastAPI 서버 + 정적 화면, `Containerfile`(`ubi9/python-312`, `USER 1001`), 관리자 로그인, 버튼 플래그(`ADMIN_ACTIONS_ENABLED`), PR 파이프라인 `admin-test` · `admin-build` 추가. Helm · nginx 프록시 · main 머지 빌드는 #55. [admin/README.md](../admin/README.md)
+  - #54: FastAPI 서버 + 정적 화면, `Containerfile`(`ubi9/python-312`, `USER 1001`), 관리자 로그인, 버튼 플래그(`ADMIN_ACTIONS_ENABLED`), PR 파이프라인 `admin-test` · `admin-build` 추가. [admin/README.md](../admin/README.md)
+  - #55: Helm `admin`(dev만 켬, Service는 항상), 전용 Secret `studyroom-admin-secret`, nginx `/admin/` 프록시, main 머지 파이프라인이 admin 이미지도 같은 SHA로 빌드 · 태그 갱신
   - `web/nginx/api-proxy.conf`에 `/admin/` 프록시 경로 추가 (`studyroom-admin` 연결)
   - 일반 사용자와 분리된 관리자 인증 적용
   - 부하·장애 버튼 활성화 플래그(환경변수)로 평소 비활성화 가능하게 구성
 - [ ] **RBAC 최소 권한 설정:** `admin` 전용 ServiceAccount에 자기 네임스페이스 내 Pod 조회·삭제, Job 생성·조회, Deployment 조회, (CI 구축 시) `PipelineRun` 생성 권한만 부여
+  - #55: Role `studyroom-admin`(Pod 조회 · 삭제, Job 생성 · 조회 · 삭제, Deployment · HPA 조회). `PipelineRun`은 `team1` 네임스페이스라 #58에서 따로
 - [ ] **대시보드 화면 구현:**
   - 상단: 환경(`dev`/`prod`), 현재 버전(`/api/version`), 마지막 배포 시각
   - 지표: 동시 접속자, RPS, p95, 에러율, 파드 수(`api`·`web`·`vision`)·HPA 목표치, 배포 진행 상태

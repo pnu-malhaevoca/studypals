@@ -8,7 +8,7 @@
 - `values.yaml`: 공통 설정, 이미지 저장소, requests/limits, PVC 용량
 - `values-dev.yaml`: `team1-dev` 배포 설정
 - `values-prod.yaml`: `team1-prod` 배포 설정
-- `templates/`: Deployment 5개, Service 5개, PVC 2개, ConfigMap, Route, HPA 2개(api · vision), api PDB
+- `templates/`: Deployment 5개(+ admin), Service 6개, PVC 2개, ConfigMap, Route, HPA 2개(api · vision), api PDB, admin ServiceAccount · Role · RoleBinding
 - `tests/helm/` (저장소 루트): 렌더링된 리소스의 참조 관계와 버전 주입 등을 검증하는 테스트
 
 기존 nginx 이미지가 `studyroom-api` · `studyroom-vision` 이름을 사용하므로 이름을 유지한다.
@@ -41,6 +41,7 @@ api PDB가 켜져 있으면 `minAvailable`은 0 이상의 정수이며 api 최�
 
 - Namespace, 클러스터 범위 리소스, ResourceQuota, LimitRange
 - Secret: 각 환경에 `studyroom-secret`을 별도로 준비한다. 이름은 `existingSecret`으로 변경 가능하다.
+  관리자 대시보드를 켠 환경에는 `studyroom-admin-secret`도 준비한다 (아래 "관리자 대시보드").
 - BuildConfig / ImageStream: `team1`에서 기존 `k8s/buildconfig.yaml`로 관리한다.
 - 이미지 pull 권한, ArgoCD Application, CI 파이프라인: 별도 구성이다.
 
@@ -153,6 +154,37 @@ oc apply -n team1-dev -f k8s/secret.yaml
 
 이미 사용하는 Secret이 있다면 덮어쓰지 않는다. DB PVC가 생성된 뒤 비밀번호만 바꾸면 DB와 앱의 설정이 어긋날 수 있다.
 비밀값은 values나 렌더링 결과에 넣지 않는다.
+
+### 관리자 대시보드 (`admin`, #55)
+
+`admin.enabled`인 환경(지금은 dev만)에 Deployment · ServiceAccount · Role · RoleBinding이 생긴다.
+`studyroom-admin` Service는 꺼진 환경에도 항상 만든다. web(nginx)이 시작할 때 `/admin/` 프록시 대상 이름을 찾고, 없으면 nginx가 뜨지 않기 때문이다 (꺼진 환경의 `/admin/`은 502).
+
+- **Secret:** 앱 Secret과 분리한 `studyroom-admin-secret`(`admin.existingSecret`)에 `ADMIN_USERNAME` · `ADMIN_PASSWORD` · `ADMIN_SESSION_SECRET`(32바이트 이상)을 둔다. admin 파드에는 `JWT_SECRET` · DB · Redis 비밀번호를 주지 않는다. 켜기 전에 한 번 만든다. 비밀번호는 팀 DM 같은 비공개 경로로만 공유한다.
+
+  ```bash
+  oc -n team1-dev create secret generic studyroom-admin-secret \
+    --from-literal=ADMIN_USERNAME=admin \
+    --from-literal=ADMIN_PASSWORD="$(openssl rand -base64 18)" \
+    --from-literal=ADMIN_SESSION_SECRET="$(openssl rand -base64 48)"
+  oc -n team1-dev extract secret/studyroom-admin-secret --keys=ADMIN_PASSWORD --to=-
+  ```
+
+  Windows PowerShell은 줄 끝 `\`로 명령을 이어 쓸 수 없고 `openssl`이 없을 수 있어 .NET으로 만든다.
+
+  ```powershell
+  function New-RandomBase64([int]$n) { $b = New-Object byte[] $n; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b) }
+  $pw = New-RandomBase64 18
+  $key = New-RandomBase64 48
+  oc -n team1-dev create secret generic studyroom-admin-secret "--from-literal=ADMIN_USERNAME=admin" "--from-literal=ADMIN_PASSWORD=$pw" "--from-literal=ADMIN_SESSION_SECRET=$key"
+  Write-Output "관리자 비밀번호: $pw"
+  Remove-Variable pw, key
+  ```
+
+- **이미지:** `team1`의 `studypals-admin` ImageStream (`k8s/buildconfig.yaml`). main 머지 파이프라인이 다른 이미지와 같은 SHA 태그로 빌드하고 `values-dev.yaml`의 `admin.image.tag`도 함께 바꾼다.
+- **권한(Role):** 자기 네임스페이스의 Pod 조회 · 삭제, Job 생성 · 조회 · 삭제, Deployment · HPA 조회만. 파드 수 · HPA는 Kubernetes API로 직접 읽고, 앱 지표는 `team1` Prometheus(인증 없음)에서 읽어 thanos-querier 권한은 필요 없다. Secret · ConfigMap 읽기와 Deployment 수정은 없다. Tekton `PipelineRun`은 `team1`에 있어 이 차트(dev 네임스페이스) 밖이므로 [배포] 버튼(#58)에서 따로 준다.
+- **시연 버튼:** `admin.actionsEnabled`(기본 `false`)를 시연 때만 `true`로 바꾼다.
+- **prod:** dev에서 검증한 admin 이미지 태그가 생기면 `values-prod.yaml`에 태그를 넣고 `admin.enabled: true`로 승격한다.
 
 ## 3. 서버 검증 → dev 설치
 
