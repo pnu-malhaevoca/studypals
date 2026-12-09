@@ -21,14 +21,24 @@ class KubeClient:
         return self.token_path.read_text(encoding="utf-8").strip()
 
     async def request(
-        self, method: str, path: str, *, params: dict[str, str] | None = None, json: Any = None
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, str] | None = None,
+        json: Any = None,
+        content_type: str | None = None,
     ) -> dict[str, Any]:
+        headers = {"Authorization": f"Bearer {self._token()}"}
+        if content_type:
+            # PATCH는 패치 형식을 Content-Type으로 알려야 한다 (application/json은 415).
+            headers["Content-Type"] = content_type
         response = await self.client.request(
             method,
             f"{self.base_url}{path}",
             params=params,
             json=json,
-            headers={"Authorization": f"Bearer {self._token()}"},
+            headers=headers,
         )
         response.raise_for_status()
         return response.json()

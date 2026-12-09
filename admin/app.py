@@ -16,10 +16,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from actions import ActionError, ActionRunner
 from auth import SESSION_COOKIE_NAME, AuthError, credentials_match, issue_session_token, verify_session_token
 from config import AdminSettings, load_settings
 from kube import KubeClient, kube_from_environment
 from loadtest import LoadTestConfig, LoadTestError, LoadTestRunner
+from pipeline import PipelineWatcher
 from prometheus import PrometheusClient
 from request_log import AccessLogMiddleware
 from status import StatusCollector
@@ -49,6 +51,11 @@ class LoadTestRequest(BaseModel):
     count: int | None = None
     rampSeconds: int | None = None
     holdSeconds: int | None = None
+
+
+class RestartRequest(BaseModel):
+    # 비우면 api · web. 허용 목록 검사는 actions.restart가 한다.
+    targets: list[str] | None = Field(default=None, max_length=3)
 
 
 class SecurityHeadersMiddleware:
@@ -105,12 +112,17 @@ def create_app(
     settings: AdminSettings | None = None,
     collector: StatusCollector | None = None,
     loadtests: LoadTestRunner | None = None,
+    actions: ActionRunner | None = None,
+    pipeline: PipelineWatcher | None = None,
 ) -> FastAPI:
     cfg = settings or load_settings()
-    # 상태 조회와 부하 Job이 같은 Kubernetes 클라이언트를 쓴다 (닫는 것은 collector가 한다).
-    kube = kube_from_environment(cfg.namespace, cfg.request_timeout_seconds) if collector is None or loadtests is None else None
+    # 상태 조회 · 부하 Job · 시연 버튼 · 파이프라인 표시가 같은 Kubernetes 클라이언트를 쓴다 (닫는 것은 collector가 한다).
+    needs_kube = None in (collector, loadtests, actions, pipeline)
+    kube = kube_from_environment(cfg.namespace, cfg.request_timeout_seconds) if needs_kube else None
     status_collector = collector or build_status_collector(cfg, kube)
     loadtest_runner = loadtests or build_loadtest_runner(cfg, kube)
+    action_runner = actions or ActionRunner(kube)
+    pipeline_watcher = pipeline or PipelineWatcher(kube, cfg.pipeline_namespace, cfg.pipeline_name)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -142,6 +154,10 @@ def create_app(
 
     @application.exception_handler(LoadTestError)
     async def handle_loadtest_error(_request: Request, exc: LoadTestError) -> JSONResponse:
+        return JSONResponse(status_code=exc.status_code, content={"error": exc.message})
+
+    @application.exception_handler(ActionError)
+    async def handle_action_error(_request: Request, exc: ActionError) -> JSONResponse:
         return JSONResponse(status_code=exc.status_code, content={"error": exc.message})
 
     @application.exception_handler(httpx.HTTPError)
@@ -229,6 +245,22 @@ def create_app(
         await loadtest_runner.stop(name)
         logger.info("부하 중지: %s", name)
         return {"ok": True}
+
+    @application.post("/admin/api/actions/restart")
+    async def restart(body: RestartRequest, username: str = Depends(require_actions_enabled)) -> dict[str, Any]:
+        result = await action_runner.restart(body.targets, requested_by=username)
+        logger.info("배포(롤링 재시작): %s", ", ".join(result["targets"]))
+        return result
+
+    @application.post("/admin/api/actions/kill-pod")
+    async def kill_pod(username: str = Depends(require_actions_enabled)) -> dict[str, Any]:
+        result = await action_runner.kill_pod(requested_by=username)
+        logger.info("방 죽이기: %s 삭제 (남은 준비 파드 %s개)", result["pod"], result["remainingReady"])
+        return result
+
+    @application.get("/admin/api/pipeline")
+    async def pipeline_runs(_username: str = Depends(require_admin)) -> dict[str, Any]:
+        return await pipeline_watcher.recent()
 
     @application.get("/admin", include_in_schema=False)
     async def admin_root() -> RedirectResponse:

@@ -1,0 +1,31 @@
+# 관리자 대시보드(team1-dev)가 main 파이프라인(team1) 진행 상태를 읽을 권한 (#58).
+# Tekton은 dev 차트의 네임스페이스 밖이라 Argo CD가 관리하지 않는다. team1 관리자가 한 번 적용한다.
+#   oc apply -n team1 -f k8s/admin-pipeline-viewer.yaml
+# 읽기 전용: PipelineRun · TaskRun 조회만. 생성 · 취소 · 로그 · Secret은 주지 않는다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: studyroom-admin-pipeline-viewer
+  labels:
+    app: studyroom
+    component: admin
+rules:
+  - apiGroups: [tekton.dev]
+    resources: [pipelineruns, taskruns]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: studyroom-admin-pipeline-viewer
+  labels:
+    app: studyroom
+    component: admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: studyroom-admin-pipeline-viewer
+subjects:
+  - kind: ServiceAccount
+    name: studyroom-admin
+    namespace: team1-dev
