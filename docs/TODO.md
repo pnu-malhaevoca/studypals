@@ -115,7 +115,8 @@
 - [x] **지표는 시작할 때 0으로 등록:** 알려진 사유 · 종류 · 전달 방식 조합(채팅 48개 시리즈)을 파드가 뜰 때 0으로 만든다. 처음 쓸 때 만들면 Prometheus `rate()`가 새 시리즈의 첫 증가(0 → 1)를 놓쳐, 파드마다 첫 비정상 끊김이 대시보드에 안 잡힌다 (#48)
 - [x] **연결 지표:** `studypals_room_chat_ws_connections`(현재 연결 수), `_opened_total`, `_closed_total{reason}`(normal · abnormal · server_restart · idle_timeout · left_room · slow_consumer · error), `_session_duration_seconds`, `_handshake_rejected_total{reason}`(disabled · bad_origin · not_in_room · forbidden · not_found · bad_request), `_messages_total{direction,type}`, `_bytes_total{direction}`
 - [x] **로컬 검증:** 두 계정으로 웹소켓 채팅 · HTTP 전송 수신 · 재연결 이어받기, 프록시 재시작으로 연결을 끊었을 때 자동 재연결과 놓친 채팅 이어받기, SIGTERM 때 `1012` 종료, nginx 경유 38초 유휴 후에도 유지 확인
-- [ ] **남은 확인 (머지 후 dev):** OpenShift Route의 웹소켓 유휴 타임아웃. 스위치를 켠 채 방에 5~10분 앉아 연결이 유지되는지, `studypals_room_chat_ws_closed_total{reason="abnormal"}`가 늘지 않는지 본다. 끊기면 `charts/studypals/templates/route.yaml`에 `haproxy.router.openshift.io/timeout-tunnel` annotation을 추가한다 (`oc annotate`로 바꾸면 Argo CD가 되돌린다)
+- [x] **남은 확인 (머지 후 dev):** OpenShift Route의 웹소켓 유휴 타임아웃. 스위치를 켠 채 방에 5~10분 앉아 연결이 유지되는지, `studypals_room_chat_ws_closed_total{reason="abnormal"}`가 늘지 않는지 본다. 끊기면 `charts/studypals/templates/route.yaml`에 `haproxy.router.openshift.io/timeout-tunnel` annotation을 추가한다 (`oc annotate`로 바꾸면 Argo CD가 되돌린다)
+  - 결과(2026-12-09, #59 스위치로 웹소켓 전환): 한 연결이 8분 15초 동안 끊기지 않았다(12:37:04~12:45:19, 방을 나가 `left_room`으로 정상 종료). 25초 ping이 연결을 살려 두어 Route 유휴 타임아웃 문제는 없고 annotation은 추가하지 않는다. 그날 비정상 종료(`abnormal` · `idle_timeout` · `error`) 0건, 채팅은 웹소켓으로만 오갔다(보냄 · 전달 각 2건 → 4건, HTTP 0건)
 - [x] **Grafana 패널 (#48):** 연결 · 메시지 · 네트워크 · 메모리 패널은 "studypals 채팅 · 웹소켓" 대시보드(`k8s/monitoring/dashboards/studypals-chat.json`)로 만들었다 (4.2)
 - [ ] **남은 작업:** 방 삭제 시 연결 닫기(#41 머지 후 `deleteRoom`에서 `closeRoom` 호출), k6 시나리오에 웹소켓 추가, 폴링 / 웹소켓 Before / After 측정(스위치를 바꿔 같은 코드로 비교)
 
