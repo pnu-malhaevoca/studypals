@@ -2,6 +2,7 @@ package com.studypals.studypals.room.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -29,7 +30,8 @@ class RoomChatTransportTest {
     @BeforeEach
     void setUp() {
         chatTransport = new RoomChatTransport(redisTemplate);
-        given(redisTemplate.opsForValue()).willReturn(valueOperations);
+        // 전환 테스트는 캐시만 보고 Redis를 다시 읽지 않으므로 lenient로 둔다.
+        lenient().when(redisTemplate.opsForValue()).thenReturn(valueOperations);
     }
 
     @Test
@@ -80,5 +82,32 @@ class RoomChatTransportTest {
         assertThat(chatTransport.current()).isEqualTo(RoomChatTransport.POLLING);
 
         verify(valueOperations, times(1)).get(RoomChatTransport.KEY);
+    }
+
+    @Test
+    @DisplayName("[성공] 웹소켓으로 바꾸면 값을 저장하고, 이 파드는 바로 웹소켓을 따른다.")
+    void 웹소켓으로_바꾸면_값을_저장한다() {
+        assertThat(chatTransport.change(RoomChatTransport.WEBSOCKET)).isEqualTo(RoomChatTransport.WEBSOCKET);
+
+        verify(valueOperations).set(RoomChatTransport.KEY, RoomChatTransport.WEBSOCKET);
+        assertThat(chatTransport.current()).isEqualTo(RoomChatTransport.WEBSOCKET);
+    }
+
+    @Test
+    @DisplayName("[성공] 폴링으로 바꾸면 키를 지워 기본값으로 되돌린다.")
+    void 폴링으로_바꾸면_키를_지운다() {
+        chatTransport.change(RoomChatTransport.POLLING);
+
+        verify(redisTemplate).delete(RoomChatTransport.KEY);
+        assertThat(chatTransport.current()).isEqualTo(RoomChatTransport.POLLING);
+    }
+
+    @Test
+    @DisplayName("[성공] 저장된 값 조회는 캐시를 거치지 않는다.")
+    void 저장된_값_조회는_캐시를_거치지_않는다() {
+        given(valueOperations.get(RoomChatTransport.KEY)).willReturn(RoomChatTransport.WEBSOCKET, (String) null);
+
+        assertThat(chatTransport.stored()).isEqualTo(RoomChatTransport.WEBSOCKET);
+        assertThat(chatTransport.stored()).isEqualTo(RoomChatTransport.POLLING);
     }
 }
