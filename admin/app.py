@@ -176,6 +176,15 @@ def create_app(
                 return JSONResponse(status_code=415, content={"error": "JSON 요청만 받아요"})
         return await call_next(request)
 
+    @application.middleware("http")
+    async def revalidate_static(request: Request, call_next):
+        # 화면 스크립트 · 스타일은 배포마다 바뀐다. 캐시는 쓰되 매번 서버에 확인하게 해서(바뀌지 않았으면 304)
+        # 새 화면(index.html, no-store)이 예전 admin.js와 함께 뜨지 않게 한다 (#78).
+        response = await call_next(request)
+        if request.url.path.startswith("/admin/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     @application.exception_handler(AuthError)
     async def handle_auth_error(_request: Request, exc: AuthError) -> JSONResponse:
         return JSONResponse(status_code=401, content={"error": exc.message})
