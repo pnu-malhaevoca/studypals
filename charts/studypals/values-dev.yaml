@@ -1,25 +1,25 @@
-# Deploy to team1-dev. Images built from source commit 3fbfbba in team1.
+# Deploy to team1-dev. Images built from source commit 11e8cb4 in team1.
 web:
   image:
-    tag: "3fbfbba"
+    tag: "11e8cb4"
   replicas: 2
 api:
   image:
-    tag: "3fbfbba"
+    tag: "11e8cb4"
   gitSha: ""
   autoscaling:
     minReplicas: 2
     maxReplicas: 8
 vision:
   image:
-    tag: "3fbfbba"
+    tag: "11e8cb4"
   autoscaling:
     minReplicas: 1
     maxReplicas: 4
 admin:
   enabled: true
   image:
-    tag: "3fbfbba"
+    tag: "11e8cb4"
   environment: dev
   actionsEnabled: true  # 부하 · 장애 버튼. 부하는 team1-dev에만 걸린다 (prod는 끔)
 route:
