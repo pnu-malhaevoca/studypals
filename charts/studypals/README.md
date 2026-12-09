@@ -187,7 +187,8 @@ oc apply -n team1-dev -f k8s/secret.yaml
 
   ```powershell
   $tok = -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
-  oc -n team1-dev patch secret studyroom-secret --type merge -p "{`"stringData`":{`"INTERNAL_API_TOKEN`":`"$tok`"}}"
+  # Windows PowerShell 5.1은 oc에 JSON 인자를 넘길 때 따옴표를 지우므로 patch 대신 set data를 쓴다
+  oc -n team1-dev set data secret/studyroom-secret "INTERNAL_API_TOKEN=$tok"
   ```
 - **시연 버튼:** `admin.actionsEnabled`(기본 `false`). dev는 B2 측정 후 켜 두었다(`values-dev.yaml`, 부하는 dev 네임스페이스에만 걸린다). prod는 끈다.
 - **부하 버튼 k6 스크립트:** `files/k6/`(students.js · vision.js · frame.jpg)를 ConfigMap `studyroom-k6-scripts`로 만든다. 이미지는 `admin.k6Image`(`team1/k6:2.4.0`, `k8s/k6-imagestream.yaml`로 미러링).
