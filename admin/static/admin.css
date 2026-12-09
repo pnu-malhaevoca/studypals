@@ -85,11 +85,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 
 h3 { font-size: 0.95rem; margin: 20px 0 8px; }
 .load-forms { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 12px; }
-.load-form { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: 8px; }
-.load-form h3 { margin: 0; }
-.load-form .hint { margin: 0; }
+.load-form, .action-card { display: grid; gap: 8px; align-content: start; padding: 14px; border: 1px solid var(--border); border-radius: 8px; }
+.load-form h3, .action-card h3 { margin: 0; }
+.load-form .hint, .action-card .hint { margin: 0; }
+.action-card button { justify-self: start; }
+.targets { display: flex; gap: 16px; font-size: 0.9rem; }
+.targets label { display: flex; align-items: center; gap: 4px; }
+.info { min-height: 1.2em; margin: 8px 0 0; color: var(--accent); font-size: 0.9rem; }
+.tasks { font-size: 0.8rem; color: var(--muted); }
+.ok { color: #1f7a3a; font-weight: 600; }
 .load-form label { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.9rem; color: var(--muted); }
 .load-form input { width: 96px; font: inherit; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; text-align: right; }
 button.small { padding: 4px 10px; font-size: 0.85rem; margin-right: 6px; }
 button.danger { background: var(--danger); border-color: var(--danger); }
 .result { margin: 12px 0 0; padding: 12px; max-height: 360px; overflow: auto; background: #1d2330; color: #e6e9ef; border-radius: 8px; font-size: 0.8rem; white-space: pre; }
+.error-text { color: var(--danger); font-weight: 600; }

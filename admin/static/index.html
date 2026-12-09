@@ -79,12 +79,35 @@
             <button type="submit" class="action">비전 폭증</button>
           </form>
         </div>
+        <div class="load-forms">
+          <form id="restart-form" class="action-card">
+            <h3>배포 (롤링 재시작)</h3>
+            <p class="hint">새 파드를 먼저 띄우고 옛 파드를 내린다 (<code>oc rollout restart</code>와 같음). 새 버전 배포는 main 머지 → 파이프라인이 한다</p>
+            <div class="targets">
+              <label><input type="checkbox" name="target" value="api" checked> api</label>
+              <label><input type="checkbox" name="target" value="web" checked> web</label>
+              <label><input type="checkbox" name="target" value="vision"> vision</label>
+            </div>
+            <button type="submit" class="action">배포</button>
+          </form>
+          <div class="action-card">
+            <h3>방 죽이기</h3>
+            <p class="hint">준비된 api 파드 중 1개를 무작위로 지운다. 준비된 파드가 2개 이상일 때만 누를 수 있다</p>
+            <button id="kill-pod" type="button" class="action danger">방 죽이기</button>
+          </div>
+        </div>
         <div class="actions">
-          <button type="button" class="action" disabled title="준비 중">배포</button>
-          <button type="button" class="action" disabled title="준비 중">방 죽이기</button>
           <button type="button" class="action" disabled title="준비 중">무작위</button>
         </div>
+        <p id="action-info" class="info" role="status"></p>
         <p id="action-message" class="error" role="alert"></p>
+
+        <h3>배포 파이프라인 (main)</h3>
+        <p id="pipeline-note" class="hint" hidden></p>
+        <table class="components">
+          <thead><tr><th>커밋</th><th>제목</th><th>시작</th><th>걸린 시간</th><th>상태</th><th>단계</th></tr></thead>
+          <tbody id="pipeline"></tbody>
+        </table>
 
         <h3>부하 실행</h3>
         <table class="components">
