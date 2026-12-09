@@ -18,7 +18,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from auth import SESSION_COOKIE_NAME, AuthError, credentials_match, issue_session_token, verify_session_token
 from config import AdminSettings, load_settings
-from kube import kube_from_environment
+from kube import KubeClient, kube_from_environment
+from loadtest import LoadTestConfig, LoadTestError, LoadTestRunner
 from prometheus import PrometheusClient
 from request_log import AccessLogMiddleware
 from status import StatusCollector
@@ -41,6 +42,13 @@ class ActionsDisabledError(Exception):
 class LoginRequest(BaseModel):
     username: str = Field(max_length=128)
     password: str = Field(max_length=256)
+
+
+class LoadTestRequest(BaseModel):
+    # 범위 검사는 loadtest.build_job이 종류별 상한으로 한다.
+    count: int | None = None
+    rampSeconds: int | None = None
+    holdSeconds: int | None = None
 
 
 class SecurityHeadersMiddleware:
@@ -74,7 +82,7 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
-def build_status_collector(cfg: AdminSettings) -> StatusCollector:
+def build_status_collector(cfg: AdminSettings, kube: KubeClient | None) -> StatusCollector:
     http = httpx.AsyncClient(timeout=cfg.request_timeout_seconds)
     return StatusCollector(
         app_env=cfg.app_env,
@@ -82,13 +90,27 @@ def build_status_collector(cfg: AdminSettings) -> StatusCollector:
         http=http,
         version_url=cfg.version_url,
         prometheus=PrometheusClient(cfg.prometheus_url, http) if cfg.prometheus_url else None,
-        kube=kube_from_environment(cfg.namespace, cfg.request_timeout_seconds),
+        kube=kube,
     )
 
 
-def create_app(settings: AdminSettings | None = None, collector: StatusCollector | None = None) -> FastAPI:
+def build_loadtest_runner(cfg: AdminSettings, kube: KubeClient | None) -> LoadTestRunner:
+    return LoadTestRunner(
+        kube,
+        LoadTestConfig(k6_image=cfg.k6_image, scripts_configmap=cfg.k6_scripts_configmap, target=cfg.loadtest_target),
+    )
+
+
+def create_app(
+    settings: AdminSettings | None = None,
+    collector: StatusCollector | None = None,
+    loadtests: LoadTestRunner | None = None,
+) -> FastAPI:
     cfg = settings or load_settings()
-    status_collector = collector or build_status_collector(cfg)
+    # 상태 조회와 부하 Job이 같은 Kubernetes 클라이언트를 쓴다 (닫는 것은 collector가 한다).
+    kube = kube_from_environment(cfg.namespace, cfg.request_timeout_seconds) if collector is None or loadtests is None else None
+    status_collector = collector or build_status_collector(cfg, kube)
+    loadtest_runner = loadtests or build_loadtest_runner(cfg, kube)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -117,6 +139,17 @@ def create_app(settings: AdminSettings | None = None, collector: StatusCollector
     @application.exception_handler(ActionsDisabledError)
     async def handle_actions_disabled(_request: Request, exc: ActionsDisabledError) -> JSONResponse:
         return JSONResponse(status_code=403, content={"error": exc.message})
+
+    @application.exception_handler(LoadTestError)
+    async def handle_loadtest_error(_request: Request, exc: LoadTestError) -> JSONResponse:
+        return JSONResponse(status_code=exc.status_code, content={"error": exc.message})
+
+    @application.exception_handler(httpx.HTTPError)
+    async def handle_upstream_error(_request: Request, exc: httpx.HTTPError) -> JSONResponse:
+        # Kubernetes API 응답 본문은 화면에 내보내지 않는다 (상태 코드만 남긴다).
+        status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+        logger.warning("Kubernetes API 요청 실패: %s %s", type(exc).__name__, status or "")
+        return JSONResponse(status_code=502, content={"error": f"Kubernetes API 요청이 실패했어요 ({status or type(exc).__name__})"})
 
     def require_admin(request: Request) -> str:
         return verify_session_token(request.cookies.get(SESSION_COOKIE_NAME), cfg.session_secret, cfg.username)
@@ -167,6 +200,35 @@ def create_app(settings: AdminSettings | None = None, collector: StatusCollector
     @application.get("/admin/api/status")
     async def status(_username: str = Depends(require_admin)) -> dict[str, Any]:
         return await status_collector.snapshot()
+
+    @application.get("/admin/api/loadtests")
+    async def list_loadtests(_username: str = Depends(require_admin)) -> dict[str, Any]:
+        return {"items": await loadtest_runner.list()}
+
+    @application.post("/admin/api/loadtests/{kind}")
+    async def start_loadtest(
+        kind: str, body: LoadTestRequest, username: str = Depends(require_actions_enabled)
+    ) -> dict[str, Any]:
+        job = await loadtest_runner.start(
+            kind,
+            requested_by=username,
+            count=body.count,
+            ramp_seconds=body.rampSeconds,
+            hold_seconds=body.holdSeconds,
+        )
+        logger.info("부하 시작: %s (%s명)", job["label"], job["count"])
+        return job
+
+    @application.get("/admin/api/loadtests/{name}/result")
+    async def loadtest_result(name: str, _username: str = Depends(require_admin)) -> dict[str, str]:
+        return {"log": await loadtest_runner.result(name)}
+
+    # 멈추기는 플래그가 꺼져 있어도 허용한다 (시연 중 플래그를 끈 뒤에도 돌고 있는 부하를 멈출 수 있게).
+    @application.delete("/admin/api/loadtests/{name}")
+    async def stop_loadtest(name: str, _username: str = Depends(require_admin)) -> dict[str, bool]:
+        await loadtest_runner.stop(name)
+        logger.info("부하 중지: %s", name)
+        return {"ok": True}
 
     @application.get("/admin", include_in_schema=False)
     async def admin_root() -> RedirectResponse:

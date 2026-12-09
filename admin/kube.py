@@ -20,14 +20,28 @@ class KubeClient:
         # 투영된 토큰은 kubelet이 주기적으로 바꿔 쓰므로 요청마다 다시 읽는다.
         return self.token_path.read_text(encoding="utf-8").strip()
 
-    async def get(self, path: str, params: dict[str, str] | None = None) -> dict[str, Any]:
-        response = await self.client.get(
+    async def request(
+        self, method: str, path: str, *, params: dict[str, str] | None = None, json: Any = None
+    ) -> dict[str, Any]:
+        response = await self.client.request(
+            method,
             f"{self.base_url}{path}",
             params=params,
+            json=json,
             headers={"Authorization": f"Bearer {self._token()}"},
         )
         response.raise_for_status()
         return response.json()
+
+    async def get(self, path: str, params: dict[str, str] | None = None) -> dict[str, Any]:
+        return await self.request("GET", path, params=params)
+
+    async def get_text(self, path: str, params: dict[str, str] | None = None) -> str:
+        response = await self.client.get(
+            f"{self.base_url}{path}", params=params, headers={"Authorization": f"Bearer {self._token()}"}
+        )
+        response.raise_for_status()
+        return response.text
 
     async def deployments(self) -> list[dict[str, Any]]:
         data = await self.get(
