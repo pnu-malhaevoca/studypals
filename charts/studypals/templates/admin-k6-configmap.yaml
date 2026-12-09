@@ -1,0 +1,17 @@
+{{- if .Values.admin.enabled }}
+# [접속 폭증] · [비전 폭증] k6 Job이 /scripts에 마운트하는 스크립트 (files/k6/)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: studyroom-k6-scripts
+  labels:
+    app: studyroom
+    component: admin
+data:
+  students.js: |-
+{{ .Files.Get "files/k6/students.js" | indent 4 }}
+  vision.js: |-
+{{ .Files.Get "files/k6/vision.js" | indent 4 }}
+binaryData:
+  frame.jpg: {{ .Files.Get "files/k6/frame.jpg" | b64enc }}
+{{- end }}

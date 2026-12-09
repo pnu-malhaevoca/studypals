@@ -92,6 +92,9 @@ admin:
   actionsEnabled: false
   # Keys: ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_SESSION_SECRET (32+ bytes). Managed outside this chart.
   existingSecret: studyroom-admin-secret
+  # k6 Jobs started by the load buttons. Scripts come from files/k6/ (ConfigMap studyroom-k6-scripts).
+  # The image is mirrored into team1 to avoid Docker Hub pull limits (k8s/k6-imagestream.yaml).
+  k6Image: image-registry.openshift-image-registry.svc:5000/team1/k6:2.4.0
   resources:
     requests:
       cpu: 20m

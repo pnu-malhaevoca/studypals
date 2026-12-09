@@ -21,6 +21,10 @@ rules:
   - apiGroups: [""]
     resources: [pods]
     verbs: [get, list, watch, delete]
+  # k6 Job 결과 요약(에러율 · p95 · 15초 끊김)을 화면에 보여 준다
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
   # [접속 폭증] · [비전 폭증] k6 Job 실행 · 상태 확인 · 정리
   - apiGroups: [batch]
     resources: [jobs]

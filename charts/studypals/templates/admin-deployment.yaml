@@ -37,6 +37,13 @@ spec:
               value: {{ required "admin.environment is required" .Values.admin.environment | quote }}
             - name: ADMIN_ACTIONS_ENABLED
               value: {{ .Values.admin.actionsEnabled | toString | quote }}
+            - name: K6_IMAGE
+              value: {{ required "admin.k6Image is required" .Values.admin.k6Image | quote }}
+            - name: K6_SCRIPTS_CONFIGMAP
+              value: studyroom-k6-scripts
+            # 공용 Router를 거치지 않고 같은 네임스페이스의 web Service로 보낸다.
+            - name: LOADTEST_TARGET
+              value: http://studyroom-web:8080
             {{- range $key := list "ADMIN_USERNAME" "ADMIN_PASSWORD" "ADMIN_SESSION_SECRET" }}
             - name: {{ $key }}
               valueFrom:
