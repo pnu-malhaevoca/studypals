@@ -70,7 +70,7 @@ def test_vision_job_uses_vision_script_and_clients() -> None:
     "params",
     [
         {"count": 0},
-        {"count": 401},
+        {"count": 701},
         {"ramp_seconds": -1},
         {"ramp_seconds": 301},
         {"hold_seconds": 5},
