@@ -4,7 +4,11 @@
 """
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
+
+import httpx
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
@@ -14,7 +18,10 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from auth import SESSION_COOKIE_NAME, AuthError, credentials_match, issue_session_token, verify_session_token
 from config import AdminSettings, load_settings
+from kube import kube_from_environment
+from prometheus import PrometheusClient
 from request_log import AccessLogMiddleware
+from status import StatusCollector
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 COOKIE_PATH = "/admin"
@@ -67,10 +74,30 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
-def create_app(settings: AdminSettings | None = None) -> FastAPI:
-    cfg = settings or load_settings()
+def build_status_collector(cfg: AdminSettings) -> StatusCollector:
+    http = httpx.AsyncClient(timeout=cfg.request_timeout_seconds)
+    return StatusCollector(
+        app_env=cfg.app_env,
+        namespace=cfg.namespace,
+        http=http,
+        version_url=cfg.version_url,
+        prometheus=PrometheusClient(cfg.prometheus_url, http) if cfg.prometheus_url else None,
+        kube=kube_from_environment(cfg.namespace, cfg.request_timeout_seconds),
+    )
 
-    application = FastAPI(title="studypals-admin", docs_url=None, redoc_url=None, openapi_url=None)
+
+def create_app(settings: AdminSettings | None = None, collector: StatusCollector | None = None) -> FastAPI:
+    cfg = settings or load_settings()
+    status_collector = collector or build_status_collector(cfg)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+        await status_collector.aclose()
+
+    application = FastAPI(
+        title="studypals-admin", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
+    )
     application.add_middleware(SecurityHeadersMiddleware)
     application.add_middleware(AccessLogMiddleware)
 
@@ -136,6 +163,10 @@ def create_app(settings: AdminSettings | None = None) -> FastAPI:
     @application.get("/admin/api/session")
     async def session(username: str = Depends(require_admin)) -> dict[str, object]:
         return {"username": username, "env": cfg.app_env, "actionsEnabled": cfg.actions_enabled}
+
+    @application.get("/admin/api/status")
+    async def status(_username: str = Depends(require_admin)) -> dict[str, Any]:
+        return await status_collector.snapshot()
 
     @application.get("/admin", include_in_schema=False)
     async def admin_root() -> RedirectResponse:

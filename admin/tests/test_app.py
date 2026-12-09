@@ -26,8 +26,19 @@ def no_login_delay(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(admin_app, "LOGIN_FAILURE_DELAY_SECONDS", 0)
 
 
+class StubCollector:
+    def __init__(self) -> None:
+        self.closed = False
+
+    async def snapshot(self) -> dict[str, object]:
+        return {"env": "dev", "metrics": {"rps": 1.0}, "errors": []}
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
 def make_client(settings: AdminSettings = SETTINGS) -> TestClient:
-    return TestClient(create_app(settings))
+    return TestClient(create_app(settings, StubCollector()))
 
 
 def login(client: TestClient, password: str = "correct-password"):
@@ -119,8 +130,27 @@ def test_unsafe_api_requires_json_content_type() -> None:
     assert res.status_code == 415
 
 
+def test_status_requires_login() -> None:
+    assert make_client().get("/admin/api/status").status_code == 401
+
+
+def test_status_returns_snapshot() -> None:
+    client = make_client()
+    login(client)
+    res = client.get("/admin/api/status")
+    assert res.status_code == 200
+    assert res.json()["metrics"] == {"rps": 1.0}
+
+
+def test_collector_is_closed_on_shutdown() -> None:
+    collector = StubCollector()
+    with TestClient(create_app(SETTINGS, collector)):
+        pass
+    assert collector.closed
+
+
 def make_action_client(settings: AdminSettings) -> TestClient:
-    application = create_app(settings)
+    application = create_app(settings, StubCollector())
 
     @application.post("/admin/api/test-action")
     async def test_action(username: str = Depends(application.state.require_actions_enabled)) -> dict[str, str]:

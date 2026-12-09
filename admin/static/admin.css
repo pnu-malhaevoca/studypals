@@ -68,3 +68,17 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .notice { margin: 0 0 12px; padding: 10px 12px; border-radius: 6px; background: #fff4e5; color: #8a5300; }
 .hint { margin: 12px 0 0; color: var(--muted); font-size: 0.9rem; }
+
+.updated { margin-left: 8px; font-size: 0.8rem; font-weight: 400; color: var(--muted); }
+.tile .goal { font-size: 0.75rem; color: var(--muted); }
+.tile.alert { border-color: var(--danger); background: #fdf1f0; }
+.tile.alert .value { color: var(--danger); }
+.warn { color: #a15c00; font-weight: 600; }
+.mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+
+.errors { margin: 0 0 12px; padding: 10px 12px 10px 28px; border-radius: 6px; background: #fdf1f0; color: var(--danger); font-size: 0.9rem; }
+
+.components { width: 100%; margin-top: 16px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.components th, .components td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+.components th { font-size: 0.8rem; font-weight: 500; color: var(--muted); }
+.components .empty { color: var(--muted); }
