@@ -133,7 +133,10 @@ oc -n team1 apply -f k8s/monitoring/grafana.yaml
 
 - 토큰은 플랫폼 메트릭과 같은 ServiceAccount(`studypals-grafana-platform`)를 쓴다. 그 계정에 dev · prod `cluster-logging-application-view`를 더해서 해당 네임스페이스의 앱 로그만 읽는다 (읽기 전용).
 - TLS는 서비스 CA로 검증한다. 데이터소스는 하나이고, 네임스페이스는 쿼리의 라벨로 고른다.
-- 게이트웨이 접속은 `team1`의 임시 파드에서 확인했다(2026-12-06, HTTP 200). 토큰으로 실제 로그가 읽히는지와 라벨 이름은 적용 후 Grafana Explore에서 확인한다.
+- 게이트웨이 접속은 `team1`의 임시 파드에서 확인했다(2026-12-06, HTTP 200). Grafana 적용 뒤 Explore에서 `{kubernetes_namespace_name="team1-dev"}`로 `team1-dev` 로그가 읽히는 것을 확인했다. 쓸 수 있는 라벨은 `kubernetes_namespace_name` · `kubernetes_pod_name` · `kubernetes_container_name`(`k8s_*` 이름도 같이 있다) · `log_type`이다.
+- **로그 형식:** OpenShift Logging은 앱이 찍은 JSON 한 줄을 `message` **문자열** 안에 넣어 저장한다 (`{"kubernetes":{...},"level":"info","message":"{\"status\":200,...}"}`). 그래서 `| json | status >= 500`만으로는 앱 필드(`status` · `latency_ms` · `trace_id`)가 안 읽힌다. 대시보드는 먼저 `message`를 꺼내 줄로 바꾼 뒤 한 번 더 읽는다: `| json app="message" | line_format "{{.app}}" | json | __error__="" | json app_level="level", app_message="message"`. JSON이 아닌 줄(redis 등)은 `__error__`로 걸러 낸다.
+- **쿼리 접두사는 하나로 통일했다.** 대시보드의 로그 쿼리 11개가 모두 위 접두사를 쓴다. 로그 형식이 바뀌면 `studypals-logs.json`에서 이 접두사를 일괄 교체한다(개수 확인: `grep -o 'json app=' k8s/monitoring/dashboards/studypals-logs.json | wc -l`). 앱의 `level` · `message`는 로그 시스템의 라벨과 이름이 겹치면 Loki가 `level_extracted` 같은 이름으로 바꿔 버려서 필터가 어긋나므로, 접두사 끝에서 `app_level` · `app_message`로 따로 꺼내 쓴다. 로그 패널의 한 줄은 `line_format`으로 `GET /api/rooms → 500 · 40ms · trace ...`처럼 줄여 보이고, ERROR 로그는 `stack_trace`가 있으면 아래에 함께 보인다.
+- **Save & test가 실패하는 것은 정상이다.** 데이터소스 설정 화면의 "Save & test"는 `You don't have permission to access this tenant`로 실패한다. 상태 확인이 네임스페이스를 지정하지 않는 요청을 보내는데, 로그 읽기 권한(`cluster-logging-application-view`)이 `team1-dev` · `team1-prod` 네임스페이스 안으로만 한정되어 있어서다. 네임스페이스 라벨이 있는 실제 쿼리(대시보드 · Explore)는 정상이다. Builder의 라벨 목록 · Label browser도 같은 이유로 비어 있을 수 있어서 Explore에서는 Code 모드로 쿼리를 직접 쓴다.
 - 이미 설치한 환경에 이 변경을 적용하는 순서 (데이터소스는 Grafana 파드가 다시 떠야 읽는다):
   ```bash
   oc apply -f k8s/monitoring/grafana-platform-rbac.yaml

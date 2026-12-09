@@ -128,7 +128,7 @@
             "type": "loki",
             "uid": "studypals-loki"
           },
-          "expr": "sum(count_over_time({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json | status >= 500 [$__range])) or vector(0)",
+          "expr": "sum(count_over_time({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json app=\"message\" | line_format \"{{.app}}\" | json | __error__=\"\" | json app_level=\"level\", app_message=\"message\" | status >= 500 [$__range])) or vector(0)",
           "legendFormat": "",
           "queryType": "instant"
         }
@@ -188,7 +188,7 @@
             "type": "loki",
             "uid": "studypals-loki"
           },
-          "expr": "sum(count_over_time({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json | latency_ms > 500 [$__range])) or vector(0)",
+          "expr": "sum(count_over_time({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json app=\"message\" | line_format \"{{.app}}\" | json | __error__=\"\" | json app_level=\"level\", app_message=\"message\" | latency_ms > 500 [$__range])) or vector(0)",
           "legendFormat": "",
           "queryType": "instant"
         }
@@ -248,7 +248,7 @@
             "type": "loki",
             "uid": "studypals-loki"
           },
-          "expr": "sum(count_over_time({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json | level = \"ERROR\" [$__range])) or vector(0)",
+          "expr": "sum(count_over_time({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json app=\"message\" | line_format \"{{.app}}\" | json | __error__=\"\" | json app_level=\"level\", app_message=\"message\" | app_level = \"ERROR\" [$__range])) or vector(0)",
           "legendFormat": "",
           "queryType": "instant"
         }
@@ -308,7 +308,7 @@
             "type": "loki",
             "uid": "studypals-loki"
           },
-          "expr": "sum(count_over_time({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-vision-.*\"} | json | status >= 500 or latency_ms > 500 [$__range])) or vector(0)",
+          "expr": "sum(count_over_time({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-vision-.*\"} | json app=\"message\" | line_format \"{{.app}}\" | json | __error__=\"\" | json app_level=\"level\", app_message=\"message\" | status >= 500 or latency_ms > 500 [$__range])) or vector(0)",
           "legendFormat": "",
           "queryType": "instant"
         }
@@ -381,7 +381,7 @@
             "type": "loki",
             "uid": "studypals-loki"
           },
-          "expr": "sum(rate({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json | status >= 500 [$__auto])) * 60",
+          "expr": "sum(rate({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json app=\"message\" | line_format \"{{.app}}\" | json | __error__=\"\" | json app_level=\"level\", app_message=\"message\" | status >= 500 [$__auto])) * 60 or vector(0)",
           "legendFormat": "5xx",
           "queryType": "range"
         }
@@ -426,7 +426,7 @@
             "type": "loki",
             "uid": "studypals-loki"
           },
-          "expr": "sum(rate({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json | latency_ms > 500 [$__auto])) * 60",
+          "expr": "sum(rate({${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json app=\"message\" | line_format \"{{.app}}\" | json | __error__=\"\" | json app_level=\"level\", app_message=\"message\" | latency_ms > 500 [$__auto])) * 60 or vector(0)",
           "legendFormat": "500ms 초과",
           "queryType": "range"
         }
@@ -484,7 +484,7 @@
             "type": "loki",
             "uid": "studypals-loki"
           },
-          "expr": "{${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json | status >= 500",
+          "expr": "{${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json app=\"message\" | line_format \"{{.app}}\" | json | __error__=\"\" | json app_level=\"level\", app_message=\"message\" | status >= 500 | line_format \"{{.method}} {{.path}} → {{.status}} · {{.latency_ms}}ms · trace {{.trace_id}}\"",
           "legendFormat": "",
           "queryType": "range",
           "maxLines": 200
@@ -521,7 +521,7 @@
             "type": "loki",
             "uid": "studypals-loki"
           },
-          "expr": "{${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json | latency_ms > 500",
+          "expr": "{${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json app=\"message\" | line_format \"{{.app}}\" | json | __error__=\"\" | json app_level=\"level\", app_message=\"message\" | latency_ms > 500 | line_format \"{{.method}} {{.path}} → {{.status}} · {{.latency_ms}}ms · trace {{.trace_id}}\"",
           "legendFormat": "",
           "queryType": "range",
           "maxLines": 200
@@ -558,7 +558,7 @@
             "type": "loki",
             "uid": "studypals-loki"
           },
-          "expr": "{${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json | level = \"ERROR\"",
+          "expr": "{${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-api-.*\"} | json app=\"message\" | line_format \"{{.app}}\" | json | __error__=\"\" | json app_level=\"level\", app_message=\"message\" | app_level = \"ERROR\" | line_format \"{{.app_level}} {{.logger_name}}: {{.app_message}} · trace {{.trace_id}}{{if .stack_trace}}\\n{{.stack_trace}}{{end}}\"",
           "legendFormat": "",
           "queryType": "range",
           "maxLines": 200
@@ -595,7 +595,7 @@
             "type": "loki",
             "uid": "studypals-loki"
           },
-          "expr": "{${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-vision-.*\"} | json | status >= 500 or latency_ms > 500",
+          "expr": "{${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-vision-.*\"} | json app=\"message\" | line_format \"{{.app}}\" | json | __error__=\"\" | json app_level=\"level\", app_message=\"message\" | status >= 500 or latency_ms > 500 | line_format \"{{.method}} {{.path}} → {{.status}} · {{.latency_ms}}ms · trace {{.trace_id}}\"",
           "legendFormat": "",
           "queryType": "range",
           "maxLines": 200
@@ -645,7 +645,7 @@
             "type": "loki",
             "uid": "studypals-loki"
           },
-          "expr": "{${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-(api|vision)-.*\"} |= \"${trace_id}\" | json | trace_id = \"${trace_id}\"",
+          "expr": "{${ns_label}=\"${env}\", ${pod_label}=~\"studyroom-(api|vision)-.*\"} |= \"${trace_id}\" | json app=\"message\" | line_format \"{{.app}}\" | json | __error__=\"\" | json app_level=\"level\", app_message=\"message\" | trace_id = \"${trace_id}\" | line_format \"{{.app_level}} {{.app_message}} · trace {{.trace_id}}\"",
           "legendFormat": "",
           "queryType": "range",
           "maxLines": 200
