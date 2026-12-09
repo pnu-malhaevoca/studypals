@@ -8,7 +8,7 @@ WORKDIR /app
 COPY --chown=1001:0 requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY --chown=1001:0 config.py auth.py kube.py prometheus.py status.py loadtest.py actions.py pipeline.py request_log.py app.py log_config.json ./
+COPY --chown=1001:0 config.py auth.py kube.py prometheus.py status.py loadtest.py actions.py pipeline.py events.py randomizer.py chat_switch.py request_log.py app.py log_config.json ./
 COPY --chown=1001:0 static/ ./static/
 
 # 파일을 빠뜨리면 파드가 뜨자마자 죽는다 (#73). 빌드 단계에서 모듈을 불러 봐서 PR CI가 먼저 실패하게 한다.

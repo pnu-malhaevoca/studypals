@@ -228,6 +228,14 @@ class ChartTest(unittest.TestCase):
         self.assertEqual(env["APP_ENV"]["value"], "dev")
         self.assertEqual(env["ADMIN_ACTIONS_ENABLED"]["value"], "true")  # dev는 부하 버튼을 켠다
         self.assertNotIn("JWT_SECRET", env)
+        # 앱 Secret에서는 내부 API 토큰 한 키만 받고, 없어도 파드는 뜬다 (#59)
+        app_refs = [e["name"] for e in admin["env"] if e.get("valueFrom", {}).get("secretKeyRef", {}).get("name") == "custom-secret"]
+        self.assertEqual(app_refs, ["INTERNAL_API_TOKEN"])
+        self.assertEqual(
+            env["INTERNAL_API_TOKEN"]["valueFrom"]["secretKeyRef"],
+            {"name": "custom-secret", "key": "INTERNAL_API_TOKEN", "optional": True},
+        )
+        self.assertNotIn("envFrom", admin)
         self.assertRegex(admin["image"], r"/team1/studypals-admin:[0-9a-f]{7,40}$")
         disabled = {entry["name"]: entry.get("value") for entry in container(render("dev", "admin.actionsEnabled=false"), "admin")["env"]}
         self.assertEqual(disabled["ADMIN_ACTIONS_ENABLED"], "false")

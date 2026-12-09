@@ -95,8 +95,9 @@ h3 { font-size: 0.95rem; margin: 20px 0 8px; }
 .tasks { font-size: 0.8rem; color: var(--muted); }
 .ok { color: #1f7a3a; font-weight: 600; }
 .load-form label { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.9rem; color: var(--muted); }
-.load-form input { width: 96px; font: inherit; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; text-align: right; }
+.load-form input[type=number] { width: 96px; font: inherit; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; text-align: right; }
 button.small { padding: 4px 10px; font-size: 0.85rem; margin-right: 6px; }
 button.danger { background: var(--danger); border-color: var(--danger); }
 .result { margin: 12px 0 0; padding: 12px; max-height: 360px; overflow: auto; background: #1d2330; color: #e6e9ef; border-radius: 8px; font-size: 0.8rem; white-space: pre; }
 .error-text { color: var(--danger); font-weight: 600; }
+.targets label { justify-content: flex-start; }

@@ -96,8 +96,32 @@
             <button id="kill-pod" type="button" class="action danger">방 죽이기</button>
           </div>
         </div>
-        <div class="actions">
-          <button type="button" class="action" disabled title="준비 중">무작위</button>
+        <div class="load-forms">
+          <form id="random-form" class="load-form">
+            <h3>무작위</h3>
+            <p class="hint">정해진 시간 동안 고른 버튼을 무작위 순서 · 간격으로 누른다. 부하(접속 폭증)는 따로 켠다</p>
+            <label>실행 시간(초) <input name="durationSeconds" type="number" min="30" max="900" value="300" required></label>
+            <label>최소 간격(초) <input name="minIntervalSeconds" type="number" min="20" max="300" value="30" required></label>
+            <label>최대 간격(초) <input name="maxIntervalSeconds" type="number" min="20" max="300" value="90" required></label>
+            <div class="targets">
+              <label><input type="checkbox" name="randomAction" value="restart" checked> 배포</label>
+              <label><input type="checkbox" name="randomAction" value="kill-pod" checked> 방 죽이기</label>
+            </div>
+            <p id="random-status" class="hint"></p>
+            <div class="actions">
+              <button type="submit" class="action">무작위 시작</button>
+              <button id="random-stop" type="button" class="action danger" hidden>멈추기</button>
+            </div>
+          </form>
+          <div class="action-card">
+            <h3>채팅 전송 방식</h3>
+            <p class="hint">Redis <code>config:chat:transport</code>. 접속한 학생은 다음 하트비트(3초)에 따라 바꾼다</p>
+            <p>지금: <strong id="chat-transport">-</strong></p>
+            <div class="actions">
+              <button type="button" class="action chat-transport" data-transport="websocket">웹소켓</button>
+              <button type="button" class="action chat-transport" data-transport="polling">폴링 (하트비트)</button>
+            </div>
+          </div>
         </div>
         <p id="action-info" class="info" role="status"></p>
         <p id="action-message" class="error" role="alert"></p>
@@ -119,7 +143,11 @@
 
       <section aria-labelledby="events-title">
         <h2 id="events-title">이벤트 기록</h2>
-        <p class="hint">아직 기록이 없어요.</p>
+        <p class="hint">누른 버튼과 그때의 에러율 · 하트비트 p95. admin 파드 메모리에 최근 200개만 남는다 (파드가 다시 뜨면 비워진다)</p>
+        <table class="components">
+          <thead><tr><th>시각</th><th>버튼</th><th>내용</th><th>결과</th><th>에러율</th><th>하트비트 p95</th></tr></thead>
+          <tbody id="events"></tbody>
+        </table>
       </section>
     </main>
   </div>

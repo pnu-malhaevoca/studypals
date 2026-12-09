@@ -110,7 +110,7 @@
   - 연결마다 전송 대기열(상한 200)을 두고 별도 스레드가 보낸다. 느린 클라이언트가 Pub/Sub 구독 스레드를 붙잡아 다른 방 전달을 막지 않게 하고, 못 따라오는 연결은 닫는다
   - 파드가 종료되기 시작하면 연결을 `1012`로 먼저 닫아 클라이언트가 다른 파드로 재연결하게 한다 (nginx의 짧은 연결 수명은 웹소켓에 적용되지 않는다)
   - 클라이언트가 보낸 메시지 `type`은 알려진 값만 지표 태그로 쓴다 (임의 값으로 지표가 늘어나지 않게)
-- [x] **전환 스위치:** Redis `config:chat:transport`(`websocket` / 없으면 `polling`)를 하트비트 응답 `chatTransport`로 내려 클라이언트가 따라간다. 웹소켓이 끊겨 있으면(`wsConnected=false`) 하트비트가 채팅을 다시 실어 보낸다. 연결 중에는 하트비트에 채팅을 싣지 않되, Pub/Sub이 놓친 채팅을 건지도록 보낸 지 5초가 지났는데 못 받은 것만 보강한다. 채팅은 서버가 저장했다는 확인(`ack`)을 받은 뒤에야 입력창을 비운다 값을 바꾸는 API는 관리자 대시보드(5)에서 만든다
+- [x] **전환 스위치:** Redis `config:chat:transport`(`websocket` / 없으면 `polling`)를 하트비트 응답 `chatTransport`로 내려 클라이언트가 따라간다. 웹소켓이 끊겨 있으면(`wsConnected=false`) 하트비트가 채팅을 다시 실어 보낸다. 연결 중에는 하트비트에 채팅을 싣지 않되, Pub/Sub이 놓친 채팅을 건지도록 보낸 지 5초가 지났는데 못 받은 것만 보강한다. 채팅은 서버가 저장했다는 확인(`ack`)을 받은 뒤에야 입력창을 비운다. 값을 바꾸는 API는 관리자 대시보드(5)에서 만든다 → #59: api 내부 API + 대시보드 스위치
 - [x] **웹 클라이언트 · nginx:** `chat-socket.js`(지수 백오프 + 무작위 지연 재연결, 재연결 때 `after`로 이어받기, 연결이 없으면 HTTP 전송으로 폴백), `/api/ws/` location(업그레이드 헤더, 읽기 제한 120초)
 - [x] **지표는 시작할 때 0으로 등록:** 알려진 사유 · 종류 · 전달 방식 조합(채팅 48개 시리즈)을 파드가 뜰 때 0으로 만든다. 처음 쓸 때 만들면 Prometheus `rate()`가 새 시리즈의 첫 증가(0 → 1)를 놓쳐, 파드마다 첫 비정상 끊김이 대시보드에 안 잡힌다 (#48)
 - [x] **연결 지표:** `studypals_room_chat_ws_connections`(현재 연결 수), `_opened_total`, `_closed_total{reason}`(normal · abnormal · server_restart · idle_timeout · left_room · slow_consumer · error), `_session_duration_seconds`, `_handshake_rejected_total{reason}`(disabled · bad_origin · not_in_room · forbidden · not_found · bad_request), `_messages_total{direction,type}`, `_bytes_total{direction}`
@@ -270,6 +270,9 @@
   4. **`[비전 폭증]`**: 다수 클라이언트가 `/vision/detect`를 동시 호출하는 k6 Job 실행
      - #57: `vision.js`. 상한 60명 · 유지 600초. 2026-12-09 dev에서 3명 25초 실행: 판정 66회 모두 200
   5. **`[무작위]`**: 위 액션을 정해진 시간 동안 무작위 순서·간격으로 실행
+     - #59: [배포] · [방 죽이기] 중 고른 것을 30~900초 동안 20~300초 사이 무작위 간격으로 실행, 멈추기 버튼. 거절된 차례는 건너뛰고 이벤트에 남긴다
+  - #59 이벤트 기록: 버튼마다 시각 · 내용 · 성공 여부 · 그때의 에러율 · 하트비트 p95 (admin 메모리, 최근 200개)
+  - #59 채팅 전송 방식 스위치: api 내부 API(`/api/internal/chat-transport`, 내부 토큰 `INTERNAL_API_TOKEN`, nginx가 외부 차단)로 Redis `config:chat:transport` 조회 · 변경 (2.3)
 
 ---
 

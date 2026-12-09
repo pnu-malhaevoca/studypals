@@ -46,6 +46,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/api/auth/signup", "/api/auth/login", "/api/auth/logout").permitAll()
                         .requestMatchers("/api/healthz", "/api/livez", "/api/version", "/actuator/**", "/error").permitAll()
+                        // 관리자 대시보드 전용. 사용자 로그인 대신 컨트롤러가 내부 토큰을 확인한다 (nginx가 외부 접근을 막는다).
+                        .requestMatchers("/api/internal/**").permitAll()
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(exceptions -> exceptions

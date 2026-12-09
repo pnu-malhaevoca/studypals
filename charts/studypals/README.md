@@ -183,6 +183,13 @@ oc apply -n team1-dev -f k8s/secret.yaml
 
 - **이미지:** `team1`의 `studypals-admin` ImageStream (`k8s/buildconfig.yaml`). main 머지 파이프라인이 다른 이미지와 같은 SHA 태그로 빌드하고 `values-dev.yaml`의 `admin.image.tag`도 함께 바꾼다.
 - **권한(Role):** 자기 네임스페이스의 Pod 조회 · 삭제, Pod 로그 조회(k6 결과 요약), Job 생성 · 조회 · 삭제, Deployment 조회 · patch([배포] 롤링 재시작), HPA 조회만. 파드 수 · HPA는 Kubernetes API로 직접 읽고, 앱 지표는 `team1` Prometheus(인증 없음)에서 읽어 thanos-querier 권한은 필요 없다. Secret · ConfigMap 읽기는 없다. Tekton `PipelineRun`은 `team1`에 있어 이 차트(dev 네임스페이스) 밖이므로, 파이프라인 표시용 조회 권한만 `k8s/admin-pipeline-viewer.yaml`로 따로 준다 (`oc apply -n team1 -f k8s/admin-pipeline-viewer.yaml`, 한 번).
+- **채팅 전송 방식 스위치(#59):** admin은 앱 Secret에서 `INTERNAL_API_TOKEN` 한 키만 받는다(`optional`, DB · Redis 비밀번호 · `JWT_SECRET`은 받지 않음). api는 같은 키를 `envFrom`으로 받는다. 환경변수라 키를 넣은 뒤 새로 뜬 파드부터 읽는다. 머지 전에 넣어 두면 새 이미지 배포로 api · admin이 바뀔 때 함께 읽고, 그 뒤에 바꾸면 [배포] 버튼(api)과 admin 재배포가 필요하다.
+
+  ```powershell
+  $tok = -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
+  # Windows PowerShell 5.1은 oc에 JSON 인자를 넘길 때 따옴표를 지우므로 patch 대신 set data를 쓴다
+  oc -n team1-dev set data secret/studyroom-secret "INTERNAL_API_TOKEN=$tok"
+  ```
 - **시연 버튼:** `admin.actionsEnabled`(기본 `false`). dev는 B2 측정 후 켜 두었다(`values-dev.yaml`, 부하는 dev 네임스페이스에만 걸린다). prod는 끈다.
 - **부하 버튼 k6 스크립트:** `files/k6/`(students.js · vision.js · frame.jpg)를 ConfigMap `studyroom-k6-scripts`로 만든다. 이미지는 `admin.k6Image`(`team1/k6:2.4.0`, `k8s/k6-imagestream.yaml`로 미러링).
 - **prod:** dev에서 검증한 admin 이미지 태그가 생기면 `values-prod.yaml`에 태그를 넣고 `admin.enabled: true`로 승격한다.
