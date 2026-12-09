@@ -243,6 +243,7 @@
 
 - [ ] **`admin/` 서비스 구현 및 컨테이너화:**
   - 프론트 + 경량 API 서버 작성, `Containerfile` 생성, Helm 차트에 포함 (`requests`/`limits` 및 `restricted-v2` SCC: `runAsNonRoot`, `drop: ["ALL"]`, `RuntimeDefault` 적용)
+  - #54: FastAPI 서버 + 정적 화면, `Containerfile`(`ubi9/python-312`, `USER 1001`), 관리자 로그인, 버튼 플래그(`ADMIN_ACTIONS_ENABLED`), PR 파이프라인 `admin-test` · `admin-build` 추가. Helm · nginx 프록시 · main 머지 빌드는 #55. [admin/README.md](../admin/README.md)
   - `web/nginx/api-proxy.conf`에 `/admin/` 프록시 경로 추가 (`studyroom-admin` 연결)
   - 일반 사용자와 분리된 관리자 인증 적용
   - 부하·장애 버튼 활성화 플래그(환경변수)로 평소 비활성화 가능하게 구성

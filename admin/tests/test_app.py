@@ -1,0 +1,150 @@
+"""app.py 엔드포인트 테스트."""
+from dataclasses import replace
+
+import pytest
+from fastapi import Depends
+from fastapi.testclient import TestClient
+
+import app as admin_app
+from app import create_app
+from auth import SESSION_COOKIE_NAME
+from config import AdminSettings
+
+SETTINGS = AdminSettings(
+    username="admin",
+    password="correct-password",
+    session_secret="test-only-admin-session-secret-0123456789",
+    session_ttl_seconds=3600,
+    cookie_secure=False,
+    actions_enabled=False,
+    app_env="dev",
+)
+
+
+@pytest.fixture(autouse=True)
+def no_login_delay(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(admin_app, "LOGIN_FAILURE_DELAY_SECONDS", 0)
+
+
+def make_client(settings: AdminSettings = SETTINGS) -> TestClient:
+    return TestClient(create_app(settings))
+
+
+def login(client: TestClient, password: str = "correct-password"):
+    return client.post("/admin/api/login", json={"username": "admin", "password": password})
+
+
+def test_healthz() -> None:
+    res = make_client().get("/admin/healthz")
+    assert res.status_code == 200
+    assert res.json() == {"ok": True}
+
+
+def test_index_is_served_with_security_headers() -> None:
+    res = make_client().get("/admin/")
+    assert res.status_code == 200
+    assert "StudyPals 관리자" in res.text
+    assert res.headers["x-frame-options"] == "DENY"
+    assert "frame-ancestors 'none'" in res.headers["content-security-policy"]
+    assert res.headers["cache-control"] == "no-store"
+
+
+def test_admin_without_slash_redirects() -> None:
+    res = make_client().get("/admin", follow_redirects=False)
+    assert res.status_code == 308
+    assert res.headers["location"] == "/admin/"
+
+
+def test_static_files_are_served() -> None:
+    client = make_client()
+    assert client.get("/admin/static/admin.js").status_code == 200
+    assert client.get("/admin/static/admin.css").status_code == 200
+
+
+def test_session_requires_login() -> None:
+    res = make_client().get("/admin/api/session")
+    assert res.status_code == 401
+
+
+def test_login_sets_strict_http_only_cookie_and_opens_session() -> None:
+    client = make_client()
+    res = login(client)
+    assert res.status_code == 200
+    cookie = res.headers["set-cookie"]
+    assert cookie.startswith(f"{SESSION_COOKIE_NAME}=")
+    assert "HttpOnly" in cookie
+    assert "SameSite=strict" in cookie
+    assert "Path=/admin" in cookie
+
+    session = client.get("/admin/api/session")
+    assert session.status_code == 200
+    assert session.json() == {"username": "admin", "env": "dev", "actionsEnabled": False}
+
+
+def test_secure_cookie_when_enabled() -> None:
+    res = login(make_client(replace(SETTINGS, cookie_secure=True)))
+    assert "Secure" in res.headers["set-cookie"]
+
+
+def test_wrong_password_is_rejected() -> None:
+    client = make_client()
+    res = login(client, password="wrong")
+    assert res.status_code == 401
+    assert "set-cookie" not in res.headers
+    assert client.get("/admin/api/session").status_code == 401
+
+
+def test_user_service_cookie_is_not_accepted() -> None:
+    client = make_client()
+    client.cookies.set("sid", "anything")
+    client.cookies.set(SESSION_COOKIE_NAME, "not-a-token")
+    assert client.get("/admin/api/session").status_code == 401
+
+
+def test_logout_clears_cookie() -> None:
+    client = make_client()
+    login(client)
+    res = client.post("/admin/api/logout", json={})
+    assert res.status_code == 200
+    assert client.get("/admin/api/session").status_code == 401
+
+
+def test_unsafe_api_requires_json_content_type() -> None:
+    client = make_client()
+    res = client.post(
+        "/admin/api/login",
+        content="username=admin&password=correct-password",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert res.status_code == 415
+
+
+def make_action_client(settings: AdminSettings) -> TestClient:
+    application = create_app(settings)
+
+    @application.post("/admin/api/test-action")
+    async def test_action(username: str = Depends(application.state.require_actions_enabled)) -> dict[str, str]:
+        return {"by": username}
+
+    return TestClient(application)
+
+
+def test_action_requires_login() -> None:
+    client = make_action_client(replace(SETTINGS, actions_enabled=True))
+    assert client.post("/admin/api/test-action", json={}).status_code == 401
+
+
+def test_action_rejected_when_flag_off() -> None:
+    client = make_action_client(SETTINGS)
+    login(client)
+    res = client.post("/admin/api/test-action", json={})
+    assert res.status_code == 403
+    assert "ADMIN_ACTIONS_ENABLED" in res.json()["error"]
+
+
+def test_action_allowed_when_flag_on() -> None:
+    client = make_action_client(replace(SETTINGS, actions_enabled=True))
+    login(client)
+    res = client.post("/admin/api/test-action", json={})
+    assert res.status_code == 200
+    assert res.json() == {"by": "admin"}
