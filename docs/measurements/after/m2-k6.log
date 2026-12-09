@@ -1,0 +1,33 @@
+time="2026-12-09T12:57:50Z" level=info msg="가상 학생 230명, 방 29개, 늘리기 120초, 유지 780초, 대상 http://studyroom-web:8080" source=console
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 64474   71.259283/s
+    checks_succeeded...: 100.00% 64474 out of 64474
+    checks_failed......: 0.00%   0 out of 64474
+
+    ✓ 하트비트 200
+
+    CUSTOM
+    heartbeat_gap_ms...............: avg=3s      p(50)=3s      p(95)=3.01s   max=4.06s
+    heartbeat_gap_over_15s.........: 0      0/s
+
+    HTTP
+    http_req_duration..............: avg=12.82ms p(50)=10.64ms p(95)=20.18ms max=1.02s
+      { expected_response:true }...: avg=12.82ms p(50)=10.64ms p(95)=20.18ms max=1.02s
+    http_req_failed................: 0.00%  0 out of 64734
+    http_reqs......................: 64734  71.546646/s
+
+    EXECUTION
+    iteration_duration.............: avg=3s      p(50)=3s      p(95)=3s      max=3.7s 
+    iterations.....................: 64474  71.259283/s
+    vus............................: 65     min=0          max=230
+    vus_max........................: 230    min=230        max=230
+
+    NETWORK
+    data_received..................: 127 MB 140 kB/s
+    data_sent......................: 28 MB  31 kB/s
+
+
+
