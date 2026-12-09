@@ -249,7 +249,7 @@ class ChartTest(unittest.TestCase):
         expected = {("", "pods", verb) for verb in ("get", "list", "watch", "delete")}
         expected |= {("", "pods/log", "get")}
         expected |= {("batch", "jobs", verb) for verb in ("get", "list", "watch", "create", "delete")}
-        expected |= {("apps", "deployments", verb) for verb in ("get", "list", "watch")}
+        expected |= {("apps", "deployments", verb) for verb in ("get", "list", "watch", "patch")}
         expected |= {("autoscaling", "horizontalpodautoscalers", verb) for verb in ("get", "list", "watch")}
         self.assertEqual(granted, expected)
         binding = objects[("RoleBinding", "studyroom-admin")]
