@@ -409,3 +409,15 @@ def test_chat_transport_change_requires_actions_flag() -> None:
     assert client.get("/admin/api/chat-transport").status_code == 200
     assert client.put("/admin/api/chat-transport", json={"transport": "websocket"}).status_code == 403
     assert chat.transport == "polling"
+
+
+def test_static_files_are_revalidated_every_time() -> None:
+    client = make_client()
+    res = client.get("/admin/static/admin.js")
+    assert res.status_code == 200
+    assert res.headers["cache-control"] == "no-cache"
+    # 바뀌지 않았으면 본문 없이 304 (매번 확인해도 부담이 적다)
+    again = client.get("/admin/static/admin.js", headers={"if-none-match": res.headers["etag"]})
+    assert again.status_code == 304
+    assert again.headers["cache-control"] == "no-cache"
+    assert make_client().get("/admin/").headers["cache-control"] == "no-store"
