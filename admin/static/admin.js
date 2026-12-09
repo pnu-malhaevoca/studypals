@@ -11,14 +11,28 @@ const loginForm = document.getElementById("login-form");
 const loginError = document.getElementById("login-error");
 
 let refreshTimer = null;
+let actionsEnabled = false;
 
-async function postJson(path, body) {
+const LOAD_STATES = {
+  running: "실행 중",
+  stopping: "멈추는 중",
+  succeeded: "끝남",
+  stopped: "시간 초과로 멈춤",
+  failed: "실패",
+};
+
+async function postJson(path, body, method = "POST") {
   return fetch(path, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
     credentials: "same-origin",
     body: JSON.stringify(body),
   });
+}
+
+async function errorMessage(res, fallback) {
+  const data = await res.json().catch(() => ({}));
+  return data.error || fallback;
 }
 
 function setText(id, text) {
@@ -122,6 +136,111 @@ function renderStatus(status) {
   errors.hidden = status.errors.length === 0;
 }
 
+function renderLoadtests(items) {
+  const body = document.getElementById("loadtests");
+  body.replaceChildren();
+  if (items.length === 0) {
+    const row = document.createElement("tr");
+    const td = cell("아직 실행한 부하가 없어요", "empty");
+    td.colSpan = 6;
+    row.append(td);
+    body.append(row);
+  }
+  for (const job of items) {
+    const row = document.createElement("tr");
+    const running = job.state === "running";
+    const buttons = document.createElement("td");
+    const result = document.createElement("button");
+    result.type = "button";
+    result.className = "secondary small";
+    result.textContent = "결과";
+    result.addEventListener("click", () => showResult(job.name));
+    buttons.append(result);
+    if (running) {
+      const stop = document.createElement("button");
+      stop.type = "button";
+      stop.className = "danger small";
+      stop.textContent = "멈추기";
+      stop.addEventListener("click", () => stopLoadtest(job.name, stop));
+      buttons.append(stop);
+    }
+    row.append(
+      cell(job.label ?? job.kind ?? "-"),
+      cell(job.count ?? "-"),
+      cell(job.rampSeconds !== null && job.holdSeconds !== null ? `${job.rampSeconds}+${job.holdSeconds}초` : "-"),
+      cell(formatTime(job.createdAt)),
+      cell(LOAD_STATES[job.state] ?? job.state, running ? "warn" : ""),
+      buttons,
+    );
+    body.append(row);
+  }
+  // 부하가 도는 동안에는 새 부하를 시작할 수 없다 (서버도 409로 막는다).
+  const busy = items.some((job) => job.state === "running" || job.state === "stopping");
+  for (const button of document.querySelectorAll(".load-form button")) {
+    button.disabled = !actionsEnabled || busy;
+    button.title = !actionsEnabled ? "ADMIN_ACTIONS_ENABLED가 꺼져 있어요" : busy ? "실행 중인 부하가 끝나면 누를 수 있어요" : "";
+  }
+}
+
+async function refreshLoadtests() {
+  try {
+    const res = await fetch("/admin/api/loadtests", { credentials: "same-origin" });
+    if (res.ok) {
+      renderLoadtests((await res.json()).items);
+    } else if (res.status !== 401) {
+      document.getElementById("loadtests").replaceChildren();
+      setText("action-message", await errorMessage(res, "부하 목록을 불러오지 못했어요"));
+      for (const button of document.querySelectorAll(".load-form button")) button.disabled = true;
+    }
+  } catch {
+    // 상태 영역이 이미 연결 실패를 보여 준다
+  }
+}
+
+async function startLoadtest(form) {
+  const button = form.querySelector("button");
+  const label = form.querySelector("h3").textContent;
+  const body = {
+    count: Number(form.count.value),
+    rampSeconds: Number(form.rampSeconds.value),
+    holdSeconds: Number(form.holdSeconds.value),
+  };
+  if (!confirm(`${label}: ${body.count}명, ${body.rampSeconds}초 동안 늘리고 ${body.holdSeconds}초 유지할까요?`)) return;
+  button.disabled = true;
+  setText("action-message", "");
+  try {
+    const res = await postJson(`/admin/api/loadtests/${form.dataset.kind}`, body);
+    if (!res.ok) setText("action-message", await errorMessage(res, `${label}을(를) 시작하지 못했어요`));
+  } catch {
+    setText("action-message", "서버에 연결하지 못했어요");
+  }
+  await refreshLoadtests();
+}
+
+async function stopLoadtest(name, button) {
+  if (!confirm("이 부하를 멈출까요?")) return;
+  button.disabled = true;
+  try {
+    const res = await postJson(`/admin/api/loadtests/${encodeURIComponent(name)}`, {}, "DELETE");
+    if (!res.ok) setText("action-message", await errorMessage(res, "멈추지 못했어요"));
+  } catch {
+    setText("action-message", "서버에 연결하지 못했어요");
+  }
+  await refreshLoadtests();
+}
+
+async function showResult(name) {
+  const pre = document.getElementById("loadtest-result");
+  pre.hidden = false;
+  pre.textContent = "불러오는 중...";
+  try {
+    const res = await fetch(`/admin/api/loadtests/${encodeURIComponent(name)}/result`, { credentials: "same-origin" });
+    pre.textContent = res.ok ? (await res.json()).log || "아직 출력이 없어요" : await errorMessage(res, "결과를 불러오지 못했어요");
+  } catch {
+    pre.textContent = "서버에 연결하지 못했어요";
+  }
+}
+
 async function refreshStatus() {
   try {
     const res = await fetch("/admin/api/status", { credentials: "same-origin" });
@@ -135,11 +254,16 @@ async function refreshStatus() {
   }
 }
 
+function refreshAll() {
+  refreshStatus();
+  refreshLoadtests();
+}
+
 function startRefresh() {
   stopRefresh();
-  refreshStatus();
+  refreshAll();
   refreshTimer = setInterval(() => {
-    if (!document.hidden) refreshStatus();
+    if (!document.hidden) refreshAll();
   }, REFRESH_MS);
 }
 
@@ -159,6 +283,7 @@ function showLogin(message = "") {
 function showDashboard(session) {
   setText("env", session.env);
   setText("username", session.username);
+  actionsEnabled = session.actionsEnabled;
   document.getElementById("actions-off").hidden = session.actionsEnabled;
   loginView.hidden = true;
   dashboardView.hidden = false;
@@ -208,7 +333,14 @@ document.getElementById("logout").addEventListener("click", async () => {
 });
 
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && refreshTimer !== null) refreshStatus();
+  if (!document.hidden && refreshTimer !== null) refreshAll();
 });
+
+for (const form of document.querySelectorAll(".load-form")) {
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    startLoadtest(form);
+  });
+}
 
 loadSession();
