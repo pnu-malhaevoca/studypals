@@ -246,22 +246,23 @@
 
 ## 5. 관리자 대시보드 (`admin`) 구현 (`S2-8`, `S3-6`) — 팀원A
 
-- [ ] **`admin/` 서비스 구현 및 컨테이너화:**
+- [x] **`admin/` 서비스 구현 및 컨테이너화:**
   - 프론트 + 경량 API 서버 작성, `Containerfile` 생성, Helm 차트에 포함 (`requests`/`limits` 및 `restricted-v2` SCC: `runAsNonRoot`, `drop: ["ALL"]`, `RuntimeDefault` 적용)
   - #54: FastAPI 서버 + 정적 화면, `Containerfile`(`ubi9/python-312`, `USER 1001`), 관리자 로그인, 버튼 플래그(`ADMIN_ACTIONS_ENABLED`), PR 파이프라인 `admin-test` · `admin-build` 추가. [admin/README.md](../admin/README.md)
   - #55: Helm `admin`(dev만 켬, Service는 항상), 전용 Secret `studyroom-admin-secret`, nginx `/admin/` 프록시, main 머지 파이프라인이 admin 이미지도 같은 SHA로 빌드 · 태그 갱신
   - `web/nginx/api-proxy.conf`에 `/admin/` 프록시 경로 추가 (`studyroom-admin` 연결)
   - 일반 사용자와 분리된 관리자 인증 적용
   - 부하·장애 버튼 활성화 플래그(환경변수)로 평소 비활성화 가능하게 구성
-- [ ] **RBAC 최소 권한 설정:** `admin` 전용 ServiceAccount에 자기 네임스페이스 내 Pod 조회·삭제, Job 생성·조회, Deployment 조회, (CI 구축 시) `PipelineRun` 생성 권한만 부여
+- [x] **RBAC 최소 권한 설정:** `admin` 전용 ServiceAccount에 자기 네임스페이스 내 Pod 조회·삭제, Job 생성·조회, Deployment 조회, (CI 구축 시) `PipelineRun` 생성 권한만 부여
   - #55: Role `studyroom-admin`(Pod 조회 · 삭제, Job 생성 · 조회 · 삭제, Deployment · HPA 조회). #58에서 Deployment patch 추가, `team1` PipelineRun · TaskRun 조회는 `k8s/admin-pipeline-viewer.yaml`로 따로
-- [ ] **대시보드 화면 구현:**
+- [x] **대시보드 화면 구현:**
   - 상단: 환경(`dev`/`prod`), 현재 버전(`/api/version`), 마지막 배포 시각
   - 지표: 동시 접속자, RPS, p95, 에러율, 파드 수(`api`·`web`·`vision`)·HPA 목표치, 배포 진행 상태
   - 하단: 이벤트 기록(누른 버튼, 시각, 실행 중 에러율·p95)
   - #56: 상단(환경 · 버전 · 마지막 배포 · 배포 상태)과 지표(동시 접속자 · RPS · 하트비트 p95 · 5xx 에러율 · 웹소켓 연결 · 비정상 끊김), 서비스별 파드 · HPA · CPU · 이미지 · 배포 진행. 지표는 `team1` Prometheus(Grafana와 같은 쿼리), 파드 · HPA는 Kubernetes API. 이벤트 기록은 #59
-- [ ] **Sprint 2 MVP 최소판 (`S2-8`, ~12/4):** 현재 버전·파드 수 표시 + **`[접속 폭증]`** 버튼 우선 구현
-- [ ] **5개 시연 버튼 구현 (`S3-6`):**
+- [x] **Sprint 2 MVP 최소판 (`S2-8`, ~12/4):** 현재 버전·파드 수 표시 + **`[접속 폭증]`** 버튼 우선 구현
+  - 2026-12-09 #56 · #57 머지로 완료 (일정보다 늦음). dev Route `/admin/`, prod는 `admin.enabled: false`
+- [x] **5개 시연 버튼 구현 (`S3-6`):** 2026-12-09 #58 · #59 머지로 완료. M1~M6 측정에 그대로 썼다 ([MEASUREMENTS.md](MEASUREMENTS.md))
   1. **`[접속 폭증]`**: k6 Job 실행 (가상 학생 수·시간 상한 적용, 공용 Router 우회해 `studyroom-web` Service 직접 요청)
      - #57: `charts/studypals/files/k6/students.js`. 상한 700명(#66, B2 약 325명의 2배) · 유지 900초, 한 번에 부하 하나, 결과 요약을 화면에서 본다. 2026-12-09 dev에서 4명 40초 실행: 하트비트 46회 모두 200, 간격 3초, 15초 끊김 0
   2. **`[배포]`**: Tekton `PipelineRun` 트리거 (짧은 시연용 롤링 업데이트 재시작 모드 포함. CI 미구축 시 재시작 모드만 사용)
