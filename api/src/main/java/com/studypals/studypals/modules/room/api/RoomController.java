@@ -42,8 +42,7 @@ public class RoomController {
     // 5초마다 폴링되므로 회원 엔티티를 조회하는 @LoginMember 대신 토큰의 회원 id만 쓴다.
     @GetMapping
     public ResponseEntity<RoomListResponse> listRooms(@AuthenticationPrincipal final MemberDetails memberDetails) {
-        // M6 측정용 잘못된 버전: 방 목록 조회를 항상 실패시킨다. 측정 후 git revert로 되돌린다.
-        throw new IllegalStateException("M6 측정용 잘못된 버전");
+        return ResponseEntity.ok(roomQueryService.listRooms(memberDetails.memberId()));
     }
 
     @PostMapping
