@@ -5,7 +5,7 @@ web:
   replicas: 2
 api:
   image:
-    tag: "d36af29"
+    tag: "a7d097e"  # M6 재측정용 잘못된 버전 (방 목록 500). 측정 후 git revert
   gitSha: ""
   autoscaling:
     minReplicas: 2
