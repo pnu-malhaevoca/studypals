@@ -1,6 +1,6 @@
 # 측정 원본 기록
 
-`PRD.md` 2.4절(Before)과 3장(After)에 적은 수치의 원본이다. 측정 당시 실행 결과를 그대로 옮겼다 (2026-12-09).
+`PRD.md` 2.4절(Before)과 3장(After)에 적은 수치의 원본이다. 측정 당시 실행 결과를 그대로 옮겼다 (2026-12-09, M6는 2026-12-10). 요약은 [MEASUREMENTS.md](../MEASUREMENTS.md).
 클러스터 주소 · 계정 · 세션 쿠키는 넣지 않았다. 로그의 `studyroom-web:8080`은 클러스터 안 Service 이름이다.
 
 ## before/ — 중간 과제 원본 스택 (`team1` 네임스페이스, 측정 후 삭제)
@@ -21,6 +21,7 @@
 | `m3b-k6.log`, `m3b-timeline.tsv` | M3 · M4 (배포) 2차 | api 2개에서 시작 (PRD 표에 쓴 값) |
 | `m4-k6.log`, `m4-timeline.tsv` | M4 (파드 장애) | 230명 부하 중 [방 죽이기] |
 | `m5-k6.log`, `m5-timeline.tsv` | M5 피크 응답 | 650명 |
+| `m6-timeline.tsv` | M6 복구 시간 | 잘못된 버전(#84) 머지부터 알림 · revert(#86) · 복구까지 시각 (KST) |
 
 `*-timeline.tsv` 열: 시작부터 초, UTC 시각, api 준비/원하는 수, HPA 현재(최소-최대), HPA CPU %, 서버 하트비트 p95(ms), 5xx 비율(%), (M2만) 배포 진행 여부.
 서버 하트비트 p95와 5xx 비율은 관리자 대시보드가 Prometheus에서 읽는 1분 값이다.

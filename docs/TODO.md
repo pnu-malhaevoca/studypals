@@ -157,6 +157,7 @@
 - [x] **CI 없이 동작 확인:** BuildConfig(`oc start-build`)로 이미지를 빌드하고 `values-dev.yaml` 태그를 직접 커밋 → ArgoCD가 `dev`에 자동 반영되는지 확인 (필수 요건 단독 충족). 2026-12-01 #20 `85f3b7e` 배포, `/api/version` 응답 확인. prod 수동 승격(#23)도 확인
 - [ ] **자동 승격 파이프라인 (`S3-8`):** `dev` 배포 후 `/api/healthz`, `/api/version` 스모크 테스트 통과 시 `values-prod.yaml` 태그를 자동 승격
 - [ ] **롤백 검증 (`M6`):** 의도적 에러 버전 배포 → `git revert` 커밋 → 3분 이내 원복 확인 (Flyway 마이그레이션 실패 시 PostgreSQL 트랜잭션 롤백 동작 포함)
+  - 2026-12-10 에러 버전(#84, 방 목록 500) → 알림 → revert(#86): revert 머지부터 복구까지 3분 58초, 알림부터 7분 33초로 3분 넘음. 이미지 재빌드가 원인이라 이미지 태그만 되돌리는 롤백을 재 볼 것. Flyway 실패 시나리오는 남음 (`PRD.md` 3장 M6)
   - 2026-12-01 정상 버전 간 `git revert` 롤백 절차는 #21로 확인 (머지 → 완료 약 2분 25초, webhook 연결 전). webhook 연결 후 #25 롤백은 머지 → 완료 1분 0초 ([argocd/README.md](../argocd/README.md)). 에러 버전 · 알림 포함 시나리오는 남음
 
 ### 3.3 CI 파이프라인 구축 (`S2-5`) — 팀원B · 가산점
@@ -231,6 +232,7 @@
 - [x] **알림 설정 (`M6`):** `5xx` 에러율 임계치 초과 시 1분 이내 알림 발송 (Slack/웹훅 등) 확인
   - api 5xx 비율 1% 초과가 30초 이어지면 알림(규칙 평가 15초 간격). Alertmanager → Gmail SMTP 메일, 본문에 Grafana 알림 · 대시보드 · 무음 링크
   - 2026-12-02 테스트 알림: Alertmanager 발송 후 같은 분 안에 메일 도착. 5xx 발생부터 메일 도착까지 전체 구간은 6장 After 측정 때 잰다
+  - 2026-12-10 M6: 5xx 기준 초과 30초 뒤 firing, 메일 같은 분 도착. 고장 시작부터 1분 26초
 
 ### 4.3 LokiStack 로그 연동 (`S3-5`) — 팀원C
 - [ ] **로그 수집 확인:** LokiStack에서 `studyroom-api`, `studyroom-vision` JSON 로그 조회 확인
@@ -285,8 +287,8 @@
   - `M3` 부하 중 배포 실패율: 1% 미만 → 2026-12-09 dev 230명 [배포] 중 0.008% ✅
   - `M4` 공부시간 끊김: 15초 공백 0명 → [배포] · [방 죽이기] 모두 0회 ✅
   - `M5` 피크 p95 응답 시간: B2 한계 2배 접속자에서 500ms 이하 → 650명에서 12~26ms ✅ (상세는 `PRD.md` 3장)
-  - `M6` 복구 시간(MTTR): 알림 1분 이내, `git revert` 복구 3분 이내
-- [ ] **Before / After 비교표 작성:** `PRD.md` 및 발표 자료에 실측 수치 반영 (`PRD.md` 3장 M1 · M2 · M3 · M4 · M5 반영, M6와 발표 자료 남음)
+  - `M6` 복구 시간(MTTR): 알림 1분 이내, `git revert` 복구 3분 이내 → 2026-12-10 고장부터 알림 1분 26초, 알림부터 복구 7분 33초 ⚠️ (revert가 이미지를 다시 빌드해 3분 넘음)
+- [ ] **Before / After 비교표 작성:** `PRD.md` 및 발표 자료에 실측 수치 반영 (`PRD.md` 3장 M1~M6 반영, 요약은 [MEASUREMENTS.md](MEASUREMENTS.md). 발표 자료 남음)
 - [ ] **DoD 최종 점검:** 모든 컨테이너 `requests`/`limits`, `restricted-v2` SCC, ConfigMap/Secret 분리, `README.md`·`PRD.md` 최신화 확인
 - [ ] **Showcase 시연 리허설:** `PRD.md` 11장의 "기말 전날 밤 11시" 7단계 시나리오 리허설
 
