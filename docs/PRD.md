@@ -486,12 +486,12 @@ flowchart LR
 | S3-1 | 좌석 처리 Redis 분산 락 · 무상태 API | **완료** | 전역 Lock 제거. 동시 입실 테스트에서 중복 좌석 0건, `api` 2개 이상으로 동작 | 11 · 12 | 3 |
 | S3-2 | 무중단 종료 검증 | **진행** | 코드/프로브(`graceful shutdown`, `preStop`) 반영 완료. 부하 중 롤링 업데이트 실패율 1% 미만(M3), 공백 0명(M4) 실측 | 03 · 11 | 3 |
 | S3-3 | `api` HPA (`2~8`) | **진행** (차트 반영 #35, 클러스터 확인 남음) | 접속 폭증 때 `api`가 최대 8파드까지 늘고, 부하가 끝나면 줄어든다 | 12 | 3 |
-| S3-4 | 메트릭 · 대시보드 · 알림 | **완료** (#38) | `team1` COO Prometheus · Grafana에서 M3 · M5 · DB 커넥션 · HPA 실시간 확인, 5xx 알림 메일 1분 내 도착(Alertmanager → 메일 구간 확인, 전체 구간은 S3-9). Redis 연결 수는 범위 밖 | 07 | 3 |
+| S3-4 | 메트릭 · 대시보드 · 알림 | **완료** (#38) | `team1` COO Prometheus · Grafana에서 M3 · M5 · DB 커넥션 · HPA 실시간 확인, 5xx 알림 메일 1분 내 도착(Alertmanager → 메일 구간 확인, 2026-12-10 M6에서 5xx 기준 초과 30초 뒤 알림 · 같은 분 메일 확인). Redis 연결 수는 범위 밖 | 07 | 3 |
 | S3-5 | 구조화된 로그 | **진행** | `api` · `vision` JSON 한 줄 로그 적용 완료. LokiStack에서 5xx와 느린 요청 필터 | 08 | 3 |
 | S3-6 | 나머지 버튼 | 예정 | [배포] · [방 죽이기] · [무작위] 동작, 이벤트 기록 | 대시보드 | 3 |
 | S3-7 | `vision` 컨테이너 · HPA · 버튼 | **진행** | `vision` 서비스 및 HPA(1~4) 완료. [비전 폭증] 버튼 연동 및 부하 시연 | 01 · 12 | 3 |
-| S3-8 | prod 자동 승격 · 롤백 | 진행 중 (수동 승격 #23 · revert 롤백 #21 확인, 자동 승격 남음) | dev 스모크 테스트 통과 시 prod 반영(M1 10분 이내), revert로 3분 안에 복구(M6) | 06 | 3 |
-| S3-9 | After 측정 · Showcase | 예정 | B1~B4와 같은 시나리오로 M1~M6 측정, Before / After 표 작성 | 측정 | 3 |
+| S3-8 | prod 자동 승격 · 롤백 | 진행 중 (수동 승격 #23 · revert 롤백 #21 확인, 에러 버전 태그 롤백 #91로 알림부터 2분 4초 복구 확인, 자동 승격 남음) | dev 스모크 테스트 통과 시 prod 반영(M1 10분 이내), revert로 3분 안에 복구(M6) | 06 | 3 |
+| S3-9 | After 측정 · Showcase | 진행 중 (M1~M6 측정 · Before / After 표 완료 [MEASUREMENTS.md](MEASUREMENTS.md), 발표 자료 · 리허설 남음) | B1~B4와 같은 시나리오로 M1~M6 측정, Before / After 표 작성 | 측정 | 3 |
 | P3 | 여유가 있을 때 | — | `NetworkPolicy`, PostgreSQL·Redis 백업 CronJob, 졸음(`DROWSY`) 판정, WebRTC P2P 캠, 정적 파일 해시 캐시 | 10 · 11 | — |
 
 ---
