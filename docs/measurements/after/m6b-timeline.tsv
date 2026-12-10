@@ -12,4 +12,5 @@ time_kst	event	source
 16:33:59	#91 머지	GitHub
 16:34:09	dev api 이미지 d36af29로 변경	oc get deploy
 16:34:57	정상 버전 롤아웃 완료 (복구)	oc rollout status
-16:35:37	알림 해제	Prometheus alerts
+16:35:38	알림 해제 (RESOLVED 메일 종료 시각)	Alertmanager 메일
+16:36	RESOLVED 메일 도착	Gmail
