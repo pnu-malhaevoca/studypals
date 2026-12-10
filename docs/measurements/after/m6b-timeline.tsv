@@ -1,0 +1,15 @@
+# M6 재측정: 이미지 태그만 바꿔 배포 · 되돌리기 (2026-12-10, team1-dev). 시각은 KST. 출처: GitHub 머지 시각, oc 롤아웃 감시, Prometheus ALERTS · 5xx 비율 이력(5초 간격), 알림 메일
+time_kst	event	source
+16:31:25	#89 머지 (dev api 태그 d36af29 → a7d097e, 방 목록 500 이미지)	GitHub
+16:31:38	dev api 이미지 a7d097e로 변경 (Argo CD 동기화, 빌드 없음)	oc get deploy
+16:32:25	5xx 비율 13%, 알림 pending	Prometheus query_range
+16:32:28	잘못된 버전 롤아웃 완료 (고장 시작)	oc rollout status
+16:32:53	알림 firing (메일 본문 시작 시각)	Alertmanager 메일
+16:33	알림 메일 도착 (Gmail, 분 단위)	Gmail
+16:33:08	revert PR #91 생성	GitHub
+16:33:35	#91 승인	GitHub
+16:33:43	#91 PR 검사 끝 (코드 변경 없어 테스트 건너뜀)	gh pr checks
+16:33:59	#91 머지	GitHub
+16:34:09	dev api 이미지 d36af29로 변경	oc get deploy
+16:34:57	정상 버전 롤아웃 완료 (복구)	oc rollout status
+16:35:37	알림 해제	Prometheus alerts
