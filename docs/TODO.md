@@ -115,7 +115,8 @@
 - [x] **지표는 시작할 때 0으로 등록:** 알려진 사유 · 종류 · 전달 방식 조합(채팅 48개 시리즈)을 파드가 뜰 때 0으로 만든다. 처음 쓸 때 만들면 Prometheus `rate()`가 새 시리즈의 첫 증가(0 → 1)를 놓쳐, 파드마다 첫 비정상 끊김이 대시보드에 안 잡힌다 (#48)
 - [x] **연결 지표:** `studypals_room_chat_ws_connections`(현재 연결 수), `_opened_total`, `_closed_total{reason}`(normal · abnormal · server_restart · idle_timeout · left_room · slow_consumer · error), `_session_duration_seconds`, `_handshake_rejected_total{reason}`(disabled · bad_origin · not_in_room · forbidden · not_found · bad_request), `_messages_total{direction,type}`, `_bytes_total{direction}`
 - [x] **로컬 검증:** 두 계정으로 웹소켓 채팅 · HTTP 전송 수신 · 재연결 이어받기, 프록시 재시작으로 연결을 끊었을 때 자동 재연결과 놓친 채팅 이어받기, SIGTERM 때 `1012` 종료, nginx 경유 38초 유휴 후에도 유지 확인
-- [ ] **남은 확인 (머지 후 dev):** OpenShift Route의 웹소켓 유휴 타임아웃. 스위치를 켠 채 방에 5~10분 앉아 연결이 유지되는지, `studypals_room_chat_ws_closed_total{reason="abnormal"}`가 늘지 않는지 본다. 끊기면 `charts/studypals/templates/route.yaml`에 `haproxy.router.openshift.io/timeout-tunnel` annotation을 추가한다 (`oc annotate`로 바꾸면 Argo CD가 되돌린다)
+- [x] **남은 확인 (머지 후 dev):** OpenShift Route의 웹소켓 유휴 타임아웃. 스위치를 켠 채 방에 5~10분 앉아 연결이 유지되는지, `studypals_room_chat_ws_closed_total{reason="abnormal"}`가 늘지 않는지 본다. 끊기면 `charts/studypals/templates/route.yaml`에 `haproxy.router.openshift.io/timeout-tunnel` annotation을 추가한다 (`oc annotate`로 바꾸면 Argo CD가 되돌린다)
+  - 결과(2026-12-09, #59 스위치로 웹소켓 전환): 한 연결이 8분 15초 동안 끊기지 않았다(12:37:04~12:45:19, 방을 나가 `left_room`으로 정상 종료). 25초 ping이 연결을 살려 두어 Route 유휴 타임아웃 문제는 없고 annotation은 추가하지 않는다. 그날 비정상 종료(`abnormal` · `idle_timeout` · `error`) 0건, 채팅은 웹소켓으로만 오갔다(보냄 · 전달 각 2건 → 4건, HTTP 0건)
 - [x] **Grafana 패널 (#48):** 연결 · 메시지 · 네트워크 · 메모리 패널은 "studypals 채팅 · 웹소켓" 대시보드(`k8s/monitoring/dashboards/studypals-chat.json`)로 만들었다 (4.2)
 - [ ] **남은 작업:** 방 삭제 시 연결 닫기(#41 머지 후 `deleteRoom`에서 `closeRoom` 호출), k6 시나리오에 웹소켓 추가, 폴링 / 웹소켓 Before / After 측정(스위치를 바꿔 같은 코드로 비교)
 
@@ -279,13 +280,13 @@
 ## 6. 검증 · After 측정 · Showcase 준비 (`S3-9`, DoD) — 팀원C (공동)
 
 - [ ] **After 지표 실측 (`M1~M6`):** B1~B4와 동일한 시나리오로 고도화 환경 측정
-  - `M1` 배포 리드타임: 10분 이내, 수동 0회
-  - `M2` 배포 빈도: 부하 중 하루 10회 이상 무중단 배포 가능 검증
+  - `M1` 배포 리드타임: 10분 이내, 수동 0회 → 2026-12-09 #77 머지 → dev 반영 약 3분 36초, 머지 외 수동 0회 ✅ (prod는 승격 PR 1회 추가)
+  - `M2` 배포 빈도: 부하 중 하루 10회 이상 무중단 배포 가능 검증 → 230명 부하 중 약 9분에 롤링 배포 3회, 실패 0% · 15초 끊김 0, 12/9 자동 배포 8회 ✅
   - `M3` 부하 중 배포 실패율: 1% 미만 → 2026-12-09 dev 230명 [배포] 중 0.008% ✅
   - `M4` 공부시간 끊김: 15초 공백 0명 → [배포] · [방 죽이기] 모두 0회 ✅
   - `M5` 피크 p95 응답 시간: B2 한계 2배 접속자에서 500ms 이하 → 650명에서 12~26ms ✅ (상세는 `PRD.md` 3장)
   - `M6` 복구 시간(MTTR): 알림 1분 이내, `git revert` 복구 3분 이내
-- [ ] **Before / After 비교표 작성:** `PRD.md` 및 발표 자료에 실측 수치 반영 (`PRD.md` 3장 M3 · M4 · M5 반영, M1 · M2 · M6와 발표 자료 남음)
+- [ ] **Before / After 비교표 작성:** `PRD.md` 및 발표 자료에 실측 수치 반영 (`PRD.md` 3장 M1 · M2 · M3 · M4 · M5 반영, M6와 발표 자료 남음)
 - [ ] **DoD 최종 점검:** 모든 컨테이너 `requests`/`limits`, `restricted-v2` SCC, ConfigMap/Secret 분리, `README.md`·`PRD.md` 최신화 확인
 - [ ] **Showcase 시연 리허설:** `PRD.md` 11장의 "기말 전날 밤 11시" 7단계 시나리오 리허설
 
