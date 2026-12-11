@@ -10,7 +10,7 @@ Secret을 새로 만들거나 관리 방식을 바꾸면 1장 표를 같이 고�
 | Secret | 네임스페이스 | 키 | 쓰는 곳 | 관리 방식 | 원본 |
 |---|---|---|---|---|---|
 | `studyroom-secret` | `team1-dev` | `POSTGRESQL_USER` · `POSTGRESQL_PASSWORD` · `POSTGRESQL_DATABASE` · `REDIS_PASSWORD` · `JWT_SECRET`, 선택 `INTERNAL_API_TOKEN`(#59) | api · vision · postgres · redis, admin(`INTERNAL_API_TOKEN`만) | Sealed Secrets (Argo CD) | [values-dev.yaml](../charts/studypals/values-dev.yaml) `sealedSecret` |
-| `studyroom-secret` | `team1-prod` | 위와 같음 (값은 다름, `INTERNAL_API_TOKEN` 없음) | 위와 같음 | 손으로 만듦 (전환 예정) | [argocd/README.md](../argocd/README.md) 최초 등록 |
+| `studyroom-secret` | `team1-prod` | 위와 같음 (값은 다름, `INTERNAL_API_TOKEN` 없음) | api · vision · postgres · redis (prod는 admin이 꺼져 있다) | Sealed Secrets (Argo CD) | [values-prod.yaml](../charts/studypals/values-prod.yaml) `sealedSecret` |
 | `studyroom-admin-secret` | `team1-dev` | `ADMIN_USERNAME` · `ADMIN_PASSWORD` · `ADMIN_SESSION_SECRET` | 관리자 대시보드(admin) 로그인 · 세션 | 손으로 만듦 (차트 `admin.existingSecret`) | [charts/studypals/README.md](../charts/studypals/README.md) 관리자 대시보드 |
 | `studypals-pac` | `team1` | `provider.token` · `webhook.secret` | Pipelines as Code (PR 검사, commit status) | 손으로 만듦 | [.tekton/README.md](../.tekton/README.md) 2장 |
 | `studypals-deploy-key` | `team1` | `id_ed25519` · `known_hosts` | main 머지 파이프라인의 `values-dev.yaml` 태그 커밋 | 손으로 만듦 | [.tekton/README.md](../.tekton/README.md) 6장 |
@@ -49,7 +49,7 @@ git grep -l "kind: SealedSecret"
 | 실제 값 | 저장소로는 알 수 없다. 권한 있는 사람이 `oc -n <ns> extract secret/<이름> --to=-` |
 | 클러스터가 Git과 같은지 | `oc -n <ns> get sealedsecret <이름> -o jsonpath='{.status.conditions}'`에서 `Synced=True`. Secret을 손으로 고쳐도 컨트롤러가 1분 안에 Git 값으로 되돌린다 (2026-12-07 확인) |
 | 암호문이 이 클러스터 키로 풀리는지 | 적용 후 `Synced=True`로 본다. `kubeseal --validate`는 팀 권한이 없어 쓸 수 없다 |
-| 언제 바뀌었는지 | `git log -p -- charts/studypals/values-dev.yaml` |
+| 언제 바뀌었는지 | `git log -p -- charts/studypals/values-dev.yaml` (prod는 `values-prod.yaml`) |
 
 ## 3. Sealed Secrets 컨트롤러
 
@@ -79,8 +79,9 @@ unset V
 ```
 
 kubeseal은 빈 값도 정상 형식의 암호문으로 만들기 때문에, 빈 값을 막는 검사를 빼지 않는다.
+위 명령은 dev 예다. prod는 `--namespace team1-prod`로 암호화한다. 네임스페이스를 틀리면 컨트롤러가 풀지 못한다(`Synced=False`).
 
-출력된 암호문으로 `values-dev.yaml`의 `sealedSecret.encryptedData.<키>`를 바꿔 PR을 올린다.
+출력된 암호문으로 `values-dev.yaml`(prod는 `values-prod.yaml`)의 `sealedSecret.encryptedData.<키>`를 바꿔 PR을 올린다.
 머지되면 Argo CD가 SealedSecret을 먼저 적용하고(sync-wave `-1`) 컨트롤러가 Secret을 고친다.
 그다음 바뀐 키를 읽는 파드가 다시 뜬다(`checksum/secret`). 같은 키를 쓰는 파드끼리 같이 뜬다.
 
@@ -92,11 +93,13 @@ kubeseal은 빈 값도 정상 형식의 암호문으로 만들기 때문에, 빈
 Argo CD(v3.5.9)는 컨트롤러가 새 버전을 처리할 때까지(`status.observedGeneration` = `metadata.generation`) SealedSecret을 Healthy로 보지 않으므로, 새 파드가 이전 값을 읽지 않는다 (2026-12-08 확인).
 
 - `JWT_SECRET`: 32바이트 이상 키를 표준 Base64로 만든다 (`openssl rand -base64 32`). 바꾸면 기존 로그인 토큰이 모두 무효가 된다.
-- `INTERNAL_API_TOKEN`: `openssl rand -hex 32`. 없어도 되는 키다(없으면 api 내부 API가 꺼진다). 처음 넣을 때도 이 절차로 `encryptedData`에 추가한다.
+- `INTERNAL_API_TOKEN`: `openssl rand -hex 32`. 없어도 되는 키다(없으면 api 내부 API가 꺼진다). 처음 넣을 때도 이 절차로 `encryptedData`에 추가한다. prod에는 아직 없으니 prod에서 admin을 켤 때 같이 넣는다.
 - `POSTGRESQL_PASSWORD` · `REDIS_PASSWORD`: 이 절차만으로는 안 된다. 암호문을 바꾸면 Secret만 바뀌고 아무것도 다시 뜨지 않는다. 그 뒤 재시작되거나 새로 뜨는 파드부터 새 값을 쓰므로 api와 postgres · redis가 어긋날 수 있다. postgres · redis는 다시 뜰 때 새 비밀번호를 적용하므로, 교체 순서(postgres · redis → api)를 정해 같이 재시작한다.
 - `POSTGRESQL_USER` · `POSTGRESQL_DATABASE`: 기존 PVC에서는 바꿀 수 없다. postgres 이미지(sclorg)는 데이터 디렉터리를 처음 만들 때만 사용자와 DB를 만들어서, 이름을 바꾸면 api가 없는 사용자 · DB에 접속한다.
 
 ### 4.2 손으로 만든 Secret을 SealedSecret으로 전환
+
+dev · prod의 `studyroom-secret`은 2026-12-11에 이 절차로 전환했다(값은 그대로). 아래 명령은 prod 때의 것이다.
 
 1. **머지 전에** 기존 Secret에 annotation을 붙인다. 이 annotation이 없으면 컨트롤러가 기존 Secret 덮어쓰기를 거부하고, 나중에 붙여도 다시 시도하지 않는다 (2026-12-07 확인).
    ```bash
@@ -113,7 +116,7 @@ Argo CD(v3.5.9)는 컨트롤러가 새 버전을 처리할 때까지(`status.obs
 ### 4.3 컨트롤러 키가 바뀌었을 때
 
 컨트롤러 개인키가 바뀌면 저장소의 암호문이 풀리지 않아 SealedSecret이 `Synced=False`(`no key could decrypt secret`)가 된다.
-Argo CD는 이 SealedSecret(sync-wave `-1`)이 Healthy가 될 때까지 Deployment를 적용하지 않는다. 그동안 main 머지 파이프라인의 dev 이미지 태그 배포도 반영되지 않으므로 바로 복구한다.
+Argo CD는 이 SealedSecret(sync-wave `-1`)이 Healthy가 될 때까지 Deployment를 적용하지 않는다. 그동안 main 머지 파이프라인의 dev 이미지 태그 배포와 prod 승격도 반영되지 않으므로 바로 복구한다.
 
 | 경우 | 클러스터 Secret | 복구 |
 |---|---|---|

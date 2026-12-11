@@ -147,9 +147,9 @@
 - [x] **web 저부하 롤링 검증:** 동일 digest의 시험 태그로 업데이트 후 SHA 태그 복원. 종료 보완 후 90초 동안 `/` 및 `/api/healthz` 각 145건, 총 290건 실패 0. 고부하·기존 사용자 세션 유지 검증은 별도
 - [ ] **#5 API 응답 검증:** PR #6이 포함된 실제 API 이미지 배포 후 내부 `/api/version` 응답과 태그·SHA 일치 확인
 - [ ] **Secret 관리 개선 (#32):** Sealed Secrets(강사님 설치, 2026-12-02)로 Secret을 Git에서 관리. 목록 · 절차는 [SECRETS.md](SECRETS.md)
-  - [ ] 차트 `sealedSecret` 추가, api가 Secret 키를 하나씩 받도록 변경(키가 빠지면 기본값으로 뜨지 않음), `JWT_SECRET`이 바뀌면 `checksum/secret`으로 api · vision 자동 롤링, dev 전환 (현재 값 유지)
-  - [ ] PR 파이프라인에 `chart-test` 추가 (helm lint + `tests/helm`, Argo CD와 같은 Helm v4.2.1)
-  - [ ] prod 전환
+  - [x] 차트 `sealedSecret` 추가, api가 Secret 키를 하나씩 받도록 변경(키가 빠지면 기본값으로 뜨지 않음), `JWT_SECRET`이 바뀌면 `checksum/secret`으로 api · vision 자동 롤링, dev 전환 (현재 값 유지, 2026-12-11 #94)
+  - [x] PR 파이프라인에 `chart-test` 추가 (helm lint + `tests/helm`, Argo CD와 같은 Helm v4.2.1, #94)
+  - [x] prod 전환 (현재 값 유지, 2026-12-11)
   - [ ] `team1`의 `studypals-pac` · `studypals-deploy-key` · `studypals-grafana-admin` · `studypals-alertmanager-smtp` 전환 (`oc apply`, PAC 토큰은 만료 2027-01-01 전 갱신과 같이)
   - [ ] `team1-dev`의 `studyroom-admin-secret`(관리자 대시보드, #55) 전환
   - 확인 (2026-12-07): dev · prod `JWT_SECRET`은 랜덤 키(dev 48바이트, prod 32바이트, 서로 다름)라 교체하지 않는다
