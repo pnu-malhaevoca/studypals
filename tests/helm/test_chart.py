@@ -66,6 +66,44 @@ def secret_checksum(objects, name):
     return annotations.get("checksum/secret")
 
 
+# Pods of the team1 MonitoringStack Prometheus (k8s/monitoring/monitoringstack.yaml).
+PROMETHEUS_LABELS = {"app.kubernetes.io/name": "prometheus", "app.kubernetes.io/instance": "studypals"}
+
+
+def peer_name(peer):
+    """Name a NetworkPolicy peer. Any peer the chart is not meant to allow fails the test."""
+    namespace = peer.get("namespaceSelector")
+    pods = peer.get("podSelector")
+    if namespace is None:
+        labels = pods["matchLabels"]
+        if labels == {"app": "studyroom-loadtest"}:
+            return "k6"
+        assert set(labels) == {"app", "component"} and labels["app"] == "studyroom", peer
+        return labels["component"]
+    if namespace == {"matchLabels": {"policy-group.network.openshift.io/ingress": ""}} and pods is None:
+        return "router"
+    assert namespace == {"matchLabels": {"kubernetes.io/metadata.name": "team1"}}, peer
+    if pods == {"matchLabels": PROMETHEUS_LABELS}:
+        return "prometheus"
+    assert pods == {"matchExpressions": [{"key": "tekton.dev/pipelineRun", "operator": "Exists"}]}, peer
+    return "tekton"
+
+
+def network_paths(objects):
+    """(receiving component, container port, sender) for every path the NetworkPolicies open."""
+    paths = set()
+    for (kind, name), policy in objects.items():
+        if kind != "NetworkPolicy" or name == "studyroom-default-deny":
+            continue
+        component = policy["spec"]["podSelector"]["matchLabels"]["component"]
+        ports = {port["name"]: port["containerPort"] for port in container(objects, component)["ports"]}
+        for rule in policy["spec"]["ingress"]:
+            for port in rule["ports"]:
+                for peer in rule["from"]:
+                    paths.add((component, ports[port["port"]], peer_name(peer)))
+    return paths
+
+
 class ChartTest(unittest.TestCase):
     def test_environment_resources_and_external_ownership(self):
         # Both environments' Secrets are sealed in Git (docs/SECRETS.md).
@@ -92,6 +130,11 @@ class ChartTest(unittest.TestCase):
                         (kind, "studyroom-admin")
                         for kind in ("Deployment", "ServiceAccount", "Role", "RoleBinding")
                     } | {("ConfigMap", "studyroom-k6-scripts")}
+                    # NetworkPolicy is verified in dev before prod turns it on (#98).
+                    expected |= {
+                        ("NetworkPolicy", f"studyroom-{name}")
+                        for name in ("default-deny", "web", "api", "vision", "admin", "postgres", "redis")
+                    }
                 self.assertEqual(set(objects), expected)
                 # Namespace comes from Helm/ArgoCD's destination, never hardcoded.
                 self.assertTrue(all("namespace" not in item["metadata"] for item in objects.values()))
@@ -341,6 +384,61 @@ class ChartTest(unittest.TestCase):
             self.assertEqual(security["capabilities"]["drop"], ["ALL"])
             self.assertEqual(security["seccompProfile"]["type"], "RuntimeDefault")
             self.assertNotIn("runAsUser", security)
+
+    def test_network_policy_opens_only_the_paths_the_app_uses(self):
+        objects = render("dev")
+        policies = {name: item for (kind, name), item in objects.items() if kind == "NetworkPolicy"}
+        # NetworkPolicies add up, so everything is denied first and each path is opened on the receiving side.
+        self.assertEqual(policies.pop("studyroom-default-deny")["spec"], {"podSelector": {}, "policyTypes": ["Ingress"]})
+        for name, policy in policies.items():
+            with self.subTest(policy=name):
+                # Egress stays open: DNS, and admin's calls to the Kubernetes API and Prometheus.
+                self.assertEqual(policy["spec"]["policyTypes"], ["Ingress"])
+                labels = objects[("Deployment", name)]["spec"]["template"]["metadata"]["labels"]
+                self.assertEqual(policy["spec"]["podSelector"], {"matchLabels": labels})
+        self.assertEqual(network_paths(objects), {
+            ("web", 8080, "router"), ("web", 8080, "k6"),
+            # admin and the smoke test call /api/version in the cluster because the Route hides it.
+            ("api", 8080, "web"), ("api", 8080, "admin"), ("api", 8080, "tekton"), ("api", 8081, "prometheus"),
+            ("vision", 8000, "web"), ("vision", 8000, "prometheus"),
+            ("admin", 8000, "web"),
+            ("postgres", 5432, "api"),
+            ("redis", 6379, "api"),
+        })
+        # The k6 peer is the label admin puts on its load test pods.
+        self.assertIn('"app": "studyroom-loadtest"', (ROOT / "admin/loadtest.py").read_text(encoding="utf-8"))
+
+    def test_network_policy_follows_admin_and_smoke_test_settings(self):
+        # prod runs no admin, so neither admin nor its k6 Jobs get a path.
+        # Tekton keeps its path in prod: CI checks /api/version there for M1 (docs/PRD.md).
+        objects = render("prod", "networkPolicy.enabled=true")
+        self.assertNotIn(("NetworkPolicy", "studyroom-admin"), objects)
+        self.assertEqual({sender for _, _, sender in network_paths(objects)}, {"router", "web", "api", "tekton", "prometheus"})
+        no_smoke_test = render("dev", "networkPolicy.pipelineNamespace=")
+        self.assertNotIn("tekton", {sender for _, _, sender in network_paths(no_smoke_test)})
+        with tempfile.TemporaryDirectory() as directory:
+            no_prometheus = Path(directory) / "no-prometheus.yaml"
+            no_prometheus.write_text("networkPolicy:\n  prometheus: null\n")
+            for case in ({"overrides": ["networkPolicy.prometheus.namespace="]}, {"values_files": [no_prometheus]}):
+                with self.subTest(case=case), self.assertRaises(subprocess.CalledProcessError) as caught:
+                    render("dev", *case.get("overrides", []), values_files=case.get("values_files", ()))
+                self.assertIn("networkPolicy.prometheus.namespace is required", caught.exception.stderr)
+
+    def test_network_policy_lets_prometheus_scrape_every_service_monitor(self):
+        stack = yaml.safe_load((ROOT / "k8s/monitoring/monitoringstack.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(stack["metadata"]["namespace"], "team1")
+        self.assertEqual(PROMETHEUS_LABELS["app.kubernetes.io/instance"], stack["metadata"]["name"])
+        objects = render("dev")
+        scraped = set()
+        monitors = (ROOT / "k8s/monitoring/servicemonitors.yaml").read_text(encoding="utf-8")
+        for monitor in yaml.safe_load_all(monitors):
+            component = monitor["spec"]["selector"]["matchLabels"]["component"]
+            service_ports = {port["name"]: port["targetPort"] for port in objects[("Service", f"studyroom-{component}")]["spec"]["ports"]}
+            container_ports = {port["name"]: port["containerPort"] for port in container(objects, component)["ports"]}
+            for endpoint in monitor["spec"]["endpoints"]:
+                scraped.add((component, container_ports[service_ports[endpoint["port"]]]))
+        opened = {(component, port) for component, port, sender in network_paths(objects) if sender == "prometheus"}
+        self.assertEqual(opened, scraped)
 
     def test_admin_uses_its_own_secret_and_safe_defaults(self):
         objects = render("dev", "existingSecret=custom-secret")
