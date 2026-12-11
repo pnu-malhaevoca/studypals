@@ -1,0 +1,118 @@
+{{- if .Values.backup.enabled }}
+{{- if not (regexMatch "^[1-9][0-9]*$" (.Values.backup.keep | toString)) }}
+{{- fail "backup.keep must be a positive integer" }}
+{{- end }}
+{{- $secret := required "existingSecret is required" .Values.existingSecret }}
+# PostgreSQL · Redis 백업 (#100). 파드 하나에 컨테이너 두 개가 백업 PVC에 쓴다.
+# EBS(gp3-csi)는 한 노드에만 붙으므로 두 백업을 파드 하나로 묶었다.
+# 각 컨테이너는 서버와 같은 이미지를 써서 pg_dump · redis-cli 버전이 서버와 맞는다.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: studyroom-backup
+  labels:
+    app: studyroom
+    component: backup
+spec:
+  schedule: {{ required "backup.schedule is required" .Values.backup.schedule | quote }}
+  {{- with .Values.backup.timeZone }}
+  timeZone: {{ . | quote }}
+  {{- end }}
+  # 앞 백업이 끝나지 않았으면 이번 차례는 건너뛴다. 컨트롤러가 늦어도 1시간 안이면 실행한다.
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app: studyroom
+        component: backup
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app: studyroom
+            component: backup
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: postgres
+              image: {{ include "studypals.image" .Values.postgres.image | quote }}
+              imagePullPolicy: {{ .Values.postgres.image.pullPolicy }}
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  {{- .Files.Get "files/backup/postgres.sh" | trim | nindent 18 }}
+              env:
+                - name: PGHOST
+                  value: {{ .Values.config.DB_HOST | quote }}
+                - name: PGPORT
+                  value: {{ .Values.config.DB_PORT | quote }}
+                - name: PGUSER
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $secret | quote }}
+                      key: POSTGRESQL_USER
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $secret | quote }}
+                      key: POSTGRESQL_PASSWORD
+                - name: PGDATABASE
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $secret | quote }}
+                      key: POSTGRESQL_DATABASE
+                - name: BACKUP_KEEP
+                  value: {{ .Values.backup.keep | toString | quote }}
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+              resources:
+                {{- toYaml .Values.backup.resources | nindent 16 }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                runAsNonRoot: true
+                capabilities:
+                  drop: ["ALL"]
+                seccompProfile:
+                  type: RuntimeDefault
+            - name: redis
+              image: {{ include "studypals.image" .Values.redis.image | quote }}
+              imagePullPolicy: {{ .Values.redis.image.pullPolicy }}
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  {{- .Files.Get "files/backup/redis.sh" | trim | nindent 18 }}
+              env:
+                - name: REDIS_HOST
+                  value: {{ .Values.config.REDIS_HOST | quote }}
+                - name: REDIS_PORT
+                  value: {{ .Values.config.REDIS_PORT | quote }}
+                - name: REDISCLI_AUTH
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $secret | quote }}
+                      key: REDIS_PASSWORD
+                - name: BACKUP_KEEP
+                  value: {{ .Values.backup.keep | toString | quote }}
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+              resources:
+                {{- toYaml .Values.backup.resources | nindent 16 }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                runAsNonRoot: true
+                capabilities:
+                  drop: ["ALL"]
+                seccompProfile:
+                  type: RuntimeDefault
+          volumes:
+            - name: backup
+              persistentVolumeClaim:
+                claimName: studyroom-backup
+{{- end }}

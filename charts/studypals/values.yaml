@@ -12,6 +12,20 @@ sealedSecret:
   enabled: false
   encryptedData: {}
 
+# NetworkPolicy (#98): deny all ingress to the namespace's pods, then allow only the paths the app uses.
+# Egress stays open (DNS, and admin's calls to the Kubernetes API and Prometheus).
+networkPolicy:
+  enabled: false
+  # Prometheus of the COO MonitoringStack that scrapes api (actuator) and vision (k8s/monitoring).
+  prometheus:
+    namespace: team1
+    podLabels:
+      app.kubernetes.io/name: prometheus
+      app.kubernetes.io/instance: studypals
+  # Tekton PipelineRun pods in this namespace call api directly, because the Route hides /api/version:
+  # the smoke test in dev, and the M1 rollout check in prod (docs/PRD.md). Empty closes that path.
+  pipelineNamespace: team1
+
 config:
   PORT: "8080"
   DB_HOST: studyroom-postgres
@@ -143,4 +157,28 @@ redis:
       memory: 64Mi
     limits:
       cpu: 200m
+      memory: 256Mi
+
+# Daily PostgreSQL (pg_dump) and Redis (RDB snapshot) backup to the PVC studyroom-backup (#100).
+# One Job pod runs both with the postgres and redis images above, so the client tools match the servers.
+# The PVC lives in the same cluster: it covers bad data and a broken volume, not losing the namespace.
+# Restore procedure: charts/studypals README "백업".
+backup:
+  enabled: false
+  # 04:00 KST, away from the evening study peak.
+  schedule: "0 4 * * *"
+  timeZone: Asia/Seoul
+  # Backups kept per database. After a successful backup the oldest beyond this are deleted.
+  keep: 7
+  persistence:
+    size: 1Gi
+    # null: cluster default; "": no storage class; string: explicit class.
+    storageClass: null
+  # Each of the two containers (postgres, redis).
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
       memory: 256Mi

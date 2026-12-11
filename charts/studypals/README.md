@@ -8,7 +8,8 @@
 - `values.yaml`: 공통 설정, 이미지 저장소, requests/limits, PVC 용량
 - `values-dev.yaml`: `team1-dev` 배포 설정
 - `values-prod.yaml`: `team1-prod` 배포 설정
-- `templates/`: Deployment 5개(+ admin), Service 6개, PVC 2개, ConfigMap, Route, HPA 2개(api · vision), api PDB, admin ServiceAccount · Role · RoleBinding, SealedSecret(`sealedSecret.enabled`일 때)
+- `templates/`: Deployment 5개(+ admin), Service 6개, PVC 2개, ConfigMap, Route, HPA 2개(api · vision), api PDB, admin ServiceAccount · Role · RoleBinding, SealedSecret(`sealedSecret.enabled`일 때), NetworkPolicy(`networkPolicy.enabled`일 때), 백업 CronJob · PVC(`backup.enabled`일 때)
+- `files/`: 관리자 부하 버튼의 k6 스크립트(`k6/`), 백업 CronJob이 실행하는 스크립트(`backup/`)
 - `tests/helm/` (저장소 루트): 렌더링된 리소스의 참조 관계와 버전 주입 등을 검증하는 테스트
 
 기존 nginx 이미지가 `studyroom-api` · `studyroom-vision` 이름을 사용하므로 이름을 유지한다.
@@ -91,6 +92,7 @@ PR 파이프라인의 `chart-test`도 같은 lint와 테스트를 돌린다 ([.t
 - prod SHA 태그 고정, PDB와 레플리카 수 검증, Redis probe의 환경변수 기반 인증
 - Service selector/포트, ConfigMap/Secret/PVC/Route 참조, api가 Secret 키 5개를 `secretKeyRef`로 하나씩 받는지
 - SealedSecret: 켰을 때만 렌더링, sync-wave `-1` · `Prune=false`, 키 누락 · 빈 값 · 오타 거부, `JWT_SECRET`만 api · vision 롤링, values 파일의 `encryptedData`가 kubeseal 암호문 형식인지(평문 차단)
+- 백업: 켰을 때만 렌더링, postgres · redis 서버와 같은 이미지, 계정을 `secretKeyRef`로 받는지, 실행 스크립트가 `files/backup/`과 같은지(`bash -n` 문법 검사 포함), PVC `Prune=false`, `backup.keep` 검증
 - 롤링 설정, PDB, 리소스 한도, OpenShift 보안 설정 유지
 - HPA 활성·비활성 및 환경별 override 반영, api HPA 최소·최대 파드 수 검증
 - api HPA 최대치와 롤링 추가 파드의 DB 커넥션이 PostgreSQL 한도 이내인지
@@ -197,6 +199,127 @@ Secret을 만드는 방법은 `sealedSecret.enabled`로 고른다.
 - **시연 버튼:** `admin.actionsEnabled`(기본 `false`). dev는 B2 측정 후 켜 두었다(`values-dev.yaml`, 부하는 dev 네임스페이스에만 걸린다). prod는 끈다.
 - **부하 버튼 k6 스크립트:** `files/k6/`(students.js · vision.js · frame.jpg)를 ConfigMap `studyroom-k6-scripts`로 만든다. 이미지는 `admin.k6Image`(`team1/k6:2.4.0`, `k8s/k6-imagestream.yaml`로 미러링).
 - **prod:** dev에서 검증한 admin 이미지 태그가 생기면 `values-prod.yaml`에 태그를 넣고 `admin.enabled: true`로 승격한다. 이때 `studyroom-secret`에 `INTERNAL_API_TOKEN`도 넣는다(위 채팅 전송 방식 스위치).
+
+### 네트워크 격리 (`networkPolicy`, #98)
+
+`networkPolicy.enabled`인 환경(지금은 dev만)에 NetworkPolicy가 생긴다. `studyroom-default-deny`가 네임스페이스의 모든 파드로 들어오는 트래픽을 막고,
+컴포넌트별 정책이 아래 경로만 연다. NetworkPolicy는 합집합이라 경로를 더할 때는 받는 쪽 정책의 `from`에 보내는 쪽을 넣는다.
+
+| 받는 쪽 | 포트 | 보내는 쪽 | 쓰는 곳 |
+|---|---|---|---|
+| web | 8080 | OpenShift Router (`policy-group.network.openshift.io/ingress` 라벨 네임스페이스) | Route |
+| web | 8080 | k6 Job (`app=studyroom-loadtest`, admin을 켠 환경만) | 관리자 [접속 폭증] · [비전 폭증] |
+| api | 8080 | web, admin(켠 환경만) | nginx `/api/`, 관리자 버전 표시 · 채팅 전송 방식 스위치 |
+| api | 8080 | `team1`의 Tekton `PipelineRun` 파드 (`tekton.dev/pipelineRun` 라벨) | dev 스모크 테스트, prod 반영 확인(M1). `/api/version`은 Route에서 404 |
+| api | 8081 | `team1` Prometheus | `/actuator/prometheus` |
+| vision | 8000 | web, `team1` Prometheus | nginx `/vision/`, `/metrics` |
+| admin | 8000 | web | nginx `/admin/` |
+| postgres | 5432 | api, 백업 CronJob(`component=backup`, 켠 환경만) | 백업은 아래 "백업" |
+| redis | 6379 | api, 백업 CronJob(`component=backup`, 켠 환경만) | |
+
+- **포트:** 정책은 컨테이너 포트 이름(`http` · `actuator` · `postgres` · `redis`)을 쓴다. `config.PORT`로 api 포트를 바꿔도 정책을 고치지 않는다.
+- **나가는 트래픽은 막지 않는다:** 모든 파드가 DNS를 쓰고, admin은 Kubernetes API(호스트 네트워크)와 `team1` Prometheus를 부른다. API 서버 주소는 NetworkPolicy로 정확히 고르기 어렵다.
+- **probe:** kubelet probe는 OVN-Kubernetes가 노드에서 오는 트래픽으로 허용하므로 따로 열지 않는다.
+- **`team1` 쪽 값:** Prometheus는 `networkPolicy.prometheus`(네임스페이스와 파드 라벨, `k8s/monitoring/monitoringstack.yaml`의 이름 `studypals`), 스모크 테스트는 `networkPolicy.pipelineNamespace`로 고른다. `pipelineNamespace`를 비우면 그 경로를 닫는다.
+  ServiceMonitor를 더하면 그 포트도 Prometheus에 열어야 한다. 테스트가 ServiceMonitor 포트와 열린 포트를 비교한다.
+- **`oc port-forward` · `oc exec`:** NetworkPolicy를 거치지 않아 그대로 쓸 수 있다. 같은 네임스페이스에 `oc run`으로 띄운 임시 파드는 라벨이 맞지 않아 앱 파드 어디에도 붙지 못한다.
+  M1처럼 사람이 `/api/version`을 직접 볼 때는 `oc -n team1-dev port-forward svc/studyroom-api 18080:8080`을 띄우고 `curl localhost:18080/api/version`으로 부른다.
+- **dev 확인:** 동기화 뒤 아래를 확인하고, 문제가 없으면 `values-prod.yaml`의 `networkPolicy.enabled`를 켠다.
+  1. 외부 Route로 로그인 · 방 입장 · 채팅 · 비전 판정
+  2. 관리자 대시보드의 현재 버전 표시(admin → api), 채팅 전송 방식 스위치, 짧은 [접속 폭증](k6 → web)
+  3. Prometheus 수집: `up{namespace="team1-dev"}`가 api · vision 모두 1
+  4. 막히는지: 임시 파드에서 postgres · redis · api 접속이 시간 초과로 실패 (켜기 전 2026-12-11에는 셋 다 `열림`)
+
+  ```bash
+  oc -n team1-dev get networkpolicy
+  for target in studyroom-postgres:5432 studyroom-redis:6379 studyroom-api:8080; do
+    oc -n team1-dev run "np-check-$RANDOM" --rm -i --restart=Never --quiet \
+      --image=registry.access.redhat.com/ubi9/ubi-minimal -- \
+      timeout 3 bash -c "</dev/tcp/${target%:*}/${target#*:}" && echo "$target 열림" || echo "$target 막힘"
+  done
+  ```
+
+- **되돌리기:** 서비스가 끊기면 `networkPolicy.enabled: false`로 되돌리는 커밋(`git revert`)을 머지한다. Argo CD가 정책을 지우면 바로 원래대로 통한다.
+
+### 백업 (`backup`, #100)
+
+`backup.enabled`인 환경(지금은 dev만)에 CronJob `studyroom-backup`과 PVC `studyroom-backup`(1Gi)이 생긴다.
+매일 04:00 KST에 Job 파드 하나가 뜨고 컨테이너 두 개가 동시에 백업한다. 실행 스크립트는 `files/backup/`에 있다.
+
+| 컨테이너 | 방법 | 파일 | 확인 |
+|---|---|---|---|
+| `postgres` | `pg_dump --format=custom` (압축) | `postgres-<UTC 시각>.dump` | `pg_restore --list`로 읽히는지 |
+| `redis` | `redis-cli --rdb` (복제 프로토콜로 받는 RDB 스냅샷) | `redis-<UTC 시각>.rdb` | `redis-check-rdb` |
+
+- **이미지:** 서버와 같은 이미지(`postgres.image` · `redis.image`)를 써서 `pg_dump` · `redis-cli` 버전이 서버와 맞는다.
+- **보존:** 백업이 성공하면 종류별로 최근 `backup.keep`개(7)만 남기고 지운다. 실패하면 아무것도 지우지 않는다. 중간에 끊긴 파일은 `.tmp`로 남았다가 다음 실행 때 지워진다.
+  날짜가 아니라 파일 개수로 센다. 한 컨테이너만 실패해 Job이 재시도하면(`backoffLimit: 2`) 새 파드에서 두 컨테이너가 모두 다시 돌아 성공했던 쪽도 하나 더 생기고, 수동 실행도 하나로 센다. 그만큼 가장 오래된 백업이 일찍 지워진다.
+  재시도해도 PVC에 동시에 있는 파일은 종류별로 최대 `keep`+1개(받는 중인 `.tmp` 포함)라, PVC 용량은 (`keep`+1) × (덤프 + RDB 크기)로 잡는다.
+- **Redis도 백업하는 이유:** 방 채팅 기록(`chat:<방 id>`)은 Redis에만 있고, 공부 시간(`study:*`)은 1분마다 DB에 반영되기 전까지 Redis에만 있다.
+  Redis는 AOF로 저장하지만 AOF 파일을 복사하려면 Redis PVC를 같은 노드에서 마운트하고 AOF 재작성도 멈춰야 해서 RDB로 받는다.
+- **PVC:** EBS라 한 노드에만 붙는다. 그래서 두 백업을 파드 하나로 묶었고, `concurrencyPolicy: Forbid`로 실행이 겹치지 않게 했다.
+  Argo CD는 `helm.sh/resource-policy: keep`을 따르지 않아서 `Prune=false`를 붙였다. `backup.enabled`를 꺼도 백업은 남는다(Argo CD에는 지울 리소스로 표시됨).
+  `WaitForFirstConsumer`라 첫 Job이 뜨기 전까지 PVC는 `Pending`(Argo CD에서는 `Progressing`)이다. 켠 직후 아래처럼 한 번 수동 실행한다.
+- **한계:** 같은 클러스터 안의 볼륨이다. 잘못 바뀐 데이터와 DB 볼륨 손상은 되돌릴 수 있지만, 네임스페이스나 클러스터가 통째로 사라지면 백업도 함께 사라진다. 클러스터 밖에 남기려면 아래 "파일 꺼내기"로 내려받는다.
+- **NetworkPolicy:** 백업 파드(`component=backup`) → postgres:5432 · redis:6379를 연다. 복원은 `oc exec`로 하므로 NetworkPolicy를 거치지 않는다.
+
+**수동 실행** (켠 직후, 위험한 작업 직전, 복원 직전):
+
+```bash
+job=studyroom-backup-manual-$(date +%s)
+oc -n team1-dev create job "$job" --from=cronjob/studyroom-backup
+oc -n team1-dev wait --for=condition=complete "job/$job" --timeout=10m
+oc -n team1-dev logs "job/$job" -c postgres
+oc -n team1-dev logs "job/$job" -c redis
+```
+
+기대 결과: postgres 로그 끝에 `postgres-*.dump` 목록이, redis 로그에 `RDB looks OK!`와 `redis-*.rdb` 목록이 나온다.
+`wait`가 시간 초과로 끝나면 `oc -n team1-dev get pods -l component=backup`으로 실패한 컨테이너를 보고 그 로그를 확인한다.
+
+**파일 꺼내기:** 백업 PVC를 마운트한 임시 파드를 띄운다. Job이 도는 동안에는 PVC가 다른 노드에 붙어 있을 수 있어서 Job이 끝난 뒤에 띄운다.
+내려받은 파일에는 회원 정보와 채팅 기록이 들어 있다. 저장소나 공유 드라이브에 올리지 말고 쓴 뒤 지운다.
+
+```bash
+image=quay.io/sclorg/postgresql-16-c9s:20250108
+oc -n team1-dev run studyroom-backup-shell --restart=Never --image="$image" --overrides='{"spec":{
+  "containers":[{"name":"shell","image":"'"$image"'","command":["sleep","3600"],
+    "volumeMounts":[{"name":"backup","mountPath":"/backup"}]}],
+  "volumes":[{"name":"backup","persistentVolumeClaim":{"claimName":"studyroom-backup"}}]}}'
+oc -n team1-dev wait --for=condition=Ready pod/studyroom-backup-shell --timeout=3m
+oc -n team1-dev exec studyroom-backup-shell -- ls -l /backup
+# 같은 Job이 만든 두 파일(시각이 몇 초 차이)을 고른다
+oc -n team1-dev exec studyroom-backup-shell -- cat /backup/postgres-<시각>.dump > postgres.dump
+oc -n team1-dev exec studyroom-backup-shell -- cat /backup/redis-<시각>.rdb > redis.rdb
+oc -n team1-dev delete pod studyroom-backup-shell
+```
+
+**복원:** PostgreSQL과 Redis는 같은 Job에서 받은 두 파일로 함께 되돌린다. Redis의 공부 시간(`study:*`)이 1분마다 DB에 다시 써지기 때문이다.
+하나만 예전으로 돌리면 다른 쪽의 값으로 덮인다. 복원하는 몇 초 동안 api의 DB 요청은 기다리고 Redis 쓰기는 실패하므로 시연 중에는 하지 않는다.
+복원 전에 지금 상태를 위 수동 실행으로 한 번 더 백업해 둔다.
+
+```bash
+# PostgreSQL: postgres 컨테이너 안에서 루프백으로 접속한다. 한 트랜잭션이라 실패하면 원래대로 남는다.
+oc -n team1-dev exec -i deploy/studyroom-postgres -- bash -c \
+  'PGPASSWORD="$POSTGRESQL_PASSWORD" pg_restore -h 127.0.0.1 -U "$POSTGRESQL_USER" -d "$POSTGRESQL_DATABASE" --clean --if-exists --no-owner --single-transaction' \
+  < postgres.dump
+
+# Redis: 백업 파일을 컨테이너에 올린 뒤 복원 스크립트를 실행한다 (저장소 루트에서).
+oc -n team1-dev exec -i deploy/studyroom-redis -- bash -c 'cat > /tmp/restore.rdb' < redis.rdb
+oc -n team1-dev exec -i deploy/studyroom-redis -- bash -s < charts/studypals/files/backup/redis-restore.sh
+```
+
+- `pg_restore --clean`은 덤프에 있는 테이블만 지우고 다시 만든다. 백업 뒤에 새로 생긴 테이블은 그대로 남는다.
+- Redis 복원 스크립트는 백업 파일로 임시 서버(127.0.0.1:6380)를 띄우고, 본 서버가 잠깐 그 서버의 복제본이 되어 데이터를 통째로 받게 한다.
+  복제가 끝나면 본 서버가 받은 데이터로 AOF를 새로 쓴다. 다 쓰기 전에 재시작하면 예전 AOF를 읽으므로, 스크립트는 재작성이 끝난 뒤에 성공을 알린다.
+  백업 파일에 키가 하나도 없으면 본 서버를 빈 데이터로 덮지 않도록 복원하지 않는다.
+  중간에 실패하면 본 서버를 독립 서버로 되돌리고, 복제가 끝나기 전이었다면 원래 데이터가 그대로 남는다. 실패했을 때는 임시 서버 로그 `/tmp/restore.log`를 남긴다.
+
+**로컬 확인 (2026-12-11):** 같은 이미지(`postgresql-16-c9s` · `redis-7-c9s:20250108`)를 Docker로 띄워, OpenShift처럼 무작위 UID와 그룹 쓰기 볼륨으로 위 절차를 확인했다.
+렌더링된 스크립트로 세 번 백업했을 때 `keep`개만 남았고 끊긴 `.tmp`는 지워졌다. 비밀번호가 틀리면 종료 코드 1로 끝나고 기존 백업은 그대로였다.
+행을 지우고 바꾼 PostgreSQL과 `FLUSHALL`한 Redis를 위 명령으로 되돌렸고, Redis는 재시작한 뒤에도 복원한 데이터가 남았다.
+깨진 RDB로 복원하면 스크립트가 60초 뒤 실패하고, 본 서버는 원래 데이터를 가진 master로 남았다.
+리뷰 반영(AOF 재작성 대기, 빈 백업 거부)은 로컬 Redis 8.4에서 포트를 바꾼 사본으로 확인했다. 키 50만 개를 복원하면 재작성이 끝난 뒤 성공을 알렸고 재시작 뒤에도 남았다. 빈 백업이면 종료 코드 1로 끝나고 본 서버 데이터는 그대로였다.
+클러스터 확인(수동 실행 · 복원 연습)은 아직이다.
 
 ## 3. 서버 검증 → dev 설치
 
@@ -305,7 +428,7 @@ PR에는 lint/자동 테스트 결과, 서버 dry-run 결과, 배포 namespace·
 실제 API 응답 확인 전에는 #5를 완료 처리하지 않는다.
 
 PVC에는 `helm.sh/resource-policy: keep`을 설정해 Helm 제거 시 데이터를 보존한다.
-이것은 백업이 아니며 PVC를 직접 삭제하면 데이터가 손실될 수 있다.
+이것은 백업이 아니며 PVC를 직접 삭제하면 데이터가 손실될 수 있다. 백업은 2장 "백업"(#100)을 본다.
 남겨진 PVC는 차트를 제거한 뒤 자동 관리되지 않으므로 재설치 시 소유권 확인이 필요하다.
 
 ArgoCD 연결 이후에는 Git의 values 변경으로 배포한다. 승격·Git revert 롤백은 후속 ArgoCD 이슈에서 검증한다.

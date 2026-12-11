@@ -421,8 +421,8 @@ flowchart LR
 | 07 | 모니터링 | 선택 | `/actuator/prometheus` · `/metrics` **완료**, COO Prometheus 수집 · Grafana 대시보드(RPS·p95·에러율·HPA·DB 커넥션) · 5xx 메일 알림 **완료** ([k8s/monitoring](../k8s/monitoring/README.md)) | M3 · M5 · M6 | P2 |
 | 08 | 로깅 | 선택 | JSON 한 줄 로그(경로·상태·`latency_ms`·trace id) **완료**, LokiStack에서 에러·느린 요청 필터 | M6 | P2 |
 | 09 | 트레이싱 | 선택 | **제외**: 클러스터에 Tempo가 없다 (S2-1). Micrometer Tracing은 JSON 로그 `trace_id`를 만드는 데만 쓴다 | — | 제외 |
-| 10 | 네트워크 심화 | 선택 | Route edge TLS 유지, `NetworkPolicy`로 `web → api:8080`, `web → vision:8000`, `api → postgres:5432`, `api → redis:6379`만 허용 | — | P3 |
-| 11 | 고가용성 & 백업 | 선택 | 좌석 Redis 분산 락 · `api` 다중 레플리카 **완료**. PostgreSQL(`pg_dump`) · Redis AOF 백업 CronJob | M3 · M4 | P2 (백업은 P3) |
+| 10 | 네트워크 심화 | 선택 | Route edge TLS 유지, `NetworkPolicy`로 들어오는 트래픽을 기본 차단하고 `web → api:8080`, `web → vision:8000`, `api → postgres:5432`, `api → redis:6379`와 Router · admin · 스모크 테스트 · Prometheus 경로만 허용 (#98, dev 먼저 적용) | — | P3 |
+| 11 | 고가용성 & 백업 | 선택 | 좌석 Redis 분산 락 · `api` 다중 레플리카 **완료**. PostgreSQL(`pg_dump`) · Redis(RDB 스냅샷) 백업 CronJob, 매일 04:00 KST · 7개 보존 (#100, dev 먼저 적용) | M3 · M4 | P2 (백업은 P3) |
 | 12 | 클라우드 Native | 선택 | 무상태 API · 12-Factor 환경변수 분리 **완료**. `vision` HPA **완료**, `api` HPA(2~8) 추가 | M3 · M5 | P2 |
 
 ---
