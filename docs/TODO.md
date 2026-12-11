@@ -305,8 +305,10 @@
 - [ ] **네트워크 격리 (`10`):** `NetworkPolicy` 적용 (`web → api:8080`, `web → vision:8000`, `api → postgres:5432`, `api → redis:6379`만 허용)
   - `/api/version`은 외부에서 막혀 클러스터 안에서만 호출하므로 `admin → api:8080`, 스모크 테스트(Tekton `PipelineRun` 파드) `→ api:8080`도 허용해야 함
   - #98: 차트 `networkPolicy`로 추가하고 dev에서 켬. 기본 차단 후 위 경로와 Router → web, k6 Job → web, `team1` Prometheus → api:8081 · vision:8000만 연다. dev 확인 후 prod (절차는 [차트 README](../charts/studypals/README.md) "네트워크 격리")
-- [ ] **백업 (`11`):** PostgreSQL `pg_dump` · Redis AOF 백업 `CronJob` 구성
-  - NetworkPolicy(#98)를 켠 환경에서는 백업 Job 파드 → postgres:5432 · redis:6379 경로를 `studyroom-postgres` · `studyroom-redis` 정책에 더해야 함
+- [ ] **백업 (`11`):** PostgreSQL `pg_dump` · Redis 백업 `CronJob` 구성
+  - #100: 차트 `backup`으로 추가하고 dev에서 켬. 매일 04:00 KST에 `pg_dump`와 Redis RDB 스냅샷(`redis-cli --rdb`)을 PVC `studyroom-backup`에 남기고 7개씩 보존한다. Redis는 AOF 파일 대신 RDB로 받는다(AOF 복사는 같은 노드 마운트와 재작성 중지가 필요)
+  - NetworkPolicy(#98)의 `studyroom-postgres` · `studyroom-redis`에 백업 파드(`component=backup`) 경로를 더함
+  - 백업 · 복원 절차는 로컬 컨테이너로 확인함(2026-12-11). dev 수동 실행 · 복원 연습 후 prod에서 켬 (절차는 [차트 README](../charts/studypals/README.md) "백업")
 - [ ] **졸음(`DROWSY`) 감지:** 눈 감김 점수 기반 모델(MediaPipe Face Landmarker 등) 전환 및 1~2초 주기 부하 대응
 - [ ] **정적 파일 해시 캐시 · WebRTC P2P 캠:** 정적 에셋 해시 캐시 및 WebSocket 기반 실시간 시그널링 (채팅 이관은 2.3)
 
