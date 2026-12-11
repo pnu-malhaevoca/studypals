@@ -75,7 +75,7 @@ oc policy add-role-to-group system:image-puller system:serviceaccounts:team1-pro
 
 - **dev 배포:** `values-dev.yaml`의 이미지 태그를 바꾸는 `deploy : dev 이미지 태그 <SHA>` 커밋을 PR로 머지한다.
 - **prod 승격:** dev에서 확인한 같은 태그를 `values-prod.yaml`에 쓰는 PR을 머지한다.
-- **롤백:** 해당 deploy 커밋을 `git revert`해 PR로 머지한다. Argo CD UI의 ROLLBACK은 자동 동기화를 끄므로 쓰지 않는다.
+- **롤백:** 해당 deploy 커밋(이미지 태그 변경)을 `git revert`해 PR로 머지한다. 원인 코드의 머지를 revert하면 이미지를 다시 빌드해 복구가 몇 분 늦어진다(아래 7단계). 원인을 고친 코드는 롤백 뒤 따로 머지한다. Argo CD UI의 ROLLBACK은 자동 동기화를 끄므로 쓰지 않는다.
 
 webhook으로 머지 즉시 변경을 감지한다. webhook이 실패하면(GitHub Settings → Webhooks → Recent Deliveries)
 Argo CD는 약 3분 주기(+ jitter) 폴링으로 감지하므로, 급하면 UI에서 앱 **REFRESH**를 누른다.
@@ -177,3 +177,15 @@ Argo CD 기본 설정은 약 3분마다 저장소를 확인하는 폴링이다. 
   - 되돌릴 deploy 커밋을 바로 찾을 수 있게 `deploy : <환경> 이미지 태그 <SHA>` 커밋 규칙을 지킨다.
   - `git revert <커밋>` → `Release/<환경>-<돌아갈 SHA>` push → PR 생성까지 미리 연습해 둔다.
 - webhook이 실패하면 폴링으로 되돌아가 최대 4분 가까이 걸릴 수 있다. 롤백 때는 Recent Deliveries를 확인하고 필요하면 앱 **REFRESH**를 누른다.
+
+### 7단계: 에러 버전으로 M6 측정 (2026-12-10)
+
+방 목록 조회가 500을 내는 버전을 dev에 배포하고, 5xx 알림을 받은 뒤 되돌렸다. 자세한 시각은 [docs/PRD.md](../docs/PRD.md) 3장과 `docs/measurements/after/m6*-timeline.tsv`.
+
+| 롤백 방식 | revert PR 생성 → 머지 | revert 머지 → 복구 | 알림 → 복구 |
+|---|---|---|---|
+| 원인 코드 머지를 revert (#86) | 3분 1초 (api 테스트 대기) | 3분 58초 (main 파이프라인이 이미지 재빌드) | 7분 33초 |
+| 이미지 태그 변경을 revert (#91) | 51초 (코드 변경이 없어 테스트 건너뜀) | 58초 (Argo CD 동기화만) | **2분 4초** |
+
+- CI(Tekton)가 붙은 뒤로 코드 revert는 빌드 · 테스트를 다시 거쳐 3분을 넘는다. 태그 revert는 5단계(#25, 1분 0초)와 같은 경로라 목표 안에 들어온다.
+- 알림은 5xx 비율 1% 초과 30초 뒤 울렸고 메일은 같은 분에 왔다. 해제(RESOLVED) 메일도 온다.

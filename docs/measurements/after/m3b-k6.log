@@ -1,0 +1,36 @@
+time="2026-12-09T11:06:15Z" level=info msg="가상 학생 230명, 방 29개, 늘리기 80초, 유지 300초, 대상 http://studyroom-web:8080" source=console
+time="2026-12-09T11:09:30Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/176/heartbeat\": read tcp 10.129.1.29:56326->172.30.58.145:8080: read: connection reset by peer"
+time="2026-12-09T11:09:30Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/168/heartbeat\": EOF"
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 26156  68.220286/s
+    checks_succeeded...: 99.99% 26154 out of 26156
+    checks_failed......: 0.00%  2 out of 26156
+
+    ✗ 하트비트 200
+      ↳  99% — ✓ 26154 / ✗ 2
+
+    CUSTOM
+    heartbeat_gap_ms...............: avg=3s      p(50)=3s     p(95)=3.01s  max=6s   
+    heartbeat_gap_over_15s.........: 0     0/s
+
+    HTTP
+    http_req_duration..............: avg=11.92ms p(50)=9.46ms p(95)=21.2ms max=1.07s
+      { expected_response:true }...: avg=11.93ms p(50)=9.46ms p(95)=21.2ms max=1.07s
+    http_req_failed................: 0.00% 2 out of 26416
+    http_reqs......................: 26416 68.89842/s
+
+    EXECUTION
+    iteration_duration.............: avg=3s      p(50)=3s     p(95)=3s     max=3.17s
+    iterations.....................: 26156 68.220286/s
+    vus............................: 38    min=1          max=230
+    vus_max........................: 230   min=230        max=230
+
+    NETWORK
+    data_received..................: 51 MB 133 kB/s
+    data_sent......................: 12 MB 30 kB/s
+
+
+

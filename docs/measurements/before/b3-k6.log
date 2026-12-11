@@ -1,0 +1,64 @@
+time="2026-12-09T05:48:23Z" level=info msg="가상 학생 230명, 방 29개, 늘리기 80초, 유지 300초, 대상 http://studyroom-web:8080" source=console
+time="2026-12-09T05:51:14Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/c56c3fd8/heartbeat\": dial tcp 172.30.190.78:8080: connect: connection refused"
+time="2026-12-09T05:51:14Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/b775eb7c/heartbeat\": dial tcp 172.30.190.78:8080: connect: connection refused"
+time="2026-12-09T05:51:14Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/434c5e9d/heartbeat\": dial tcp 172.30.190.78:8080: connect: connection refused"
+time="2026-12-09T05:51:14Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/892b1de3/heartbeat\": dial tcp 172.30.190.78:8080: connect: connection refused"
+
+
+  █ THRESHOLDS 
+
+    http_req_duration{name:heartbeat,phase:hold}
+    ✓ 'p(95)<1000' p(95)=7.45ms
+
+    http_req_duration{name:heartbeat}
+    ✓ 'p(95)<1000' p(95)=7.46ms
+
+    http_req_duration{name:signup}
+    ✓ 'p(95)<1000' p(95)=226.15ms
+
+    http_req_failed
+    ✓ 'rate<0.01' rate=0.01%
+
+      {name:heartbeat,phase:hold}
+      ✓ 'rate<0.01' rate=0.01%
+
+      {name:heartbeat}
+      ✓ 'rate<0.01' rate=0.01%
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 26151  68.23253/s
+    checks_succeeded...: 99.98% 26147 out of 26151
+    checks_failed......: 0.01%  4 out of 26151
+
+    ✗ 하트비트 200
+      ↳  99% — ✓ 26147 / ✗ 4
+
+    CUSTOM
+    heartbeat_gap_ms..................: avg=3s       p(50)=3s       p(95)=3s       max=6s      
+    heartbeat_gap_over_15s............: 0      0/s
+
+    HTTP
+    http_req_duration.................: avg=6.08ms   p(50)=3.64ms   p(95)=7.75ms   max=1.05s   
+      { expected_response:true }......: avg=6.08ms   p(50)=3.64ms   p(95)=7.75ms   max=1.05s   
+      { name:heartbeat,phase:hold }...: avg=4.29ms   p(50)=3.77ms   p(95)=7.45ms   max=1.05s   
+      { name:heartbeat }..............: avg=4.51ms   p(50)=3.63ms   p(95)=7.46ms   max=1.05s   
+      { name:signup }.................: avg=183.81ms p(50)=179.35ms p(95)=226.15ms max=230.65ms
+    http_req_failed...................: 0.01%  4 out of 26411
+      { name:heartbeat,phase:hold }...: 0.01%  4 out of 22251
+      { name:heartbeat }..............: 0.01%  4 out of 26151
+    http_reqs.........................: 26411  68.910915/s
+
+    EXECUTION
+    iteration_duration................: avg=3s       p(50)=3s       p(95)=3s       max=3.23s   
+    iterations........................: 26151  68.23253/s
+    vus...............................: 30     min=1          max=230
+    vus_max...........................: 230    min=230        max=230
+
+    NETWORK
+    data_received.....................: 51 MB  132 kB/s
+    data_sent.........................: 8.9 MB 23 kB/s
+
+
+

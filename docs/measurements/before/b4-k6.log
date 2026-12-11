@@ -1,0 +1,66 @@
+time="2026-12-09T05:55:00Z" level=info msg="가상 학생 230명, 방 29개, 늘리기 80초, 유지 300초, 대상 http://studyroom-web:8080" source=console
+time="2026-12-09T05:59:06Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/e8ea45a4/heartbeat\": request timeout"
+time="2026-12-09T05:59:06Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/1f922f16/heartbeat\": request timeout"
+time="2026-12-09T05:59:06Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/26850f56/heartbeat\": request timeout"
+time="2026-12-09T05:59:06Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/bde04589/heartbeat\": request timeout"
+time="2026-12-09T05:59:52Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/fb520991/heartbeat\": request timeout"
+
+
+  █ THRESHOLDS 
+
+    http_req_duration{name:heartbeat,phase:hold}
+    ✓ 'p(95)<1000' p(95)=6.65ms
+
+    http_req_duration{name:heartbeat}
+    ✓ 'p(95)<1000' p(95)=6.73ms
+
+    http_req_duration{name:signup}
+    ✓ 'p(95)<1000' p(95)=232.2ms
+
+    http_req_failed
+    ✗ 'rate<0.01' rate=3.89%
+
+      {name:heartbeat,phase:hold}
+      ✗ 'rate<0.01' rate=4.64%
+
+      {name:heartbeat}
+      ✗ 'rate<0.01' rate=3.93%
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 25664  66.973214/s
+    checks_succeeded...: 96.06% 24654 out of 25664
+    checks_failed......: 3.93%  1010 out of 25664
+
+    ✗ 하트비트 200
+      ↳  96% — ✓ 24654 / ✗ 1010
+
+    CUSTOM
+    heartbeat_gap_ms..................: avg=3.18s    p(50)=3s       p(95)=3s      max=1m3s   
+    heartbeat_gap_over_15s............: 244    0.636747/s
+
+    HTTP
+    http_req_duration.................: avg=67.01ms  p(50)=3.36ms   p(95)=6.94ms  max=1m0s   
+      { expected_response:true }......: avg=9.75ms   p(50)=3.42ms   p(95)=6.91ms  max=31.72s 
+      { name:heartbeat,phase:hold }...: avg=76.7ms   p(50)=3.41ms   p(95)=6.65ms  max=1m0s   
+      { name:heartbeat }..............: avg=65.97ms  p(50)=3.34ms   p(95)=6.73ms  max=1m0s   
+      { name:signup }.................: avg=191.46ms p(50)=189.88ms p(95)=232.2ms max=294.9ms
+    http_req_failed...................: 3.89%  1010 out of 25924
+      { name:heartbeat,phase:hold }...: 4.64%  1010 out of 21760
+      { name:heartbeat }..............: 3.93%  1010 out of 25664
+    http_reqs.........................: 25924  67.651714/s
+
+    EXECUTION
+    iteration_duration................: avg=3.05s    p(50)=3s       p(95)=3s      max=1m0s   
+    iterations........................: 25664  66.973214/s
+    vus...............................: 23     min=2             max=230
+    vus_max...........................: 230    min=230           max=230
+
+    NETWORK
+    data_received.....................: 47 MB  123 kB/s
+    data_sent.........................: 8.8 MB 23 kB/s
+
+
+
+time="2026-12-09T06:01:24Z" level=error msg="thresholds on metrics 'http_req_failed, http_req_failed{name:heartbeat,phase:hold}, http_req_failed{name:heartbeat}' have been crossed"
