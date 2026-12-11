@@ -184,9 +184,9 @@
   - 2026-12-02 `team1`에 ImageStream `k6`([k8s/k6-imagestream.yaml](../k8s/k6-imagestream.yaml))로 `grafana/k6:2.4.0`을 가져옴. 레이어는 처음 받을 때 내부 레지스트리가 보관하고(`referencePolicy: Local`), 주기적 재가져오기는 끔
   - 쓸 때는 `image-registry.openshift-image-registry.svc:5000/team1/k6:2.4.0` (`team1`에서는 `k6:2.4.0`). `team1-dev` · `team1-prod`도 image-puller 권한으로 받을 수 있다
   - 확인: `team1`에서 이 이미지로 `k6 version` 파드 실행 → `k6 v2.4.0`, `restricted-v2` · 임의 UID로 정상 종료. 버전을 올릴 때는 파일의 태그를 바꿔 `oc -n team1 apply -f k8s/k6-imagestream.yaml`
-- [ ] **PR 파이프라인 (#8):** `./gradlew test`, `vision` `pytest`, `web`/`api`/`vision` Containerfile 빌드 검증
+- [x] **PR 파이프라인 (#8):** `./gradlew test`, `vision` `pytest`, `web`/`api`/`vision` Containerfile 빌드 검증
   - [x] 정의 작성: [.tekton/pull-request.yaml](../.tekton/pull-request.yaml) (Pipelines as Code, 연결 방법은 [.tekton/README.md](../.tekton/README.md))
-  - 바뀐 경로(`api/` · `vision/` · `web/` · `.tekton/`)에 해당하는 작업만 돌고, 문서 · `Release/` PR은 바로 통과한다. 필수 체크로 걸어도 롤백 PR이 테스트 · 빌드를 기다리지 않는다
+  - 바뀐 경로(`api/` · `vision/` · `web/` · `.tekton/`, 이후 `admin/` · `charts/` 추가)에 해당하는 작업만 돌고, 문서 · `Release/` PR은 바로 통과한다. 필수 체크로 걸어도 롤백 PR이 테스트 · 빌드를 기다리지 않는다. 지금 작업 목록과 건너뛰기 규칙은 [.tekton/README.md](../.tekton/README.md) 1장
   - `api` 통합 테스트는 Testcontainers 대신 postgres · redis sidecar에 붙는다 (`TEST_DB_URL`이 있으면 sidecar, 없으면 로컬처럼 Testcontainers)
   - [x] 클러스터에서 직접 실행해 `git-clone` · `buildah` 공용 Task 파라미터(`SKIP_PUSH`)와 sidecar 기동 확인 (README 3장)
     - 2026-12-02 `team1`, `c3be8db`: 다섯 작업 전부 성공, 약 3분 30초 (`api-test` 2분 51초가 가장 김, sidecar DB로 통과, 이미지 push 없음). 공용 Task 버전 `git-clone` 0.4.1 · `buildah` 0.8.0
