@@ -1,0 +1,22 @@
+{{- if .Values.backup.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: studyroom-backup
+  annotations:
+    helm.sh/resource-policy: keep
+    # Argo CD는 위 Helm 설정을 따르지 않는다. backup.enabled를 꺼도 sync가 백업을 지우지 않게 한다.
+    argocd.argoproj.io/sync-options: Prune=false
+  labels:
+    app: studyroom
+    component: backup
+spec:
+  {{- if ne .Values.backup.persistence.storageClass nil }}
+  storageClassName: {{ .Values.backup.persistence.storageClass | quote }}
+  {{- end }}
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.backup.persistence.size | quote }}
+{{- end }}

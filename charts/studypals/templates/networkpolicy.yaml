@@ -134,7 +134,7 @@ spec:
         - port: http
 {{- end }}
 ---
-# postgres 5432: api만
+# postgres 5432: api, 백업 CronJob(pg_dump, 켠 환경만)
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -154,10 +154,16 @@ spec:
             matchLabels:
               app: studyroom
               component: api
+        {{- if .Values.backup.enabled }}
+        - podSelector:
+            matchLabels:
+              app: studyroom
+              component: backup
+        {{- end }}
       ports:
         - port: postgres
 ---
-# redis 6379: api만 (vision은 Redis를 쓰지 않는다)
+# redis 6379: api, 백업 CronJob(redis-cli --rdb, 켠 환경만). vision은 Redis를 쓰지 않는다
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -177,6 +183,12 @@ spec:
             matchLabels:
               app: studyroom
               component: api
+        {{- if .Values.backup.enabled }}
+        - podSelector:
+            matchLabels:
+              app: studyroom
+              component: backup
+        {{- end }}
       ports:
         - port: redis
 {{- end }}
