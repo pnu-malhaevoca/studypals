@@ -304,7 +304,9 @@
 - ~~**트레이싱 (`09`)**~~ **제외 (S2-1):** 클러스터에 Tempo가 없다([ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 1장). Micrometer Tracing(OTel bridge)은 2.1에서 로그 `trace_id`를 만드는 데만 쓰고 OTLP exporter는 붙이지 않는다
 - [ ] **네트워크 격리 (`10`):** `NetworkPolicy` 적용 (`web → api:8080`, `web → vision:8000`, `api → postgres:5432`, `api → redis:6379`만 허용)
   - `/api/version`은 외부에서 막혀 클러스터 안에서만 호출하므로 `admin → api:8080`, 스모크 테스트(Tekton `PipelineRun` 파드) `→ api:8080`도 허용해야 함
+  - #98: 차트 `networkPolicy`로 추가하고 dev에서 켬. 기본 차단 후 위 경로와 Router → web, k6 Job → web, `team1` Prometheus → api:8081 · vision:8000만 연다. dev 확인 후 prod (절차는 [차트 README](../charts/studypals/README.md) "네트워크 격리")
 - [ ] **백업 (`11`):** PostgreSQL `pg_dump` · Redis AOF 백업 `CronJob` 구성
+  - NetworkPolicy(#98)를 켠 환경에서는 백업 Job 파드 → postgres:5432 · redis:6379 경로를 `studyroom-postgres` · `studyroom-redis` 정책에 더해야 함
 - [ ] **졸음(`DROWSY`) 감지:** 눈 감김 점수 기반 모델(MediaPipe Face Landmarker 등) 전환 및 1~2초 주기 부하 대응
 - [ ] **정적 파일 해시 캐시 · WebRTC P2P 캠:** 정적 에셋 해시 캐시 및 WebSocket 기반 실시간 시그널링 (채팅 이관은 2.3)
 
