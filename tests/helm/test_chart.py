@@ -68,8 +68,8 @@ def secret_checksum(objects, name):
 
 class ChartTest(unittest.TestCase):
     def test_environment_resources_and_external_ownership(self):
-        # dev's Secret is sealed in Git; prod's is still made by hand until it is converted.
-        for environment, sealed in (("dev", True), ("prod", False)):
+        # Both environments' Secrets are sealed in Git (docs/SECRETS.md).
+        for environment in ("dev", "prod"):
             with self.subTest(environment=environment):
                 objects = render(environment)
                 expected = {
@@ -85,7 +85,8 @@ class ChartTest(unittest.TestCase):
                     ("PodDisruptionBudget", "studyroom-api"),
                     # nginx proxies /admin/ to this Service, so it exists even when admin is disabled.
                     ("Service", "studyroom-admin"),
-                } | ({("SealedSecret", "studyroom-secret")} if sealed else set())
+                    ("SealedSecret", "studyroom-secret"),
+                }
                 if environment == "dev":
                     expected |= {
                         (kind, "studyroom-admin")
