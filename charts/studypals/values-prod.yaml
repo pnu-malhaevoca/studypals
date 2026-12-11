@@ -23,6 +23,9 @@ admin:
   environment: prod
 route:
   host: ""
+# Enable after NetworkPolicy has been verified in dev (#98).
+networkPolicy:
+  enabled: false
 # studyroom-secret for team1-prod, sealed for this namespace and name only (docs/SECRETS.md).
 sealedSecret:
   enabled: true

@@ -12,6 +12,20 @@ sealedSecret:
   enabled: false
   encryptedData: {}
 
+# NetworkPolicy (#98): deny all ingress to the namespace's pods, then allow only the paths the app uses.
+# Egress stays open (DNS, and admin's calls to the Kubernetes API and Prometheus).
+networkPolicy:
+  enabled: false
+  # Prometheus of the COO MonitoringStack that scrapes api (actuator) and vision (k8s/monitoring).
+  prometheus:
+    namespace: team1
+    podLabels:
+      app.kubernetes.io/name: prometheus
+      app.kubernetes.io/instance: studypals
+  # Tekton PipelineRun pods in this namespace call api directly, because the Route hides /api/version:
+  # the smoke test in dev, and the M1 rollout check in prod (docs/PRD.md). Empty closes that path.
+  pipelineNamespace: team1
+
 config:
   PORT: "8080"
   DB_HOST: studyroom-postgres

@@ -8,7 +8,7 @@
 - `values.yaml`: 공통 설정, 이미지 저장소, requests/limits, PVC 용량
 - `values-dev.yaml`: `team1-dev` 배포 설정
 - `values-prod.yaml`: `team1-prod` 배포 설정
-- `templates/`: Deployment 5개(+ admin), Service 6개, PVC 2개, ConfigMap, Route, HPA 2개(api · vision), api PDB, admin ServiceAccount · Role · RoleBinding, SealedSecret(`sealedSecret.enabled`일 때)
+- `templates/`: Deployment 5개(+ admin), Service 6개, PVC 2개, ConfigMap, Route, HPA 2개(api · vision), api PDB, admin ServiceAccount · Role · RoleBinding, SealedSecret(`sealedSecret.enabled`일 때), NetworkPolicy(`networkPolicy.enabled`일 때)
 - `tests/helm/` (저장소 루트): 렌더링된 리소스의 참조 관계와 버전 주입 등을 검증하는 테스트
 
 기존 nginx 이미지가 `studyroom-api` · `studyroom-vision` 이름을 사용하므로 이름을 유지한다.
@@ -197,6 +197,47 @@ Secret을 만드는 방법은 `sealedSecret.enabled`로 고른다.
 - **시연 버튼:** `admin.actionsEnabled`(기본 `false`). dev는 B2 측정 후 켜 두었다(`values-dev.yaml`, 부하는 dev 네임스페이스에만 걸린다). prod는 끈다.
 - **부하 버튼 k6 스크립트:** `files/k6/`(students.js · vision.js · frame.jpg)를 ConfigMap `studyroom-k6-scripts`로 만든다. 이미지는 `admin.k6Image`(`team1/k6:2.4.0`, `k8s/k6-imagestream.yaml`로 미러링).
 - **prod:** dev에서 검증한 admin 이미지 태그가 생기면 `values-prod.yaml`에 태그를 넣고 `admin.enabled: true`로 승격한다. 이때 `studyroom-secret`에 `INTERNAL_API_TOKEN`도 넣는다(위 채팅 전송 방식 스위치).
+
+### 네트워크 격리 (`networkPolicy`, #98)
+
+`networkPolicy.enabled`인 환경(지금은 dev만)에 NetworkPolicy가 생긴다. `studyroom-default-deny`가 네임스페이스의 모든 파드로 들어오는 트래픽을 막고,
+컴포넌트별 정책이 아래 경로만 연다. NetworkPolicy는 합집합이라 경로를 더할 때는 받는 쪽 정책의 `from`에 보내는 쪽을 넣는다.
+
+| 받는 쪽 | 포트 | 보내는 쪽 | 쓰는 곳 |
+|---|---|---|---|
+| web | 8080 | OpenShift Router (`policy-group.network.openshift.io/ingress` 라벨 네임스페이스) | Route |
+| web | 8080 | k6 Job (`app=studyroom-loadtest`, admin을 켠 환경만) | 관리자 [접속 폭증] · [비전 폭증] |
+| api | 8080 | web, admin(켠 환경만) | nginx `/api/`, 관리자 버전 표시 · 채팅 전송 방식 스위치 |
+| api | 8080 | `team1`의 Tekton `PipelineRun` 파드 (`tekton.dev/pipelineRun` 라벨) | dev 스모크 테스트, prod 반영 확인(M1). `/api/version`은 Route에서 404 |
+| api | 8081 | `team1` Prometheus | `/actuator/prometheus` |
+| vision | 8000 | web, `team1` Prometheus | nginx `/vision/`, `/metrics` |
+| admin | 8000 | web | nginx `/admin/` |
+| postgres | 5432 | api | |
+| redis | 6379 | api | |
+
+- **포트:** 정책은 컨테이너 포트 이름(`http` · `actuator` · `postgres` · `redis`)을 쓴다. `config.PORT`로 api 포트를 바꿔도 정책을 고치지 않는다.
+- **나가는 트래픽은 막지 않는다:** 모든 파드가 DNS를 쓰고, admin은 Kubernetes API(호스트 네트워크)와 `team1` Prometheus를 부른다. API 서버 주소는 NetworkPolicy로 정확히 고르기 어렵다.
+- **probe:** kubelet probe는 OVN-Kubernetes가 노드에서 오는 트래픽으로 허용하므로 따로 열지 않는다.
+- **`team1` 쪽 값:** Prometheus는 `networkPolicy.prometheus`(네임스페이스와 파드 라벨, `k8s/monitoring/monitoringstack.yaml`의 이름 `studypals`), 스모크 테스트는 `networkPolicy.pipelineNamespace`로 고른다. `pipelineNamespace`를 비우면 그 경로를 닫는다.
+  ServiceMonitor를 더하면 그 포트도 Prometheus에 열어야 한다. 테스트가 ServiceMonitor 포트와 열린 포트를 비교한다.
+- **`oc port-forward` · `oc exec`:** NetworkPolicy를 거치지 않아 그대로 쓸 수 있다. 같은 네임스페이스에 `oc run`으로 띄운 임시 파드는 라벨이 맞지 않아 앱 파드 어디에도 붙지 못한다.
+  M1처럼 사람이 `/api/version`을 직접 볼 때는 `oc -n team1-dev port-forward svc/studyroom-api 18080:8080`을 띄우고 `curl localhost:18080/api/version`으로 부른다.
+- **dev 확인:** 동기화 뒤 아래를 확인하고, 문제가 없으면 `values-prod.yaml`의 `networkPolicy.enabled`를 켠다.
+  1. 외부 Route로 로그인 · 방 입장 · 채팅 · 비전 판정
+  2. 관리자 대시보드의 현재 버전 표시(admin → api), 채팅 전송 방식 스위치, 짧은 [접속 폭증](k6 → web)
+  3. Prometheus 수집: `up{namespace="team1-dev"}`가 api · vision 모두 1
+  4. 막히는지: 임시 파드에서 postgres · redis · api 접속이 시간 초과로 실패 (켜기 전 2026-12-11에는 셋 다 `열림`)
+
+  ```bash
+  oc -n team1-dev get networkpolicy
+  for target in studyroom-postgres:5432 studyroom-redis:6379 studyroom-api:8080; do
+    oc -n team1-dev run "np-check-$RANDOM" --rm -i --restart=Never --quiet \
+      --image=registry.access.redhat.com/ubi9/ubi-minimal -- \
+      timeout 3 bash -c "</dev/tcp/${target%:*}/${target#*:}" && echo "$target 열림" || echo "$target 막힘"
+  done
+  ```
+
+- **되돌리기:** 서비스가 끊기면 `networkPolicy.enabled: false`로 되돌리는 커밋(`git revert`)을 머지한다. Argo CD가 정책을 지우면 바로 원래대로 통한다.
 
 ## 3. 서버 검증 → dev 설치
 
