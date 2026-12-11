@@ -2,10 +2,13 @@
 
 [PRD.md](PRD.md)를 기준으로 **이미 완료된 1단계 스택 전환 이후** 실제로 수행해야 할 작업과 세부 체크리스트를 정리한 문서입니다.
 
-> **현재 완료 상태 요약 (2026-12-02):**
+> **현재 완료 상태 요약 (2026-12-12):**
 > - 스택 전환(S2-0 · S2-3 · S3-1): Spring Boot 3.5 `api` 전환, PostgreSQL 16 + Redis 7 이원화, Redis 분산 락(`LockRedisUtil`), `graceful shutdown` + `preStop` + `:8081` 프로브, `vision` 서비스(FastAPI + YuNet, `vision-hpa.yaml`), 방 안 채팅(3초 하트비트 + Redis Stream), `Containerfile` 3종, `k8s/` 매니페스트 17개 작성 완료.
-> - 배포 자동화: Helm 차트(S2-4, dev 검증), Argo CD GitOps(S2-6, dev · prod 자동 동기화 + webhook), Tekton CI(S2-5: PR 파이프라인과 main 머지 파이프라인 동작 확인, Pipelines as Code webhook 연결). main에 앱 코드가 머지되면 이미지 빌드 → `deploy` 커밋 → dev 반영까지 사람 손 없이 이어진다 (#33 머지 후).
-> - 모니터링(S3-4, #38): `team1`에 COO Prometheus · Alertmanager · Grafana. dev · prod `api` · `vision` 수집, 서비스 현황 대시보드(플랫폼 메트릭 포함), 5xx 메일 알림. [k8s/monitoring/README.md](../k8s/monitoring/README.md)
+> - 배포 자동화: Helm 차트(S2-4), Argo CD GitOps(S2-6, dev · prod 자동 동기화 + webhook), Tekton CI(S2-5, Pipelines as Code webhook: PR 파이프라인 · main 머지 파이프라인). main에 앱 코드가 머지되면 이미지 빌드 → `deploy` 커밋 → dev 반영까지 사람 손 없이 이어진다 (12/9 · 12/10 `deploy` 커밋 10개 모두 자동, M1 3분 36초). 앱 Secret(`studyroom-secret`)은 Sealed Secrets로 Git에서 관리한다 (#32, dev · prod. 목록은 [SECRETS.md](SECRETS.md)).
+> - 확장 · 모니터링: `api` HPA 2~8(S3-3, #35). 12/9 650명 부하에서 8개까지 늘고 끝나면 2개로 돌아왔다. `team1`에 COO Prometheus · Alertmanager · Grafana(S3-4, #38): dev · prod `api` · `vision` 수집, 서비스 현황 · 채팅 웹소켓 · 로그 대시보드, 5xx 메일 알림. [k8s/monitoring/README.md](../k8s/monitoring/README.md)
+> - 관리자 대시보드(S2-8 · S3-6, #54~#59): dev `/admin/`에서 버전 · 지표 · 파드를 보고 시연 버튼 5개를 누른다. 방 채팅은 스위치로 웹소켓 전환 (#46, 12/9 dev 전환).
+> - After 측정(6장): M1~M5 목표 달성 (`PRD.md` 3장). M6는 12/10에 쟀다 (기록은 #82).
+> - 남은 일: 자동 승격(S3-8), 롤백 검증의 Flyway 실패 시나리오, DoD 점검, 시연 리허설 · 발표 자료.
 
 ---
 
@@ -189,27 +192,32 @@
   - `api` 통합 테스트는 Testcontainers 대신 postgres · redis sidecar에 붙는다 (`TEST_DB_URL`이 있으면 sidecar, 없으면 로컬처럼 Testcontainers)
   - [ ] 클러스터에서 직접 실행해 `git-clone` · `buildah` 공용 Task 파라미터(`SKIP_PUSH`)와 sidecar 기동 확인 (README 3장)
   - [x] 트리거 연결 후 PR status 확인 → `main` Ruleset 필수 체크에 등록 (2026-12-02, 위 Branch Protection · 트리거 연결 참고)
-- [ ] **`main` 머지 파이프라인:**
+- [x] **`main` 머지 파이프라인:**
   - `web` · `api` · `vision` · `admin` 이미지 빌드 및 커밋 SHA 태그 푸시
   - `values-dev.yaml`의 이미지 태그를 새 SHA로 자동 업데이트 및 커밋
   - 머지 시각 기록 (M1 리드타임 측정용)
-  - 정의: [.tekton/push-main.yaml](../.tekton/push-main.yaml) (#33). `api/` · `vision/` · `web/`이 바뀐 push에만 돌고, 세 이미지를 SHA 7자리 태그로 빌드 · push한 뒤 `deploy` 커밋을 Deploy key로 `main`에 push. 머지 시각은 `deploy` 커밋 본문 `Source-Committed-At`에 남긴다
+  - 정의: [.tekton/push-main.yaml](../.tekton/push-main.yaml) (#33). `api/` · `vision/` · `web/` · `admin/`이 바뀐 push에만 돌고, 네 이미지(#55부터 `admin` 포함)를 SHA 7자리 태그로 빌드 · push한 뒤 `deploy` 커밋을 Deploy key로 `main`에 push. 머지 시각은 `deploy` 커밋 본문 `Source-Committed-At`에 남긴다
   - Deploy key: 2026-12-02 등록 (쓰기, 개인키는 `team1` Secret `studypals-deploy-key`에만 있음). 조직 설정에서 Deploy key가 꺼져 있어 켰다 (`deploy_keys_enabled_for_repositories`)
   - [x] 빌드 · push 부분 직접 실행: 2026-12-02 `c3be8db` 세 이미지 push 성공, 약 2분 20초
   - [x] 전체 실행: `deploy` 커밋 → Argo CD dev 반영 확인
     - 2026-12-02 webhook 없이 `c3be8db`로 직접 실행: 2분 37초 만에 `main`에 `f420036 deploy : dev 이미지 태그 c3be8db` push (Deploy key로 보호 규칙 우회, GitHub 로그 `Bypassed rule violations`). Argo CD가 바로 받아 dev 세 Deployment가 `c3be8db`로 롤링, `APP_VERSION` · `GIT_SHA` = `c3be8db`. 파이프라인 시작부터 새 api 파드 기동까지 약 3분 15초
     - 이 실행으로 #15(방 목록 캐시) · #16(nginx 연결 재사용)이 dev에 처음 반영됐다
-  - [ ] #33 머지 후 실제 앱 코드 머지로 자동 실행되는지, `deploy` 커밋에는 다시 돌지 않는지 확인
+  - [x] #33 머지 후 실제 앱 코드 머지로 자동 실행되는지, `deploy` 커밋에는 다시 돌지 않는지 확인
+    - 12/9 · 12/10 앱 코드 머지마다 `deploy` 커밋이 자동으로 붙었다 (12/9 8개, 12/10 2개). #77 머지 → dev 반영 3분 36초 (6장 M1)
+    - 2026-12-12 `team1`에 남은 push PipelineRun 6개(12/9~12/10)는 모두 앱 코드 머지 커밋에서 돌았다. `deploy` 커밋과 문서 · 차트만 바꾼 머지(#94 · #96 등)에는 실행이 없다
 
 ---
 
 ## 4. 오토스케일링 · 모니터링 · 로깅 (Sprint 3) — 팀원C
 
 ### 4.1 `api` HPA 및 DB 커넥션 보호 (`S3-3`) — 팀원C
-- [ ] **`api` HPA 추가 (#35):** Helm 차트에 `studyroom-api` HPA 작성 (`minReplicas: 2`, `maxReplicas: 8`, CPU 평균 사용률 기준)
+- [x] **`api` HPA 추가 (#35):** Helm 차트에 `studyroom-api` HPA 작성 (`minReplicas: 2`, `maxReplicas: 8`, CPU 평균 사용률 기준)
   - [x] 차트 작성: `templates/api-hpa.yaml` (CPU 70%, vision과 같은 기준). HPA를 켜면 Deployment에 `replicas`를 쓰지 않고, PDB `minAvailable` 검증은 `minReplicas` 기준으로 한다
   - [x] 커넥션 한도 테스트: `(maxReplicas 8 + maxSurge 1) × HikariCP 10 = 90 ≤ 97`(`max_connections` 100 − 관리자 예약 3)을 Helm 테스트로 막는다. 실측은 #36
-  - [ ] 머지 후 dev · prod에서 `oc get hpa`로 지표(TARGETS)가 잡히는지, 부하 때 늘고 끝나면 줄어드는지, 8파드일 때 DB 커넥션이 80개인지(#36) 확인
+  - [x] 머지 후 dev · prod에서 `oc get hpa`로 지표(TARGETS)가 잡히는지, 부하 때 늘고 끝나면 줄어드는지, 8파드일 때 DB 커넥션이 80개인지(#36) 확인
+    - 2026-12-12 dev · prod 모두 `cpu: 0%/70%`, 최소 2 · 최대 8, 현재 2. prod에는 부하를 걸지 않아 늘고 줄어드는 것은 dev에서만 봤다
+    - dev 12/9 M5(650명): 19:40 2개 → 19:43 8개, 부하가 끝나고 20:06 2개 (KST, 1분 단위 조회. `PRD.md` 3장). M2(230명 부하 중 [배포] 반복, 21:57~22:13) 때도 8개까지 늘었다가 22:20 2개
+    - DB 커넥션은 파드 수 × 10을 넘지 않았다. 8파드 80개, 부하 중 배포로 9파드일 때 90개가 최대(한도 97). 커넥션 대기(`hikaricp_connections_pending`) 최대 0, 획득 타임아웃 0 (`team1` Prometheus, 보존 기간인 12/9 03시~12/12 03시 조회)
   - 처음 반영될 때 Deployment에서 `replicas`가 빠지며 api가 한 번 1개로 줄었다가 HPA가 2개로 되돌린다. 부하 시연 중에는 머지하지 않는다
 - [x] **커넥션 한도 검증 (#36):** 최대 8파드 × HikariCP 풀 10개 = 80 커넥션으로 PostgreSQL `max_connections`(100) 이내 유지 확인
   - 결과 (2026-12-02, dev 실측): `max_connections` 100, `superuser_reserved_connections` 3 → 앱 한도 97. 풀이 최소 = 최대 = 10이라 파드마다 요청이 없어도 정확히 10개를 잡는다 (2파드 20개). 8파드면 80개, 8파드에서 배포하면 90개
