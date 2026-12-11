@@ -123,9 +123,11 @@ docker compose up -d
 
 ### 2) API 서버 실행 (`:8080`, Actuator `:8081`)
 
+`JWT_SECRET`은 32바이트 이상 키를 표준 Base64로 인코딩한 값이어야 합니다. api는 시작할 때 이 값을 Base64로 디코딩하므로 일반 문자열을 넣으면 뜨지 않습니다. 아래 값은 CI · 테스트와 같은 로컬 전용 값이고, api와 vision은 같은 값을 써야 합니다.
+
 ```bash
 cd studypals/api
-JWT_SECRET=local-dev-secret-key-at-least-32-bytes ./gradlew bootRun
+JWT_SECRET=c3R1ZHlwYWxzLWRldi1vbmx5LWp3dC1zZWNyZXQta2V5LTI1Ni1iaXRzLWxvbmc= ./gradlew bootRun
 ```
 
 테스트 실행(Testcontainers 사용):
@@ -140,7 +142,7 @@ cd studypals/api
 ```bash
 cd studypals/vision
 pip install -r requirements.txt
-JWT_SECRET=local-dev-secret-key-at-least-32-bytes uvicorn app:app --host 0.0.0.0 --port 8000
+JWT_SECRET=c3R1ZHlwYWxzLWRldi1vbmx5LWp3dC1zZWNyZXQta2V5LTI1Ni1iaXRzLWxvbmc= uvicorn app:app --host 0.0.0.0 --port 8000
 ```
 
 테스트 실행:
@@ -148,7 +150,7 @@ JWT_SECRET=local-dev-secret-key-at-least-32-bytes uvicorn app:app --host 0.0.0.0
 ```bash
 cd studypals/vision
 pip install -r requirements-dev.txt
-JWT_SECRET=local-dev-secret-key-at-least-32-bytes python -m pytest
+JWT_SECRET=c3R1ZHlwYWxzLWRldi1vbmx5LWp3dC1zZWNyZXQta2V5LTI1Ni1iaXRzLWxvbmc= python -m pytest
 ```
 
 컨테이너와 같은 JSON 한 줄 로그로 보려면 `--log-config log_config.json --no-access-log`를 붙입니다. `api`는 로컬에서도 항상 JSON 로그를 출력합니다.
