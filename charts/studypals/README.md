@@ -155,8 +155,8 @@ Secret을 만드는 방법은 `sealedSecret.enabled`로 고른다.
 
 | 값 | Secret을 만드는 곳 | 현재 |
 |---|---|---|
-| `true` | 차트의 SealedSecret. 환경별 values 파일의 `sealedSecret.encryptedData`(kubeseal 암호문)를 Sealed Secrets 컨트롤러가 풀어 만든다 | dev |
-| `false` (기본값) | 차트 밖. 네임스페이스에 Secret이 미리 있어야 한다 | prod |
+| `true` | 차트의 SealedSecret. 환경별 values 파일의 `sealedSecret.encryptedData`(kubeseal 암호문)를 Sealed Secrets 컨트롤러가 풀어 만든다 | dev · prod |
+| `false` (기본값) | 차트 밖. 네임스페이스에 Secret이 미리 있어야 한다 | 없음 |
 
 암호문 만들기 · 값 바꾸기 · 기존 Secret 전환 절차는 [docs/SECRETS.md](../../docs/SECRETS.md) 4장을 따른다.
 평문 Secret 파일은 만들지 않고, 평문 값은 values나 렌더링 결과에 넣지 않는다.
@@ -191,18 +191,12 @@ Secret을 만드는 방법은 `sealedSecret.enabled`로 고른다.
 - **이미지:** `team1`의 `studypals-admin` ImageStream (`k8s/buildconfig.yaml`). main 머지 파이프라인이 다른 이미지와 같은 SHA 태그로 빌드하고 `values-dev.yaml`의 `admin.image.tag`도 함께 바꾼다.
 - **권한(Role):** 자기 네임스페이스의 Pod 조회 · 삭제, Pod 로그 조회(k6 결과 요약), Job 생성 · 조회 · 삭제, Deployment 조회 · patch([배포] 롤링 재시작), HPA 조회만. 파드 수 · HPA는 Kubernetes API로 직접 읽고, 앱 지표는 `team1` Prometheus(인증 없음)에서 읽어 thanos-querier 권한은 필요 없다. Secret · ConfigMap 읽기는 없다. Tekton `PipelineRun`은 `team1`에 있어 이 차트(dev 네임스페이스) 밖이므로, 파이프라인 표시용 조회 권한만 `k8s/admin-pipeline-viewer.yaml`로 따로 준다 (`oc apply -n team1 -f k8s/admin-pipeline-viewer.yaml`, 한 번).
 - **채팅 전송 방식 스위치(#59):** admin은 앱 Secret에서 `INTERNAL_API_TOKEN` 한 키만 받는다(`optional`, DB · Redis 비밀번호 · `JWT_SECRET`은 받지 않음). api도 같은 키를 `optional` `secretKeyRef`로 받는다. 환경변수라 키를 넣은 뒤 새로 뜬 파드부터 읽는다.
-  `sealedSecret`을 켠 환경(dev)은 [docs/SECRETS.md](../../docs/SECRETS.md) 4.1로 `encryptedData`에 넣으면 api · admin이 같이 다시 뜬다(`checksum/secret`).
-  손으로 만든 Secret(prod, 전환 전)은 아래처럼 넣고, 그 뒤에는 [배포] 버튼(api)과 admin 재배포가 필요하다.
-  dev는 이 명령을 쓰지 않는다. 클러스터에서 직접 고친 값은 컨트롤러가 1분 안에 Git 값으로 되돌린다.
-
-  ```powershell
-  $tok = -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
-  # Windows PowerShell 5.1은 oc에 JSON 인자를 넘길 때 따옴표를 지우므로 patch 대신 set data를 쓴다
-  oc -n team1-prod set data secret/studyroom-secret "INTERNAL_API_TOKEN=$tok"
-  ```
+  dev · prod 모두 `sealedSecret`을 켰으므로 [docs/SECRETS.md](../../docs/SECRETS.md) 4.1로 `encryptedData`에 넣는다. 그러면 api · admin이 같이 다시 뜬다(`checksum/secret`).
+  prod에는 아직 이 키가 없다. prod에서 admin을 켤 때 같은 절차로 `values-prod.yaml`에 넣는다.
+  `oc set data`처럼 클러스터에서 Secret을 직접 고치지 않는다. 컨트롤러가 1분 안에 Git 값으로 되돌린다.
 - **시연 버튼:** `admin.actionsEnabled`(기본 `false`). dev는 B2 측정 후 켜 두었다(`values-dev.yaml`, 부하는 dev 네임스페이스에만 걸린다). prod는 끈다.
 - **부하 버튼 k6 스크립트:** `files/k6/`(students.js · vision.js · frame.jpg)를 ConfigMap `studyroom-k6-scripts`로 만든다. 이미지는 `admin.k6Image`(`team1/k6:2.4.0`, `k8s/k6-imagestream.yaml`로 미러링).
-- **prod:** dev에서 검증한 admin 이미지 태그가 생기면 `values-prod.yaml`에 태그를 넣고 `admin.enabled: true`로 승격한다.
+- **prod:** dev에서 검증한 admin 이미지 태그가 생기면 `values-prod.yaml`에 태그를 넣고 `admin.enabled: true`로 승격한다. 이때 `studyroom-secret`에 `INTERNAL_API_TOKEN`도 넣는다(위 채팅 전송 방식 스위치).
 
 ## 3. 서버 검증 → dev 설치
 
