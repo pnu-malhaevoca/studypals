@@ -30,6 +30,9 @@ spec:
     metadata:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/app-configmap.yaml") . | sha256sum }}
+        {{- with include "studypals.secretChecksum" (list . (list "JWT_SECRET" "INTERNAL_API_TOKEN")) }}
+        checksum/secret: {{ . }}
+        {{- end }}
       labels:
         app: studyroom
         component: api

@@ -20,6 +20,10 @@ spec:
       component: admin
   template:
     metadata:
+      {{- with include "studypals.secretChecksum" (list . (list "INTERNAL_API_TOKEN")) }}
+      annotations:
+        checksum/secret: {{ . }}
+      {{- end }}
       labels:
         app: studyroom
         component: admin

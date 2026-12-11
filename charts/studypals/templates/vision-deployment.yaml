@@ -20,6 +20,10 @@ spec:
       component: vision
   template:
     metadata:
+      {{- with include "studypals.secretChecksum" (list . (list "JWT_SECRET")) }}
+      annotations:
+        checksum/secret: {{ . }}
+      {{- end }}
       labels:
         app: studyroom
         component: vision
