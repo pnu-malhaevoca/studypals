@@ -36,7 +36,7 @@
 - 스크립트는 `charts/studypals/files/k6/`에 있고 ConfigMap `studyroom-k6-scripts`로 Job에 마운트된다. 이미지는 `team1/k6:2.4.0`(미러링).
 - 대상은 공용 Router를 거치지 않는 `studyroom-web:8080` Service. nginx 경유라 `/vision/` 속도 제한(쿠키당 초당 2회)도 실제와 같다.
 - 부하는 한 번에 하나만 돈다 (서버가 409로 막는다). Job에 `activeDeadlineSeconds`(늘리기 + 유지 + 180초)를 걸어 관리자 대시보드가 죽어도 끝난다. 끝난 Job은 30분 뒤 지워진다.
-- 가상 학생 계정 · 방은 실행마다 새로 만든다 (`lt<실행 id>v<번호>`, 방 `부하 <실행 id> <번호>`). 비밀번호도 실행마다 무작위. 빈 방은 api의 비활성 방 정리가 지운다.
+- 가상 학생 계정 · 방은 실행마다 새로 만든다 (`lt<실행 id>v<번호>`, 방 `부하 <실행 id> <번호>`). 비밀번호도 실행마다 무작위. 부하가 끝나도 방은 지우지 않는다. api의 비활성 방 정리(`RoomCleanupScheduler`, 1시간마다)가 3일 넘게 빈 방만 지우므로 그동안은 방 목록에 남는다. 부하는 dev에서만 돌고 측정값에도 영향이 없어 k6에서 따로 지우지 않기로 했다. 시연 화면에 남은 방은 Showcase 직전에 한 번 정리한다.
 - 결과 요약의 `heartbeat_gap_over_15s`가 M4(공부시간 15초 끊김) 횟수, `http_req_failed`가 에러율, `heartbeat_gap_ms`가 하트비트 간격이다. 하트비트 p95는 대시보드 지표 칸(Prometheus)에서 본다.
 - k6 스크립트만 직접 돌릴 때: `k6 run -e TARGET=http://localhost:8080 -e STUDENTS=5 -e HOLD_SECONDS=30 charts/studypals/files/k6/students.js`
 
