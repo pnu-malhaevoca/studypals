@@ -4,11 +4,11 @@ import subprocess
 import tempfile
 import unittest
 
-from test_chart import container, render
+from test_chart import container, plain_env, render
 
 
 def environment(objects):
-    return {entry["name"]: entry["value"] for entry in container(objects, "api")["env"]}
+    return plain_env(container(objects, "api"))
 
 
 class GitShaTest(unittest.TestCase):
