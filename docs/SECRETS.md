@@ -17,6 +17,12 @@ Secret을 새로 만들거나 관리 방식을 바꾸면 1장 표를 같이 고�
 | `studypals-grafana-admin` | `team1` | `GF_SECURITY_ADMIN_USER` · `GF_SECURITY_ADMIN_PASSWORD` | Grafana 로그인 | 손으로 만듦 | [k8s/monitoring/README.md](../k8s/monitoring/README.md) |
 | `studypals-alertmanager-smtp` | `team1` | `password` (Gmail 앱 비밀번호) | 알림 메일 | 손으로 만듦 | [alertmanager-email.yaml.example](../k8s/monitoring/alertmanager-email.yaml.example) |
 
+`studyroom-secret` 말고는 Sealed Secrets로 바꾸지 않고 손으로 관리한다 (2026-12-11 결정).
+
+- `team1`의 4개는 Argo CD가 배포하지 않는다. SealedSecret으로 바꿔도 `oc apply`는 손으로 해야 하고, 값을 바꿀 때 단계만 늘어난다.
+- `studyroom-admin-secret`은 차트가 앱 Secret만 봉인할 수 있어서, 바꾸려면 차트 설정과 테스트를 새로 만들어야 한다.
+- 컨트롤러 개인키를 백업하지 않으므로 클러스터를 새로 만들면 저장소의 암호문은 쓸 수 없다(4.3). Git에 넣어도 백업이 되지 않는다.
+
 만료 · 교체가 필요한 것
 
 - `studypals-pac`의 `provider.token`: GitHub fine-grained 토큰, 팀원A 발급, **만료 2027-01-01**. 만료되면 PR 검사 결과가 올라오지 않는다.
