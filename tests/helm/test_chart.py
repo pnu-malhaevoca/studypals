@@ -13,6 +13,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts/studypals"
 HELM = os.environ.get("HELM_BIN", "helm")
+SECRET_KEYS = {"POSTGRESQL_USER", "POSTGRESQL_PASSWORD", "POSTGRESQL_DATABASE", "REDIS_PASSWORD", "JWT_SECRET"}
+# May be absent: api turns its internal API off without it (#59).
+OPTIONAL_SECRET_KEYS = {"INTERNAL_API_TOKEN"}
 
 
 def render(environment="dev", *overrides, values_files=()):
@@ -40,9 +43,33 @@ def container(objects, name):
     return objects[("Deployment", f"studyroom-{name}")]["spec"]["template"]["spec"]["containers"][0]
 
 
+def plain_env(spec):
+    """Literal env values only; Secret references have no value."""
+    return {entry["name"]: entry["value"] for entry in spec.get("env", []) if "value" in entry}
+
+
+def render_sealed(encrypted_data, environment="dev", **values):
+    """Render with sealedSecret enabled and exactly these ciphertexts (opaque strings to the chart)."""
+    environment_values = yaml.safe_load((CHART / f"values-{environment}.yaml").read_text(encoding="utf-8"))
+    inherited = (environment_values.get("sealedSecret") or {}).get("encryptedData") or {}
+    # Helm merges maps, so null out the environment's own ciphertexts.
+    encrypted_data = {key: None for key in inherited} | encrypted_data
+    with tempfile.TemporaryDirectory() as directory:
+        values_file = Path(directory) / "sealed.yaml"
+        values["sealedSecret"] = {"enabled": True, "encryptedData": encrypted_data}
+        values_file.write_text(yaml.safe_dump(values), encoding="utf-8")
+        return render(environment, values_files=[values_file])
+
+
+def secret_checksum(objects, name):
+    annotations = objects[("Deployment", f"studyroom-{name}")]["spec"]["template"]["metadata"].get("annotations", {})
+    return annotations.get("checksum/secret")
+
+
 class ChartTest(unittest.TestCase):
     def test_environment_resources_and_external_ownership(self):
-        for environment in ("dev", "prod"):
+        # dev's Secret is sealed in Git; prod's is still made by hand until it is converted.
+        for environment, sealed in (("dev", True), ("prod", False)):
             with self.subTest(environment=environment):
                 objects = render(environment)
                 expected = {
@@ -58,7 +85,7 @@ class ChartTest(unittest.TestCase):
                     ("PodDisruptionBudget", "studyroom-api"),
                     # nginx proxies /admin/ to this Service, so it exists even when admin is disabled.
                     ("Service", "studyroom-admin"),
-                }
+                } | ({("SealedSecret", "studyroom-secret")} if sealed else set())
                 if environment == "dev":
                     expected |= {
                         (kind, "studyroom-admin")
@@ -74,18 +101,18 @@ class ChartTest(unittest.TestCase):
                 objects = render("dev", f"api.image.tag={tag}")
                 api = container(objects, "api")
                 self.assertEqual(api["image"], f"image-registry.openshift-image-registry.svc:5000/team1/studypals-api:{tag}")
-                env = {entry["name"]: entry["value"] for entry in api["env"]}
+                env = plain_env(api)
                 self.assertEqual(env, {"APP_VERSION": tag, "GIT_SHA": tag})
                 self.assertTrue(all(isinstance(value, str) for value in env.values()))
         objects = render("prod", "api.image.tag=v1.0", "api.gitSha=abcdef1234567")
-        env = {entry["name"]: entry["value"] for entry in container(objects, "api")["env"]}
+        env = plain_env(container(objects, "api"))
         self.assertEqual(env, {"APP_VERSION": "v1.0", "GIT_SHA": "abcdef1234567"})
         config = objects[("ConfigMap", "studyroom-config")]["data"]
         self.assertNotIn("APP_VERSION", config)
         self.assertNotIn("GIT_SHA", config)
 
     def test_latest_does_not_claim_a_commit_sha(self):
-        env = {entry["name"]: entry["value"] for entry in container(render("dev", "api.image.tag=latest"), "api")["env"]}
+        env = plain_env(container(render("dev", "api.image.tag=latest"), "api"))
         self.assertEqual(env, {"APP_VERSION": "latest", "GIT_SHA": "unknown"})
 
     def test_unquoted_numeric_tags_in_values_fail(self):
@@ -108,7 +135,7 @@ class ChartTest(unittest.TestCase):
                     values_file.write_text(f'api:\n  image:\n    tag: "{tag}"\n')
                     api = container(render(values_files=[values_file]), "api")
                     self.assertTrue(api["image"].endswith(":" + tag))
-                    env = {entry["name"]: entry["value"] for entry in api["env"]}
+                    env = plain_env(api)
                     self.assertEqual(env, {"APP_VERSION": tag, "GIT_SHA": tag})
 
     def test_config_changes_roll_api_pods(self):
@@ -177,7 +204,8 @@ class ChartTest(unittest.TestCase):
         self.assertEqual(route["spec"]["to"]["name"], "studyroom-web")
 
     def test_external_secret_and_persistence_references(self):
-        objects = render("dev", "existingSecret=custom-secret")
+        # Hand-made mode: sealed ciphertexts only decrypt under the name they were sealed for.
+        objects = render("dev", "existingSecret=custom-secret", "sealedSecret.enabled=false")
         for name in ("api", "vision", "postgres", "redis"):
             spec = container(objects, name)
             references = [entry["valueFrom"]["secretKeyRef"]["name"] for entry in spec.get("env", []) if "valueFrom" in entry]
@@ -194,6 +222,103 @@ class ChartTest(unittest.TestCase):
         objects = render("dev", "postgres.persistence.storageClass=gp3", "redis.persistence.storageClass=")
         self.assertEqual(objects[("PersistentVolumeClaim", "studyroom-postgres-data")]["spec"]["storageClassName"], "gp3")
         self.assertEqual(objects[("PersistentVolumeClaim", "studyroom-redis-data")]["spec"]["storageClassName"], "")
+
+    def test_api_reads_each_secret_key_explicitly(self):
+        # envFrom secretRef would start api on application.yml defaults when a key is missing.
+        api = container(render(), "api")
+        references = {entry["name"]: entry["valueFrom"]["secretKeyRef"] for entry in api["env"] if "valueFrom" in entry}
+        # Without envFrom, a key the chart does not list never reaches api (INTERNAL_API_TOKEN, #59).
+        self.assertEqual(set(references), SECRET_KEYS | OPTIONAL_SECRET_KEYS)
+        for name, reference in references.items():
+            with self.subTest(key=name):
+                self.assertEqual(reference["key"], name)
+                self.assertEqual(reference.get("optional", False), name in OPTIONAL_SECRET_KEYS)
+        self.assertEqual(api["envFrom"], [{"configMapRef": {"name": "studyroom-config"}}])
+
+    def test_hand_made_secret_mode_renders_no_sealed_secret(self):
+        objects = render("dev", "sealedSecret.enabled=false")
+        self.assertNotIn("SealedSecret", {kind for kind, _ in objects})
+        for name in ("api", "vision", "admin"):
+            with self.subTest(component=name):
+                self.assertIsNone(secret_checksum(objects, name))
+
+    def test_sealed_secret_owns_existing_secret(self):
+        encrypted = {key: f"AgB{key}" for key in SECRET_KEYS}
+        objects = render_sealed(encrypted, existingSecret="custom-secret")
+        sealed = objects[("SealedSecret", "custom-secret")]
+        self.assertEqual(sealed["apiVersion"], "bitnami.com/v1alpha1")
+        self.assertNotIn("namespace", sealed["metadata"])
+        self.assertEqual(sealed["spec"]["encryptedData"], encrypted)
+        self.assertEqual(sealed["spec"]["template"]["metadata"]["name"], "custom-secret")
+        annotations = sealed["metadata"]["annotations"]
+        # The Secret must be updated before the pods that read it roll.
+        self.assertEqual(annotations["argocd.argoproj.io/sync-wave"], "-1")
+        # Pruning the SealedSecret would delete the Secret through its owner reference.
+        self.assertEqual(annotations["argocd.argoproj.io/sync-options"], "Prune=false")
+        for name in ("api", "vision", "postgres", "redis"):
+            with self.subTest(component=name):
+                spec = container(objects, name)
+                references = {entry["valueFrom"]["secretKeyRef"]["name"] for entry in spec["env"] if "valueFrom" in entry}
+                self.assertEqual(references, {"custom-secret"})
+
+    def test_environment_sealed_values_are_kubeseal_ciphertext(self):
+        # A pasted plaintext value would be published in this public repository.
+        for values_file in ("values.yaml", "values-dev.yaml", "values-prod.yaml"):
+            values = yaml.safe_load((CHART / values_file).read_text(encoding="utf-8")) or {}
+            # "encryptedData:" with nothing under it parses as None.
+            encrypted = (values.get("sealedSecret") or {}).get("encryptedData") or {}
+            for key, value in encrypted.items():
+                with self.subTest(values_file=values_file, key=key):
+                    self.assertIn(key, SECRET_KEYS | OPTIONAL_SECRET_KEYS)
+                    # kubeseal output: version-prefixed base64 holding a 4096-bit RSA-wrapped session key.
+                    self.assertRegex(value, r"^Ag[A-Za-z0-9+/]{600,}={0,2}$")
+
+    def test_sealed_secret_requires_every_key(self):
+        for missing in sorted(SECRET_KEYS):
+            with self.subTest(missing=missing):
+                with self.assertRaises(subprocess.CalledProcessError) as caught:
+                    render_sealed({key: "AgB" for key in SECRET_KEYS - {missing}})
+                self.assertIn(f"sealedSecret.encryptedData.{missing} is required", caught.exception.stderr)
+
+    def test_sealed_secret_rejects_empty_and_unknown_keys(self):
+        encrypted = {key: f"AgB{key}" for key in SECRET_KEYS}
+        # Helm drops a key overridden with null, so it is reported as missing, never rendered empty.
+        for value in ("", None):
+            with self.subTest(value=value):
+                with self.assertRaises(subprocess.CalledProcessError) as caught:
+                    render_sealed({**encrypted, "REDIS_PASSWORD": value})
+                self.assertIn("sealedSecret.encryptedData.REDIS_PASSWORD is required", caught.exception.stderr)
+        # A misspelled key would otherwise become an extra key in the Secret.
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            render_sealed({**encrypted, "JWT_SECRT": "AgBtypo"})
+        self.assertIn("sealedSecret.encryptedData.JWT_SECRT is not a key of studyroom-secret", caught.exception.stderr)
+
+    def test_sealed_secret_keeps_optional_internal_token(self):
+        encrypted = {key: f"AgB{key}" for key in SECRET_KEYS}
+        without = render_sealed(encrypted)[("SealedSecret", "studyroom-secret")]["spec"]["encryptedData"]
+        self.assertNotIn("INTERNAL_API_TOKEN", without)
+        with_token = render_sealed({**encrypted, "INTERNAL_API_TOKEN": "AgBtoken"})
+        self.assertEqual(with_token[("SealedSecret", "studyroom-secret")]["spec"]["encryptedData"]["INTERNAL_API_TOKEN"], "AgBtoken")
+
+    def test_sealed_key_changes_roll_only_the_pods_that_read_them(self):
+        # Pods sharing a key roll together: api and vision verify the same JWT, admin calls api's
+        # internal API with the same token. postgres and redis apply a new password only on their
+        # own restart, so rolling api first would start pods with credentials they do not accept yet.
+        rolls = {"JWT_SECRET": {"api", "vision"}, "INTERNAL_API_TOKEN": {"api", "admin"}}
+        encrypted = {key: f"AgB{key}" for key in SECRET_KEYS | OPTIONAL_SECRET_KEYS}
+        original = render_sealed(encrypted)
+        for name in ("api", "vision", "admin"):
+            with self.subTest(component=name):
+                self.assertRegex(secret_checksum(original, name), r"^[0-9a-f]{64}$")
+                self.assertEqual(secret_checksum(original, name), secret_checksum(render_sealed(encrypted), name))
+        for key in sorted(SECRET_KEYS | OPTIONAL_SECRET_KEYS):
+            changed = render_sealed({**encrypted, key: "AgBchanged"})
+            for name in ("api", "vision", "admin"):
+                with self.subTest(changed=key, component=name):
+                    if name in rolls.get(key, set()):
+                        self.assertNotEqual(secret_checksum(original, name), secret_checksum(changed, name))
+                    else:
+                        self.assertEqual(secret_checksum(original, name), secret_checksum(changed, name))
 
     def test_availability_and_openshift_security(self):
         objects = render()

@@ -146,6 +146,13 @@
 - [x] **기능 smoke test:** 테스트 계정 2개의 가입·로그인·방 생성·동시 입장·채팅 전달·퇴장 및 API 발급 JWT로 vision JPEG 추론 성공 (테스트 계정 2개·비활성 방 1개 잔존)
 - [x] **web 저부하 롤링 검증:** 동일 digest의 시험 태그로 업데이트 후 SHA 태그 복원. 종료 보완 후 90초 동안 `/` 및 `/api/healthz` 각 145건, 총 290건 실패 0. 고부하·기존 사용자 세션 유지 검증은 별도
 - [ ] **#5 API 응답 검증:** PR #6이 포함된 실제 API 이미지 배포 후 내부 `/api/version` 응답과 태그·SHA 일치 확인
+- [ ] **Secret 관리 개선 (#32):** Sealed Secrets(강사님 설치, 2026-12-02)로 Secret을 Git에서 관리. 목록 · 절차는 [SECRETS.md](SECRETS.md)
+  - [ ] 차트 `sealedSecret` 추가, api가 Secret 키를 하나씩 받도록 변경(키가 빠지면 기본값으로 뜨지 않음), `JWT_SECRET`이 바뀌면 `checksum/secret`으로 api · vision 자동 롤링, dev 전환 (현재 값 유지)
+  - [ ] PR 파이프라인에 `chart-test` 추가 (helm lint + `tests/helm`, Argo CD와 같은 Helm v4.2.1)
+  - [ ] prod 전환
+  - [ ] `team1`의 `studypals-pac` · `studypals-deploy-key` · `studypals-grafana-admin` · `studypals-alertmanager-smtp` 전환 (`oc apply`, PAC 토큰은 만료 2027-01-01 전 갱신과 같이)
+  - [ ] `team1-dev`의 `studyroom-admin-secret`(관리자 대시보드, #55) 전환
+  - 확인 (2026-12-07): dev · prod `JWT_SECRET`은 랜덤 키(dev 48바이트, prod 32바이트, 서로 다름)라 교체하지 않는다
 
 ### 3.2 ArgoCD GitOps 연동 및 승격·롤백 (`S2-6`, `S3-8`) — 팀원B · **필수**
 - [x] **ArgoCD Application 구성:** 2026-12-01 dev · prod 등록 완료 ([argocd/](../argocd/README.md), #17)
@@ -300,3 +307,56 @@
 - [ ] **백업 (`11`):** PostgreSQL `pg_dump` · Redis AOF 백업 `CronJob` 구성
 - [ ] **졸음(`DROWSY`) 감지:** 눈 감김 점수 기반 모델(MediaPipe Face Landmarker 등) 전환 및 1~2초 주기 부하 대응
 - [ ] **정적 파일 해시 캐시 · WebRTC P2P 캠:** 정적 에셋 해시 캐시 및 WebSocket 기반 실시간 시그널링 (채팅 이관은 2.3)
+
+### 7.1 기술 범위(01~12) 밖 추가 후보 — 지금 권한으로 가능
+
+팀 권한(네임스페이스 `admin`)으로 바로 할 수 있는 항목이다. 괄호 안 지표는 [PRD.md](PRD.md) 3장 M1~M6.
+
+- [ ] **점진적 배포 (Argo Rollouts 카나리, `M3` · `M6`):** `api`를 `Rollout`으로 바꿔 10% → 50% → 100% 순서로 배포한다. 단계마다 `AnalysisTemplate`이 `team1` Prometheus의 5xx 비율을 조회하고, 기준을 넘으면 자동으로 중단 · 롤백한다
+  - 먼저 확인: `oc api-resources | grep -iE 'rollout|analysistemplate'`, `oc auth can-i create rolloutmanagers.argoproj.io -n team1-dev`. OpenShift GitOps는 `RolloutManager`로 Argo Rollouts를 지원하지만 이 클러스터에서 쓸 수 있는지는 아직 모른다. 없으면 7.2로 요청한다
+  - Route 트래픽 플러그인 없이 레플리카 비율 카나리로 시작한다. `api` HPA의 `scaleTargetRef`는 `Rollout`으로 바꾼다
+  - CRD를 못 쓰면 대안: OpenShift Route `alternateBackends` 가중치로 직접 카나리 · 블루그린
+  - 시연 효과: "에러 버전 배포 → 알림 → `git revert`로 3분 안에 복구"를 "10% 단계에서 자동 중단"으로 바꿀 수 있다
+- [ ] **이미지 취약점 스캔 · SBOM (Trivy, CI 가산점):** `push-main` 파이프라인에서 이미지 빌드 직후 Trivy로 스캔하고, CRITICAL이 있으면 `update-dev-values`(deploy 커밋)를 막는다. SBOM(CycloneDX)은 결과물로 남긴다
+  - Trivy 이미지는 k6처럼 `ImageStream`으로 내부 레지스트리에 미러링한다 (#30). 취약점 DB를 받으려면 외부 접속이 필요하다
+  - Tekton Chains(이미지 서명 · 출처 증명)가 OpenShift Pipelines에서 켜져 있는지 확인: `oc -n team1 get taskrun -o yaml | grep chains.tekton.dev`. 켜져 있으면 서명까지 같이 내세운다
+- [ ] **Policy as Code (conftest/OPA · kube-linter · hadolint):** PR 파이프라인 `chart-test`에서 Helm 렌더 결과를 정책으로 검사한다
+  - 규칙 예: 모든 컨테이너에 `resources` · probe · `securityContext` 필수, `latest` 태그 금지, `api` `maxUnavailable: 0` 유지. 기존 `tests/helm` pytest 검사와 겹치는 것은 한쪽으로 정리한다
+  - `hadolint`로 `Containerfile` 3종을 검사한다
+  - 배포 시점에 강제하는 클러스터 정책 엔진(Kyverno · Gatekeeper)은 7.2. 그 전까지는 CI에서 대신 막는다
+- [ ] **SLO · 에러 버짓 · burn-rate 알림 (`M5` · `M6`):** 가용성(5xx)과 하트비트 p95 500ms 이하를 SLO로 정의하고, 다중 윈도우 burn-rate 알림 규칙을 추가한다
+  - Sloth CLI로 `PrometheusRule`을 생성해 커밋한다 (컨트롤러 설치 불필요). 생성물의 `apiVersion`은 COO에 맞게 `monitoring.rhobs/v1`로 바꾼다
+  - Grafana에 에러 버짓 잔량 패널을 추가한다
+  - M6(알림 1분 이내)용 기존 "5xx 1% 초과 30초" 알림은 그대로 둔다
+- [ ] **외부 합성 모니터링 (blackbox_exporter, `M3` · `M4`):** `team1`에 blackbox_exporter를 띄워 dev · prod Route 외부 주소(`/api/healthz`)를 5초마다 호출하고, 성공률 · 응답 시간을 Grafana에 그린다
+  - "배포 · 부하 중에도 외부에서 끊김이 없었다"는 근거로 6장 After 측정에 쓴다
+  - COO `Probe`(`monitoring.rhobs`)를 쓸 수 있는지 확인하고, 안 되면 `ServiceMonitor` + `params`로 붙인다
+- [ ] **k6 성능 회귀 게이트 (`M5`):** dev 스모크 테스트 뒤에 짧은 k6(1분 이내, `http_req_duration` `p(95)<500`)를 돌려 실패하면 prod 승격을 막는다
+  - k6 이미지는 #30 미러를 쓴다. 공용 노드 부하 상한 문의([ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 7장)가 아직 미답이라 가상 사용자 수를 작게 잡는다
+- [ ] **무중단 DB 마이그레이션 (expand/contract, `M3`):** 롤링 중에는 구버전 · 신버전 파드가 같은 스키마를 쓴다. 그래서 컬럼 삭제 · 이름 변경은 "추가 → 코드 전환 → 삭제"처럼 두 번 이상의 배포로 나누는 규칙을 [CONTRIBUTING.md](CONTRIBUTING.md)에 적는다
+  - 지금은 앱이 뜰 때 Flyway가 돈다 (`spring.flyway.enabled: true`). Argo CD `PreSync` Hook Job으로 분리할지 검토한다 (마이그레이션이 실패하면 롤링 자체가 시작되지 않는다)
+  - CI에서 "직전 버전 이미지 + 새 스키마"로 테스트를 돌려 호환성을 확인하는 방법을 검토한다
+- [ ] **알림 기반 자동 복구 (`M6`):** Alertmanager webhook → Tekton `EventListener` → 마지막 deploy 커밋을 되돌리는 revert PR을 자동으로 만든다 (머지는 사람이)
+  - `EventListener` 생성 권한은 확인됨 ([ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 3장). 카나리 자동 롤백이 안 될 때의 대안
+- [ ] **Feature Flag (OpenFeature + flagd, `M2`):** 채팅 폴링/웹소켓 서버 스위치(2.3)처럼 배포와 기능 공개를 분리하는 방식을 일반화한다. flagd를 네임스페이스에 띄우고 플래그는 ConfigMap으로 관리한다
+- [ ] **의존성 자동 업데이트 (Renovate 또는 Dependabot):** Gradle · pip · 베이스 이미지 업데이트 PR을 자동으로 만든다
+  - `pr-rules.yml`의 브랜치 이름 · PR 제목 규칙(`Feature/#...`)에 걸리므로 봇 브랜치(`renovate/*` · `dependabot/*`) 예외를 추가해야 한다
+
+### 7.2 클러스터 설치가 필요한 후보 — 강사님께 요청
+
+팀 권한으로는 클러스터 범위 리소스(CRD · ClusterRole · Operator)를 만들 수 없다 ([ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 3 · 4장). Sealed Secrets(#32)처럼 강사님께 설치를 요청한 뒤 진행한다.
+
+- [ ] **Argo Rollouts (7.1 확인 결과 못 쓸 때):** 요청: OpenShift GitOps `RolloutManager`(네임스페이스 범위)를 `team1-dev` · `team1-prod`에서 쓸 수 있게 해 달라고 하거나 Argo Rollouts 설치
+- [ ] **이벤트 기반 오토스케일링 (KEDA / Custom Metrics Autoscaler):** CPU 대신 하트비트 RPS · `vision` 요청 수 같은 앱 지표로 `api` · `vision`을 확장한다. 시험 기간 피크에 CPU보다 먼저 반응한다
+  - 요청: Custom Metrics Autoscaler Operator 설치. `ScaledObject`가 `team1` Prometheus를 조회하도록 `TriggerAuthentication`으로 연결한다
+- [ ] **VPA (Vertical Pod Autoscaler):** 실측 사용량으로 `requests`/`limits` 추천값을 받아 차트 값을 조정한다
+  - 요청: VPA Operator 설치. HPA(CPU)와 같은 리소스를 자동으로 바꾸면 충돌하므로 `updateMode: "Off"`(추천만)로 쓴다
+- [ ] **클러스터 정책 엔진 (Kyverno 또는 Gatekeeper):** 7.1 Policy as Code 규칙을 배포 시점(admission)에도 강제한다. Tekton Chains · cosign과 묶으면 서명 안 된 이미지 거부까지 할 수 있다
+- [ ] **Service Mesh (OpenShift Service Mesh / Istio):** 서비스 간 mTLS, 트래픽 가중치 카나리, 재시도 · 타임아웃 · 서킷 브레이커를 설정으로 처리한다
+  - 사이드카 때문에 파드마다 메모리가 늘어나므로 공용 노드 부하 상한과 같이 검토한다
+- [ ] **PR별 프리뷰 환경 (Argo CD ApplicationSet PR generator):** PR마다 임시 네임스페이스에 차트를 띄우고, PR이 닫히면 지운다
+  - 요청: `openshift-gitops`에 ApplicationSet 생성 권한, 임시 네임스페이스의 `managed-by` 라벨 · AppProject 허용 (지금은 팀 계정으로 못 한다)
+- [ ] **Argo CD Notifications:** 동기화 성공 · 실패 · Degraded를 메일이나 Discord로 받는다
+  - 요청: `openshift-gitops`의 notifications 설정(템플릿 · 트리거 · 서비스 시크릿) 추가
+- [ ] **카오스 엔지니어링 (Chaos Mesh 또는 Litmus):** 파드 삭제(5장 `[방 죽이기]`) 말고도 네트워크 지연 · 패킷 손실 · Redis/PostgreSQL 장애를 주입해 공부시간 끊김(`M4`)을 검증한다
+  - 요청: 오퍼레이터 설치와 팀 네임스페이스 한정 권한. 설치가 안 되면 Toxiproxy 사이드카로 Redis · PostgreSQL 지연만 주입하는 방법도 있다

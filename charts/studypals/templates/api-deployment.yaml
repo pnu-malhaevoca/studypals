@@ -30,6 +30,9 @@ spec:
     metadata:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/app-configmap.yaml") . | sha256sum }}
+        {{- with include "studypals.secretChecksum" (list . (list "JWT_SECRET" "INTERNAL_API_TOKEN")) }}
+        checksum/secret: {{ . }}
+        {{- end }}
       labels:
         app: studyroom
         component: api
@@ -48,11 +51,26 @@ spec:
               value: {{ .Values.api.image.tag | toString | quote }}
             - name: GIT_SHA
               value: {{ include "studypals.apiGitSha" . | quote }}
+            {{- /* One secretKeyRef per key: a missing key stops the pod with CreateContainerConfigError
+            instead of silently falling back to application.yml defaults, as envFrom secretRef would. */}}
+            {{- range splitList " " (include "studypals.secretKeys" .) }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "existingSecret is required" $.Values.existingSecret | quote }}
+                  key: {{ . }}
+            {{- end }}
+            {{- range splitList " " (include "studypals.optionalSecretKeys" .) }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "existingSecret is required" $.Values.existingSecret | quote }}
+                  key: {{ . }}
+                  optional: true
+            {{- end }}
           envFrom:
             - configMapRef:
                 name: studyroom-config
-            - secretRef:
-                name: {{ required "existingSecret is required" .Values.existingSecret | quote }}
           lifecycle:
             preStop:
               exec:

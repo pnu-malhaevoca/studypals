@@ -8,7 +8,7 @@
 - `values.yaml`: 공통 설정, 이미지 저장소, requests/limits, PVC 용량
 - `values-dev.yaml`: `team1-dev` 배포 설정
 - `values-prod.yaml`: `team1-prod` 배포 설정
-- `templates/`: Deployment 5개(+ admin), Service 6개, PVC 2개, ConfigMap, Route, HPA 2개(api · vision), api PDB, admin ServiceAccount · Role · RoleBinding
+- `templates/`: Deployment 5개(+ admin), Service 6개, PVC 2개, ConfigMap, Route, HPA 2개(api · vision), api PDB, admin ServiceAccount · Role · RoleBinding, SealedSecret(`sealedSecret.enabled`일 때)
 - `tests/helm/` (저장소 루트): 렌더링된 리소스의 참조 관계와 버전 주입 등을 검증하는 테스트
 
 기존 nginx 이미지가 `studyroom-api` · `studyroom-vision` 이름을 사용하므로 이름을 유지한다.
@@ -27,7 +27,11 @@ web은 종료 전 10초 동안 엔드포인트 변경 전파를 기다리고 `ng
 
 API Pod 템플릿의 `checksum/config`는 렌더링된 ConfigMap을 해시한다.
 `config.COOKIE_SECURE` · `config.DB_HOST` 등을 바꾸면 Pod 템플릿도 바뀌어 기존 API 파드가 새 설정으로 교체된다.
-차트 밖에서 관리하는 Secret의 값 변경에는 이 체크섬이 적용되지 않는다.
+`sealedSecret.enabled`이면 api · vision · admin Pod 템플릿의 `checksum/secret`이 각자 읽는 키의 암호문을 해시한다.
+`JWT_SECRET`을 바꾸면 api · vision이(같은 키로 토큰을 검증), `INTERNAL_API_TOKEN`을 바꾸면 api · admin이 같이 교체된다.
+DB · Redis 계정 값은 해시하지 않는다. postgres · redis는 다시 떠야 새 비밀번호를 쓰므로 api만 먼저 교체되면 접속이 실패한다.
+이 값들은 [docs/SECRETS.md](../../docs/SECRETS.md) 4.1의 순서대로 바꾼다.
+차트 밖에서 만든 Secret의 값 변경에는 체크섬이 적용되지 않아 `oc rollout restart`를 직접 해야 한다.
 API의 HTTP 컨테이너 포트는 `config.PORT`와 연동한다. Service의 외부 포트는 계속 8080이며,
 이름이 `http`인 컨테이너 포트를 대상으로 연결하므로 nginx 설정은 유지된다.
 `config.PORT`는 1~65535의 정수이며, 별도 Actuator 포트 8081과 겹치면 렌더링을 거부한다.
@@ -40,7 +44,7 @@ api PDB가 켜져 있으면 `minAvailable`은 0 이상의 정수이며 api 최�
 차트가 만들지 않는 리소스:
 
 - Namespace, 클러스터 범위 리소스, ResourceQuota, LimitRange
-- Secret: 각 환경에 `studyroom-secret`을 별도로 준비한다. 이름은 `existingSecret`으로 변경 가능하다.
+- Secret: `sealedSecret.enabled`가 `false`인 환경에서는 `studyroom-secret`을 미리 준비한다. 이름은 `existingSecret`으로 변경 가능하다 (아래 Secret 준비).
   관리자 대시보드를 켠 환경에는 `studyroom-admin-secret`도 준비한다 (아래 "관리자 대시보드").
 - BuildConfig / ImageStream: `team1`에서 기존 `k8s/buildconfig.yaml`로 관리한다.
 - 이미지 pull 권한, ArgoCD Application, CI 파이프라인: 별도 구성이다.
@@ -76,7 +80,8 @@ python3 -m venv /tmp/studypals-helm-tests
 /tmp/studypals-helm-tests/bin/python -m unittest discover -s tests/helm -v
 ```
 
-기대 결과: lint 모두 성공, 테스트 30개 통과. Helm 경로가 PATH에 없으면 테스트 실행 시 `HELM_BIN=/경로/helm`을 지정한다.
+기대 결과: lint 모두 성공, 테스트 전체 통과(실패 · 오류 0). Helm 경로가 PATH에 없으면 테스트 실행 시 `HELM_BIN=/경로/helm`을 지정한다.
+PR 파이프라인의 `chart-test`도 같은 lint와 테스트를 돌린다 ([.tekton/README.md](../../.tekton/README.md)).
 테스트는 다음을 확인한다.
 
 - dev/prod 리소스 구성, 외부에서 관리할 리소스가 포함되지 않는지
@@ -84,7 +89,8 @@ python3 -m venv /tmp/studypals-helm-tests
 - 실제 values 파일의 따옴표 없는 숫자·지수·8진수 태그 거부 및 따옴표 있는 태그·버전 환경변수 보존
 - ConfigMap 변경 시 API 체크섬이 바뀌고 관련 없는 변경에는 유지되는지
 - prod SHA 태그 고정, PDB와 레플리카 수 검증, Redis probe의 환경변수 기반 인증
-- Service selector/포트, ConfigMap/Secret/PVC/Route 참조
+- Service selector/포트, ConfigMap/Secret/PVC/Route 참조, api가 Secret 키 5개를 `secretKeyRef`로 하나씩 받는지
+- SealedSecret: 켰을 때만 렌더링, sync-wave `-1` · `Prune=false`, 키 누락 · 빈 값 · 오타 거부, `JWT_SECRET`만 api · vision 롤링, values 파일의 `encryptedData`가 kubeseal 암호문 형식인지(평문 차단)
 - 롤링 설정, PDB, 리소스 한도, OpenShift 보안 설정 유지
 - HPA 활성·비활성 및 환경별 override 반영, api HPA 최소·최대 파드 수 검증
 - api HPA 최대치와 롤링 추가 파드의 DB 커넥션이 PostgreSQL 한도 이내인지
@@ -141,19 +147,20 @@ prod 배포 시에는 `system:serviceaccounts:team1-prod`에도 같은 권한이
 
 ### Secret 준비
 
-`k8s/secret.yaml.example`을 gitignore된 `k8s/secret.yaml`로 복사하고 **dev 전용 값**을 입력한다.
-`POSTGRESQL_USER`, `POSTGRESQL_PASSWORD`, `POSTGRESQL_DATABASE`, `REDIS_PASSWORD`, `JWT_SECRET`이 필요하다.
-예제의 `<change-me>`를 실제 값으로 바꾸고, `JWT_SECRET`은 32바이트 이상 키를 **표준 Base64로 인코딩한 값**으로 설정한다
-(생성 예: `openssl rand -base64 32`). API가 `Base64.getDecoder()`를 사용하므로 URL-safe Base64나 일반 문자열은 쓰지 않는다.
+`studyroom-secret`에는 `POSTGRESQL_USER`, `POSTGRESQL_PASSWORD`, `POSTGRESQL_DATABASE`, `REDIS_PASSWORD`, `JWT_SECRET`이 필요하다.
+api는 이 키를 하나씩 받으므로 하나라도 빠지면 `CreateContainerConfigError`로 멈춘다.
+`JWT_SECRET`은 32바이트 이상 키를 **표준 Base64로 인코딩한 값**이다(생성 예: `openssl rand -base64 32`). API가 `Base64.getDecoder()`를 쓰므로 URL-safe Base64나 일반 문자열은 안 된다.
 
-```bash
-cp k8s/secret.yaml.example k8s/secret.yaml
-# 편집기로 k8s/secret.yaml의 값을 채운 뒤 실행
-oc apply -n team1-dev -f k8s/secret.yaml
-```
+Secret을 만드는 방법은 `sealedSecret.enabled`로 고른다.
 
-이미 사용하는 Secret이 있다면 덮어쓰지 않는다. DB PVC가 생성된 뒤 비밀번호만 바꾸면 DB와 앱의 설정이 어긋날 수 있다.
-비밀값은 values나 렌더링 결과에 넣지 않는다.
+| 값 | Secret을 만드는 곳 | 현재 |
+|---|---|---|
+| `true` | 차트의 SealedSecret. 환경별 values 파일의 `sealedSecret.encryptedData`(kubeseal 암호문)를 Sealed Secrets 컨트롤러가 풀어 만든다 | dev |
+| `false` (기본값) | 차트 밖. 네임스페이스에 Secret이 미리 있어야 한다 | prod |
+
+암호문 만들기 · 값 바꾸기 · 기존 Secret 전환 절차는 [docs/SECRETS.md](../../docs/SECRETS.md) 4장을 따른다.
+평문 Secret 파일은 만들지 않고, 평문 값은 values나 렌더링 결과에 넣지 않는다.
+이미 사용하는 Secret의 DB 비밀번호만 바꾸면 DB와 앱의 설정이 어긋날 수 있다.
 
 ### 관리자 대시보드 (`admin`, #55)
 
@@ -183,12 +190,15 @@ oc apply -n team1-dev -f k8s/secret.yaml
 
 - **이미지:** `team1`의 `studypals-admin` ImageStream (`k8s/buildconfig.yaml`). main 머지 파이프라인이 다른 이미지와 같은 SHA 태그로 빌드하고 `values-dev.yaml`의 `admin.image.tag`도 함께 바꾼다.
 - **권한(Role):** 자기 네임스페이스의 Pod 조회 · 삭제, Pod 로그 조회(k6 결과 요약), Job 생성 · 조회 · 삭제, Deployment 조회 · patch([배포] 롤링 재시작), HPA 조회만. 파드 수 · HPA는 Kubernetes API로 직접 읽고, 앱 지표는 `team1` Prometheus(인증 없음)에서 읽어 thanos-querier 권한은 필요 없다. Secret · ConfigMap 읽기는 없다. Tekton `PipelineRun`은 `team1`에 있어 이 차트(dev 네임스페이스) 밖이므로, 파이프라인 표시용 조회 권한만 `k8s/admin-pipeline-viewer.yaml`로 따로 준다 (`oc apply -n team1 -f k8s/admin-pipeline-viewer.yaml`, 한 번).
-- **채팅 전송 방식 스위치(#59):** admin은 앱 Secret에서 `INTERNAL_API_TOKEN` 한 키만 받는다(`optional`, DB · Redis 비밀번호 · `JWT_SECRET`은 받지 않음). api는 같은 키를 `envFrom`으로 받는다. 환경변수라 키를 넣은 뒤 새로 뜬 파드부터 읽는다. 머지 전에 넣어 두면 새 이미지 배포로 api · admin이 바뀔 때 함께 읽고, 그 뒤에 바꾸면 [배포] 버튼(api)과 admin 재배포가 필요하다.
+- **채팅 전송 방식 스위치(#59):** admin은 앱 Secret에서 `INTERNAL_API_TOKEN` 한 키만 받는다(`optional`, DB · Redis 비밀번호 · `JWT_SECRET`은 받지 않음). api도 같은 키를 `optional` `secretKeyRef`로 받는다. 환경변수라 키를 넣은 뒤 새로 뜬 파드부터 읽는다.
+  `sealedSecret`을 켠 환경(dev)은 [docs/SECRETS.md](../../docs/SECRETS.md) 4.1로 `encryptedData`에 넣으면 api · admin이 같이 다시 뜬다(`checksum/secret`).
+  손으로 만든 Secret(prod, 전환 전)은 아래처럼 넣고, 그 뒤에는 [배포] 버튼(api)과 admin 재배포가 필요하다.
+  dev는 이 명령을 쓰지 않는다. 클러스터에서 직접 고친 값은 컨트롤러가 1분 안에 Git 값으로 되돌린다.
 
   ```powershell
   $tok = -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
   # Windows PowerShell 5.1은 oc에 JSON 인자를 넘길 때 따옴표를 지우므로 patch 대신 set data를 쓴다
-  oc -n team1-dev set data secret/studyroom-secret "INTERNAL_API_TOKEN=$tok"
+  oc -n team1-prod set data secret/studyroom-secret "INTERNAL_API_TOKEN=$tok"
   ```
 - **시연 버튼:** `admin.actionsEnabled`(기본 `false`). dev는 B2 측정 후 켜 두었다(`values-dev.yaml`, 부하는 dev 네임스페이스에만 걸린다). prod는 끈다.
 - **부하 버튼 k6 스크립트:** `files/k6/`(students.js · vision.js · frame.jpg)를 ConfigMap `studyroom-k6-scripts`로 만든다. 이미지는 `admin.k6Image`(`team1/k6:2.4.0`, `k8s/k6-imagestream.yaml`로 미러링).

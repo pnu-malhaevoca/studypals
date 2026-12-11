@@ -1,7 +1,16 @@
 # One release per namespace: service names are shared with the nginx image.
-# Namespace, Secret, BuildConfig and ImageStream are managed outside this chart.
+# Namespace, BuildConfig and ImageStream are managed outside this chart.
 # Quote image tags in YAML, including numeric-only and exponent-like SHA tags.
 existingSecret: studyroom-secret
+
+# When enabled, the chart owns existingSecret through a SealedSecret (Sealed Secrets controller
+# in the sealed-secrets namespace). Otherwise the Secret must already exist in the namespace.
+# Values are kubeseal output in strict scope, so each one only decrypts in its own namespace
+# under the existingSecret name: renaming existingSecret means sealing every value again.
+# Procedure: docs/SECRETS.md.
+sealedSecret:
+  enabled: false
+  encryptedData: {}
 
 config:
   PORT: "8080"
