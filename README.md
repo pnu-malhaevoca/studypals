@@ -6,7 +6,7 @@
 
 - **트랙:** B (중간 과제 「나만의 컨테이너 만들기」 고도화)
 - **배포 환경:** Red Hat OpenShift (ROSA)
-- **구성:** `web` (nginx) · `api` (Spring Boot, replicas 2) · `vision` (FastAPI + YuNet, HPA 1~4) · `postgres` (PostgreSQL 16) · `redis` (Redis 7)
+- **구성:** `web` (nginx) · `api` (Spring Boot, HPA 2~8) · `vision` (FastAPI + YuNet, HPA 1~4) · `postgres` (PostgreSQL 16) · `redis` (Redis 7)
 
 ---
 
@@ -16,7 +16,7 @@
 
 | 영역 | 중간 과제 | 현재 (`studypals/`) |
 |---|---|---|
-| API 서버 | Python 표준 라이브러리 단일 Pod (`replicas: 1`) | **Spring Boot 3.5 (Java 21)**, 다중 레플리카 (`replicas: 2`, `maxUnavailable: 0`, graceful shutdown) |
+| API 서버 | Python 표준 라이브러리 단일 Pod (`replicas: 1`) | **Spring Boot 3.5 (Java 21)**, 다중 레플리카 (CPU 기반 HPA 2~8, `maxUnavailable: 0`, graceful shutdown) |
 | 저장소 | Redis 단일 저장소 | **PostgreSQL 16** (계정·플래너·방·확정 공부 기록, Flyway) + **Redis 7** (접속 상태·채팅·분산 락·캐시·실시간 공부시간) |
 | 자리 감지 | 브라우저 MediaPipe (클라이언트 추론) | **서버 `vision` 서비스** (FastAPI + OpenCV YuNet ONNX, CPU 기반 HPA 1~4) |
 | 방 안 소통 | 상태 공유만 지원 | **방 안 채팅** 추가 (Redis Stream). 3초 하트비트 폴링 또는 웹소켓(Redis Pub/Sub)으로 전달하고, 서버 스위치로 전환 (기본 폴링) |
@@ -53,7 +53,7 @@ flowchart LR
         SW["Service: studyroom-web :8080"]
         W["Deployment: studyroom-web<br/>nginx - 정적 파일 + 프록시"]
         SA["Service: studyroom-api :8080"]
-        A["Deployment: studyroom-api ×2<br/>Spring Boot (:8081 Actuator)"]
+        A["Deployment: studyroom-api (HPA 2~8)<br/>Spring Boot (:8081 Actuator)"]
         SV["Service: studyroom-vision :8000"]
         V["Deployment: studyroom-vision (HPA 1~4)<br/>FastAPI + YuNet"]
         SP["Service: studyroom-postgres :5432"]
@@ -100,6 +100,7 @@ studypals/
 | 파일 | Kind | 이름 | 역할 |
 |---|---|---|---|
 | `buildconfig.yaml` | BuildConfig, ImageStream | `studypals-{api,vision,web}` | 클러스터 내 Docker 전략 바이너리 빌드 |
+| `k6-imagestream.yaml` | ImageStream | `k6` | 부하 테스트용 k6 이미지를 Docker Hub에서 한 번 가져와 내부 레지스트리로 제공 (`team1`에만 적용) |
 | `route.yaml` | Route | `studyroom` | 외부 HTTPS 진입 (`edge` TLS, `Redirect`) |
 | `web-deployment.yaml`, `web-service.yaml` | Deployment, Service | `studyroom-web` | nginx 정적 파일 및 `/api`, `/vision` 프록시 |
 | `api-deployment.yaml`, `api-service.yaml` | Deployment, Service | `studyroom-api` | Spring Boot API (`replicas: 2`, `maxUnavailable: 0`, `preStop`, `:8081` 프로브) |
@@ -122,9 +123,11 @@ docker compose up -d
 
 ### 2) API 서버 실행 (`:8080`, Actuator `:8081`)
 
+`JWT_SECRET`은 32바이트 이상 키를 표준 Base64로 인코딩한 값이어야 합니다. api는 시작할 때 이 값을 Base64로 디코딩하므로 일반 문자열을 넣으면 뜨지 않습니다. 아래 값은 CI · 테스트와 같은 로컬 전용 값이고, api와 vision은 같은 값을 써야 합니다.
+
 ```bash
 cd studypals/api
-JWT_SECRET=local-dev-secret-key-at-least-32-bytes ./gradlew bootRun
+JWT_SECRET=c3R1ZHlwYWxzLWRldi1vbmx5LWp3dC1zZWNyZXQta2V5LTI1Ni1iaXRzLWxvbmc= ./gradlew bootRun
 ```
 
 테스트 실행(Testcontainers 사용):
@@ -139,7 +142,7 @@ cd studypals/api
 ```bash
 cd studypals/vision
 pip install -r requirements.txt
-JWT_SECRET=local-dev-secret-key-at-least-32-bytes uvicorn app:app --host 0.0.0.0 --port 8000
+JWT_SECRET=c3R1ZHlwYWxzLWRldi1vbmx5LWp3dC1zZWNyZXQta2V5LTI1Ni1iaXRzLWxvbmc= uvicorn app:app --host 0.0.0.0 --port 8000
 ```
 
 테스트 실행:
@@ -147,7 +150,7 @@ JWT_SECRET=local-dev-secret-key-at-least-32-bytes uvicorn app:app --host 0.0.0.0
 ```bash
 cd studypals/vision
 pip install -r requirements-dev.txt
-JWT_SECRET=local-dev-secret-key-at-least-32-bytes python -m pytest
+JWT_SECRET=c3R1ZHlwYWxzLWRldi1vbmx5LWp3dC1zZWNyZXQta2V5LTI1Ni1iaXRzLWxvbmc= python -m pytest
 ```
 
 컨테이너와 같은 JSON 한 줄 로그로 보려면 `--log-config log_config.json --no-access-log`를 붙입니다. `api`는 로컬에서도 항상 JSON 로그를 출력합니다.
@@ -181,7 +184,7 @@ redis-cli DEL config:chat:transport             # 하트비트 폴링으로 되�
 ### Helm 배포 (dev/prod)
 
 애플리케이션 배포는 `charts/studypals/`에 패키징했습니다. `team1`에서 이미지를 빌드하고
-`team1-dev` · `team1-prod`에 환경별 values로 배포합니다. Secret은 각 환경에서 별도로 관리합니다.
+`team1-dev` · `team1-prod`에 환경별 values로 배포합니다. Secret 목록과 관리 방법(Sealed Secrets)은 [docs/SECRETS.md](docs/SECRETS.md)에 있습니다.
 로컬 테스트, 이미지 pull 권한, 서버 dry-run, 설치 및 동작 확인은
 [Helm 배포 및 검증 가이드](charts/studypals/README.md)에 정리했습니다.
 

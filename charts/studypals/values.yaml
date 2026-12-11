@@ -1,7 +1,16 @@
 # One release per namespace: service names are shared with the nginx image.
-# Namespace, Secret, BuildConfig and ImageStream are managed outside this chart.
+# Namespace, BuildConfig and ImageStream are managed outside this chart.
 # Quote image tags in YAML, including numeric-only and exponent-like SHA tags.
 existingSecret: studyroom-secret
+
+# When enabled, the chart owns existingSecret through a SealedSecret (Sealed Secrets controller
+# in the sealed-secrets namespace). Otherwise the Secret must already exist in the namespace.
+# Values are kubeseal output in strict scope, so each one only decrypts in its own namespace
+# under the existingSecret name: renaming existingSecret means sealing every value again.
+# Procedure: docs/SECRETS.md.
+sealedSecret:
+  enabled: false
+  encryptedData: {}
 
 config:
   PORT: "8080"
@@ -38,10 +47,19 @@ api:
   # Set a quoted string for non-SHA tags. Otherwise GIT_SHA uses the SHA image.tag.
   # Never fill this with the chart commit SHA unless that built the API image.
   gitSha: ""
+  # Used only when api.autoscaling.enabled is false.
   replicas: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    # DB connection budget: each API pod holds a HikariCP pool of 10.
+    # (maxReplicas + 1 rolling-update surge pod) x 10 must stay under PostgreSQL max_connections (100).
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
   pdb:
     enabled: true
-    # Non-negative integer strictly smaller than api.replicas when enabled.
+    # Non-negative integer strictly smaller than the minimum API pod count
+    # (api.autoscaling.minReplicas, or api.replicas when autoscaling is disabled).
     minAvailable: 1
   resources:
     requests:
@@ -69,6 +87,30 @@ vision:
     limits:
       cpu: 1000m
       memory: 512Mi
+
+# Admin dashboard (#54, #55). The Service is always rendered because web/nginx proxies /admin/ to it.
+admin:
+  enabled: false
+  image:
+    repository: image-registry.openshift-image-registry.svc:5000/team1/studypals-admin
+    tag: latest
+    pullPolicy: Always
+  # Shown at the top of the dashboard: dev or prod.
+  environment: ""
+  # Demo load/failure buttons stay off unless enabled for a showcase.
+  actionsEnabled: false
+  # Keys: ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_SESSION_SECRET (32+ bytes). Managed outside this chart.
+  existingSecret: studyroom-admin-secret
+  # k6 Jobs started by the load buttons. Scripts come from files/k6/ (ConfigMap studyroom-k6-scripts).
+  # The image is mirrored into team1 to avoid Docker Hub pull limits (k8s/k6-imagestream.yaml).
+  k6Image: image-registry.openshift-image-registry.svc:5000/team1/k6:2.4.0
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 192Mi
 
 postgres:
   image:

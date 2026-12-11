@@ -1,0 +1,54 @@
+{{- if .Values.admin.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: studyroom-admin
+  labels:
+    app: studyroom
+    component: admin
+---
+# 관리자 대시보드 최소 권한: 자기 네임스페이스에서만, 시연 버튼과 상태 표시에 필요한 것만 준다.
+# Secret · ConfigMap 읽기는 주지 않는다. Deployment는 [배포](롤링 재시작)용 patch만 준다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: studyroom-admin
+  labels:
+    app: studyroom
+    component: admin
+rules:
+  # 파드 수 표시, [방 죽이기](api 파드 1개 삭제)
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch, delete]
+  # k6 Job 결과 요약(에러율 · p95 · 15초 끊김)을 화면에 보여 준다
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  # [접속 폭증] · [비전 폭증] k6 Job 실행 · 상태 확인 · 정리
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch, create, delete]
+  # 배포 진행 상태(롤링 업데이트) 표시, [배포](파드 템플릿 restartedAt 주석 patch = oc rollout restart)
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, patch]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: studyroom-admin
+  labels:
+    app: studyroom
+    component: admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: studyroom-admin
+subjects:
+  - kind: ServiceAccount
+    name: studyroom-admin
+{{- end }}

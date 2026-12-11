@@ -80,6 +80,8 @@ spec:
             - name: api
             - name: vision
             - name: web
+            - name: admin
+            - name: chart
           steps:
             - name: diff
               image: registry.access.redhat.com/ubi9/python-312
@@ -120,6 +122,9 @@ spec:
                 mark "$(results.api.path)" api 'api/'
                 mark "$(results.vision.path)" vision 'vision/'
                 mark "$(results.web.path)" web 'web/'
+                mark "$(results.admin.path)" admin 'admin/'
+                # 차트 테스트는 api 커넥션 풀 크기(application.yml)도 읽는다.
+                mark "$(results.chart.path)" chart 'charts/|tests/helm/|api/src/main/resources/application\.yml$'
 
       - name: api-test
         when:
@@ -233,6 +238,96 @@ spec:
                 /tmp/venv/bin/pip install --quiet --no-cache-dir -r requirements-dev.txt
                 /tmp/venv/bin/python -m pytest -p no:cacheprovider
 
+      - name: admin-test
+        when:
+          - input: $(tasks.changes.results.admin)
+            operator: in
+            values: ["true"]
+        workspaces:
+          - name: source
+            workspace: source
+        taskSpec:
+          workspaces:
+            - name: source
+          steps:
+            - name: pytest
+              image: registry.access.redhat.com/ubi9/python-312
+              workingDir: $(workspaces.source.path)/admin
+              computeResources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  memory: 512Mi
+              env:
+                # 같은 작업 공간을 읽는 admin 이미지 빌드와 겹치지 않게 캐시 파일을 남기지 않는다.
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: "1"
+              script: |
+                #!/usr/bin/env bash
+                set -eu
+                python -m venv /tmp/venv
+                /tmp/venv/bin/pip install --quiet --no-cache-dir -r requirements-dev.txt
+                /tmp/venv/bin/python -m pytest -p no:cacheprovider
+
+      # Helm 차트 lint와 렌더링 계약 테스트(tests/helm). 클러스터에는 접근하지 않는다.
+      # SealedSecret 키 누락 · 오타, encryptedData에 붙여 넣은 평문을 머지 전에 잡는다.
+      - name: chart-test
+        when:
+          - input: $(tasks.changes.results.chart)
+            operator: in
+            values: ["true"]
+        workspaces:
+          - name: source
+            workspace: source
+        taskSpec:
+          workspaces:
+            - name: source
+          steps:
+            - name: helm
+              image: registry.access.redhat.com/ubi9/python-312
+              workingDir: $(workspaces.source.path)
+              computeResources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  memory: 512Mi
+              env:
+                # Argo CD v3.5.9(클러스터)가 렌더링에 쓰는 Helm과 같은 버전 (hack/tool-versions.sh).
+                # sha256은 Argo CD 저장소와 get.helm.sh 값이 같은 것을 확인했다.
+                - name: HELM_VERSION
+                  value: v4.2.1
+                - name: HELM_SHA256_AMD64
+                  value: 479dca836e5b45e8bd222400c5591b0e3a647378f03ff96597180db97c17fdae
+                - name: HELM_SHA256_ARM64
+                  value: 596b9a73d366c1e72ce67d595c22805480e30914593aafbc9f547694e72814db
+                # 임의 UID라 홈 디렉터리 대신 /tmp에 Helm 캐시 · 설정을 둔다.
+                - name: HOME
+                  value: /tmp
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: "1"
+              script: |
+                #!/usr/bin/env bash
+                set -eu
+                case "$(uname -m)" in
+                  x86_64) arch=amd64; sum=$HELM_SHA256_AMD64 ;;
+                  aarch64) arch=arm64; sum=$HELM_SHA256_ARM64 ;;
+                  *) echo "지원하지 않는 아키텍처: $(uname -m)"; exit 1 ;;
+                esac
+                curl -fsSLo /tmp/helm.tgz "https://get.helm.sh/helm-$HELM_VERSION-linux-$arch.tar.gz"
+                echo "$sum  /tmp/helm.tgz" | sha256sum -c -
+                tar -xzf /tmp/helm.tgz -C /tmp "linux-$arch/helm"
+                export HELM_BIN=/tmp/linux-$arch/helm
+                "$HELM_BIN" version --short
+
+                for environment in dev prod; do
+                  "$HELM_BIN" lint charts/studypals --strict -f "charts/studypals/values-$environment.yaml"
+                done
+                python -m venv /tmp/venv
+                /tmp/venv/bin/pip install --quiet --no-cache-dir -r tests/helm/requirements.txt
+                /tmp/venv/bin/python -m unittest discover -s tests/helm -v
+
       # Containerfile 빌드만 확인하고 push는 하지 않는다 (main 머지 파이프라인이 SHA 태그로 push).
       # IMAGE를 localhost/로 둬서 SKIP_PUSH가 빠져도 내부 레지스트리에 올라가지 않는다.
       - name: api-build
@@ -310,6 +405,33 @@ spec:
             value: ./web
           - name: DOCKERFILE
             value: ./web/Containerfile
+          - name: SKIP_PUSH
+            value: "true"
+        workspaces:
+          - name: source
+            workspace: source
+
+      - name: admin-build
+        when:
+          - input: $(tasks.changes.results.admin)
+            operator: in
+            values: ["true"]
+        taskRef:
+          resolver: cluster
+          params:
+            - name: kind
+              value: task
+            - name: name
+              value: buildah
+            - name: namespace
+              value: openshift-pipelines
+        params:
+          - name: IMAGE
+            value: localhost/studypals-admin:pr
+          - name: CONTEXT
+            value: ./admin
+          - name: DOCKERFILE
+            value: ./admin/Containerfile
           - name: SKIP_PUSH
             value: "true"
         workspaces:

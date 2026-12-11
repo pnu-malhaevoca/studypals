@@ -10,7 +10,7 @@ metadata:
     pipelinesascode.tekton.dev/on-target-branch: "[main]"
     # 앱 코드가 바뀐 push에만 돈다. deploy 커밋 · Release/ 머지(charts/만 바뀜)와 문서 머지는 걸리지 않아
     # 이 파이프라인이 올린 deploy 커밋이 다시 이 파이프라인을 부르는 일이 없다.
-    pipelinesascode.tekton.dev/on-path-change: "[api/***, vision/***, web/***]"
+    pipelinesascode.tekton.dev/on-path-change: "[api/***, vision/***, web/***, admin/***]"
     # 머지가 연달아 오면 이전 실행은 취소한다. 옛 실행이 나중에 끝나 새 태그를 덮어쓰는 것도 막는다.
     pipelinesascode.tekton.dev/cancel-in-progress: "true"
     pipelinesascode.tekton.dev/max-keep-runs: "5"
@@ -90,7 +90,7 @@ spec:
                 set -eu
                 printf '%s' "${REVISION:0:7}" | tee "$(results.tag.path)"
 
-      # 바뀐 서비스만이 아니라 세 이미지를 모두 같은 태그로 빌드한다.
+      # 바뀐 서비스만이 아니라 네 이미지(api · vision · web · admin)를 모두 같은 태그로 빌드한다.
       # web만 고쳐도 /api/version이 새 태그를 돌려줘야 대시보드 버전 표시와 M1 측정이 맞는다.
       - name: api-build
         runAfter: ["fetch-repository"]
@@ -158,9 +158,31 @@ spec:
           - name: source
             workspace: source
 
-      # 세 이미지가 모두 올라간 뒤에만 dev 태그를 바꾼다.
+      - name: admin-build
+        runAfter: ["fetch-repository"]
+        taskRef:
+          resolver: cluster
+          params:
+            - name: kind
+              value: task
+            - name: name
+              value: buildah
+            - name: namespace
+              value: openshift-pipelines
+        params:
+          - name: IMAGE
+            value: image-registry.openshift-image-registry.svc:5000/team1/studypals-admin:$(tasks.version.results.tag)
+          - name: CONTEXT
+            value: ./admin
+          - name: DOCKERFILE
+            value: ./admin/Containerfile
+        workspaces:
+          - name: source
+            workspace: source
+
+      # 네 이미지가 모두 올라간 뒤에만 dev 태그를 바꾼다.
       - name: update-dev-values
-        runAfter: ["api-build", "vision-build", "web-build"]
+        runAfter: ["api-build", "vision-build", "web-build", "admin-build"]
         params:
           - name: tag
             value: $(tasks.version.results.tag)
@@ -231,8 +253,8 @@ spec:
                   sed -i -E "s/^(    tag: )\"[^\"]*\"$/\1\"$TAG\"/" "$VALUES"
                   sed -i -E "s/(Images built from source commit )[0-9a-f]+/\1$TAG/" "$VALUES"
                   count=$(grep -c "^    tag: \"$TAG\"$" "$VALUES" || true)
-                  if [ "$count" != 3 ]; then
-                    echo "$VALUES에서 web · api · vision 이미지 태그 3개를 찾지 못했습니다 (${count}개)"
+                  if [ "$count" != 4 ]; then
+                    echo "$VALUES에서 web · api · vision · admin 이미지 태그 4개를 찾지 못했습니다 (${count}개)"
                     git diff
                     exit 1
                   fi

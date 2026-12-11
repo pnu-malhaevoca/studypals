@@ -87,3 +87,33 @@ spec:
     to:
       kind: ImageStreamTag
       name: studypals-web:latest
+---
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: studypals-admin
+  labels:
+    app: studyroom
+    component: admin
+spec:
+  lookupPolicy:
+    local: true
+---
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: studypals-admin
+  labels:
+    app: studyroom
+    component: admin
+spec:
+  source:
+    type: Binary
+  strategy:
+    type: Docker
+    dockerStrategy:
+      dockerfilePath: Containerfile
+  output:
+    to:
+      kind: ImageStreamTag
+      name: studypals-admin:latest

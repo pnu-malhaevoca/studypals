@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StudyPals 관리자</title>
+  <link rel="stylesheet" href="/admin/static/admin.css">
+  <script src="/admin/static/admin.js" defer></script>
+</head>
+<body>
+  <main id="login-view" class="login" hidden>
+    <form id="login-form" class="login-card">
+      <h1>StudyPals 관리자</h1>
+      <label>아이디
+        <input name="username" autocomplete="username" required maxlength="128">
+      </label>
+      <label>비밀번호
+        <input name="password" type="password" autocomplete="current-password" required maxlength="256">
+      </label>
+      <p id="login-error" class="error" role="alert"></p>
+      <button type="submit">로그인</button>
+    </form>
+  </main>
+
+  <div id="dashboard-view" hidden>
+    <header class="topbar">
+      <h1>StudyPals 관리자</h1>
+      <dl class="status">
+        <div><dt>환경</dt><dd id="env">-</dd></div>
+        <div><dt>현재 버전</dt><dd id="version" title="">-</dd></div>
+        <div><dt>마지막 배포</dt><dd id="last-rollout">-</dd></div>
+        <div><dt>배포 상태</dt><dd id="rollout-state">-</dd></div>
+      </dl>
+      <div class="account">
+        <span id="username"></span>
+        <button id="logout" type="button" class="secondary">로그아웃</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <section aria-labelledby="metrics-title">
+        <h2 id="metrics-title">지표 <span id="updated-at" class="updated"></span></h2>
+        <ul id="status-errors" class="errors" hidden></ul>
+        <div class="tiles">
+          <div class="tile" data-metric="activeUsers"><span class="label">동시 접속자 (추정)</span><span class="value">-</span></div>
+          <div class="tile" data-metric="rps"><span class="label">RPS (api)</span><span class="value">-</span></div>
+          <div class="tile" data-metric="heartbeatP95Seconds"><span class="label">하트비트 p95</span><span class="value">-</span><span class="goal">목표 500ms 이하</span></div>
+          <div class="tile" data-metric="errorRate"><span class="label">5xx 에러율</span><span class="value">-</span><span class="goal">목표 1% 미만</span></div>
+          <div class="tile" data-metric="wsConnections"><span class="label">웹소켓 연결</span><span class="value">-</span></div>
+          <div class="tile" data-metric="wsAbnormalPerMin"><span class="label">비정상 끊김 (건/분)</span><span class="value">-</span></div>
+        </div>
+
+        <table class="components">
+          <thead>
+            <tr><th>서비스</th><th>파드 (준비 / 목표)</th><th>HPA (현재 · 범위)</th><th>CPU (현재 / 목표)</th><th>이미지</th><th>배포</th></tr>
+          </thead>
+          <tbody id="components"></tbody>
+        </table>
+      </section>
+
+      <section aria-labelledby="actions-title">
+        <h2 id="actions-title">시연 버튼</h2>
+        <p id="actions-off" class="notice" hidden>부하 · 장애 버튼이 꺼져 있어요. 시연 때 <code>ADMIN_ACTIONS_ENABLED=true</code>로 켜요.</p>
+        <div class="load-forms">
+          <form class="load-form" data-kind="surge">
+            <h3>접속 폭증</h3>
+            <p class="hint">가상 학생이 방에 들어와 3초마다 하트비트를 보낸다 (studyroom-web 직접 요청)</p>
+            <label>학생 수 <input name="count" type="number" min="1" max="700" value="100" required></label>
+            <label>늘리는 시간(초) <input name="rampSeconds" type="number" min="0" max="300" value="60" required></label>
+            <label>유지 시간(초) <input name="holdSeconds" type="number" min="10" max="900" value="240" required></label>
+            <button type="submit" class="action">접속 폭증</button>
+          </form>
+          <form class="load-form" data-kind="vision">
+            <h3>비전 폭증</h3>
+            <p class="hint">여러 학생이 1초마다 캠 판정(/vision/detect)을 보낸다</p>
+            <label>클라이언트 수 <input name="count" type="number" min="1" max="60" value="20" required></label>
+            <label>늘리는 시간(초) <input name="rampSeconds" type="number" min="0" max="300" value="30" required></label>
+            <label>유지 시간(초) <input name="holdSeconds" type="number" min="10" max="600" value="180" required></label>
+            <button type="submit" class="action">비전 폭증</button>
+          </form>
+        </div>
+        <div class="load-forms">
+          <form id="restart-form" class="action-card">
+            <h3>배포 (롤링 재시작)</h3>
+            <p class="hint">새 파드를 먼저 띄우고 옛 파드를 내린다 (<code>oc rollout restart</code>와 같음). 새 버전 배포는 main 머지 → 파이프라인이 한다</p>
+            <div class="targets">
+              <label><input type="checkbox" name="target" value="api" checked> api</label>
+              <label><input type="checkbox" name="target" value="web" checked> web</label>
+              <label><input type="checkbox" name="target" value="vision"> vision</label>
+            </div>
+            <button type="submit" class="action">배포</button>
+          </form>
+          <div class="action-card">
+            <h3>방 죽이기</h3>
+            <p class="hint">준비된 api 파드 중 1개를 무작위로 지운다. 준비된 파드가 2개 이상일 때만 누를 수 있다</p>
+            <button id="kill-pod" type="button" class="action danger">방 죽이기</button>
+          </div>
+        </div>
+        <div class="load-forms">
+          <form id="random-form" class="load-form">
+            <h3>무작위</h3>
+            <p class="hint">정해진 시간 동안 고른 버튼을 무작위 순서 · 간격으로 누른다. 부하(접속 폭증)는 따로 켠다</p>
+            <label>실행 시간(초) <input name="durationSeconds" type="number" min="30" max="900" value="300" required></label>
+            <label>최소 간격(초) <input name="minIntervalSeconds" type="number" min="20" max="300" value="30" required></label>
+            <label>최대 간격(초) <input name="maxIntervalSeconds" type="number" min="20" max="300" value="90" required></label>
+            <div class="targets">
+              <label><input type="checkbox" name="randomAction" value="restart" checked> 배포</label>
+              <label><input type="checkbox" name="randomAction" value="kill-pod" checked> 방 죽이기</label>
+            </div>
+            <p id="random-status" class="hint"></p>
+            <div class="actions">
+              <button type="submit" class="action">무작위 시작</button>
+              <button id="random-stop" type="button" class="action danger" hidden>멈추기</button>
+            </div>
+          </form>
+          <div class="action-card">
+            <h3>채팅 전송 방식</h3>
+            <p class="hint">Redis <code>config:chat:transport</code>. 접속한 학생은 다음 하트비트(3초)에 따라 바꾼다</p>
+            <p>지금: <strong id="chat-transport">-</strong></p>
+            <div class="actions">
+              <button type="button" class="action chat-transport" data-transport="websocket">웹소켓</button>
+              <button type="button" class="action chat-transport" data-transport="polling">폴링 (하트비트)</button>
+            </div>
+          </div>
+        </div>
+        <p id="action-info" class="info" role="status"></p>
+        <p id="action-message" class="error" role="alert"></p>
+
+        <h3>배포 파이프라인 (main)</h3>
+        <p id="pipeline-note" class="hint" hidden></p>
+        <table class="components">
+          <thead><tr><th>커밋</th><th>제목</th><th>시작</th><th>걸린 시간</th><th>상태</th><th>단계</th></tr></thead>
+          <tbody id="pipeline"></tbody>
+        </table>
+
+        <h3>부하 실행</h3>
+        <table class="components">
+          <thead><tr><th>종류</th><th>인원</th><th>시간</th><th>시작</th><th>상태</th><th></th></tr></thead>
+          <tbody id="loadtests"></tbody>
+        </table>
+        <pre id="loadtest-result" class="result" hidden></pre>
+      </section>
+
+      <section aria-labelledby="events-title">
+        <h2 id="events-title">이벤트 기록</h2>
+        <p class="hint">누른 버튼과 그때의 에러율 · 하트비트 p95. admin 파드 메모리에 최근 200개만 남는다 (파드가 다시 뜨면 비워진다)</p>
+        <table class="components">
+          <thead><tr><th>시각</th><th>버튼</th><th>내용</th><th>결과</th><th>에러율</th><th>하트비트 p95</th></tr></thead>
+          <tbody id="events"></tbody>
+        </table>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

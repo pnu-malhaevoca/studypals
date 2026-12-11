@@ -12,7 +12,10 @@ COPY --chown=185:0 src ./src
 
 RUN sh gradlew bootJar --no-daemon
 
-FROM registry.access.redhat.com/ubi9/openjdk-21-runtime
+# 임시 고정: latest(=1.24)가 서명 없는 새 이미지로 바뀌어
+# 빌드 서버의 서명 검증이 거부했다 (#52). builder와 같은 1.23
+# FROM registry.access.redhat.com/ubi9/openjdk-21-runtime
+FROM registry.access.redhat.com/ubi9/openjdk-21-runtime:1.23
 
 WORKDIR /app
 

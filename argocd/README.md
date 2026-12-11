@@ -66,6 +66,8 @@ oc create secret generic studyroom-secret -n team1-prod --from-env-file=<로컬 
 oc policy add-role-to-group system:image-puller system:serviceaccounts:team1-prod -n team1
 ```
 
+이 Secret은 2026-12-11에 Git에서 관리하는 SealedSecret(`values-prod.yaml`)으로 전환했다([docs/SECRETS.md](../docs/SECRETS.md) 4.2). 클러스터를 새로 만들어 다시 등록할 때는 위 명령 대신 같은 문서 4.3을 따른다.
+
 그다음 `studypals-prod.yaml`을 그대로(자동 동기화 포함) 등록한다. 빈 네임스페이스라 인수할 리소스가 없다.
 첫 기동 때 api가 postgres 준비 전에 떠서 DB 연결 거부로 몇 번 재시작할 수 있다. postgres가 뜨면 스스로 정상화된다.
 

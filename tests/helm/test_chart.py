@@ -1,4 +1,6 @@
 """Offline chart contracts. Run: python -m unittest discover -s tests/helm -v."""
+import base64
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -11,6 +13,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts/studypals"
 HELM = os.environ.get("HELM_BIN", "helm")
+SECRET_KEYS = {"POSTGRESQL_USER", "POSTGRESQL_PASSWORD", "POSTGRESQL_DATABASE", "REDIS_PASSWORD", "JWT_SECRET"}
+# May be absent: api turns its internal API off without it (#59).
+OPTIONAL_SECRET_KEYS = {"INTERNAL_API_TOKEN"}
 
 
 def render(environment="dev", *overrides, values_files=()):
@@ -38,8 +43,32 @@ def container(objects, name):
     return objects[("Deployment", f"studyroom-{name}")]["spec"]["template"]["spec"]["containers"][0]
 
 
+def plain_env(spec):
+    """Literal env values only; Secret references have no value."""
+    return {entry["name"]: entry["value"] for entry in spec.get("env", []) if "value" in entry}
+
+
+def render_sealed(encrypted_data, environment="dev", **values):
+    """Render with sealedSecret enabled and exactly these ciphertexts (opaque strings to the chart)."""
+    environment_values = yaml.safe_load((CHART / f"values-{environment}.yaml").read_text(encoding="utf-8"))
+    inherited = (environment_values.get("sealedSecret") or {}).get("encryptedData") or {}
+    # Helm merges maps, so null out the environment's own ciphertexts.
+    encrypted_data = {key: None for key in inherited} | encrypted_data
+    with tempfile.TemporaryDirectory() as directory:
+        values_file = Path(directory) / "sealed.yaml"
+        values["sealedSecret"] = {"enabled": True, "encryptedData": encrypted_data}
+        values_file.write_text(yaml.safe_dump(values), encoding="utf-8")
+        return render(environment, values_files=[values_file])
+
+
+def secret_checksum(objects, name):
+    annotations = objects[("Deployment", f"studyroom-{name}")]["spec"]["template"]["metadata"].get("annotations", {})
+    return annotations.get("checksum/secret")
+
+
 class ChartTest(unittest.TestCase):
     def test_environment_resources_and_external_ownership(self):
+        # Both environments' Secrets are sealed in Git (docs/SECRETS.md).
         for environment in ("dev", "prod"):
             with self.subTest(environment=environment):
                 objects = render(environment)
@@ -52,8 +81,17 @@ class ChartTest(unittest.TestCase):
                     ("PersistentVolumeClaim", "studyroom-postgres-data"),
                     ("PersistentVolumeClaim", "studyroom-redis-data"),
                     ("HorizontalPodAutoscaler", "studyroom-vision"),
+                    ("HorizontalPodAutoscaler", "studyroom-api"),
                     ("PodDisruptionBudget", "studyroom-api"),
+                    # nginx proxies /admin/ to this Service, so it exists even when admin is disabled.
+                    ("Service", "studyroom-admin"),
+                    ("SealedSecret", "studyroom-secret"),
                 }
+                if environment == "dev":
+                    expected |= {
+                        (kind, "studyroom-admin")
+                        for kind in ("Deployment", "ServiceAccount", "Role", "RoleBinding")
+                    } | {("ConfigMap", "studyroom-k6-scripts")}
                 self.assertEqual(set(objects), expected)
                 # Namespace comes from Helm/ArgoCD's destination, never hardcoded.
                 self.assertTrue(all("namespace" not in item["metadata"] for item in objects.values()))
@@ -64,23 +102,23 @@ class ChartTest(unittest.TestCase):
                 objects = render("dev", f"api.image.tag={tag}")
                 api = container(objects, "api")
                 self.assertEqual(api["image"], f"image-registry.openshift-image-registry.svc:5000/team1/studypals-api:{tag}")
-                env = {entry["name"]: entry["value"] for entry in api["env"]}
+                env = plain_env(api)
                 self.assertEqual(env, {"APP_VERSION": tag, "GIT_SHA": tag})
                 self.assertTrue(all(isinstance(value, str) for value in env.values()))
         objects = render("prod", "api.image.tag=v1.0", "api.gitSha=abcdef1234567")
-        env = {entry["name"]: entry["value"] for entry in container(objects, "api")["env"]}
+        env = plain_env(container(objects, "api"))
         self.assertEqual(env, {"APP_VERSION": "v1.0", "GIT_SHA": "abcdef1234567"})
         config = objects[("ConfigMap", "studyroom-config")]["data"]
         self.assertNotIn("APP_VERSION", config)
         self.assertNotIn("GIT_SHA", config)
 
     def test_latest_does_not_claim_a_commit_sha(self):
-        env = {entry["name"]: entry["value"] for entry in container(render("dev", "api.image.tag=latest"), "api")["env"]}
+        env = plain_env(container(render("dev", "api.image.tag=latest"), "api"))
         self.assertEqual(env, {"APP_VERSION": "latest", "GIT_SHA": "unknown"})
 
     def test_unquoted_numeric_tags_in_values_fail(self):
         cases = [("api", tag) for tag in ("1234567", "1234e56", "0123456")]
-        cases += [(component, "1234567") for component in ("web", "vision", "postgres", "redis")]
+        cases += [(component, "1234567") for component in ("web", "vision", "admin", "postgres", "redis")]
         with tempfile.TemporaryDirectory() as directory:
             values_file = Path(directory) / "numeric-tag.yaml"
             for component, tag in cases:
@@ -98,7 +136,7 @@ class ChartTest(unittest.TestCase):
                     values_file.write_text(f'api:\n  image:\n    tag: "{tag}"\n')
                     api = container(render(values_files=[values_file]), "api")
                     self.assertTrue(api["image"].endswith(":" + tag))
-                    env = {entry["name"]: entry["value"] for entry in api["env"]}
+                    env = plain_env(api)
                     self.assertEqual(env, {"APP_VERSION": tag, "GIT_SHA": tag})
 
     def test_config_changes_roll_api_pods(self):
@@ -119,19 +157,29 @@ class ChartTest(unittest.TestCase):
                 self.assertRegex(container(objects, component)["image"], r":[0-9a-f]{7,40}$")
 
     def test_pdb_rejects_settings_that_block_all_disruptions(self):
-        for overrides in (("api.replicas=1",), ("api.pdb.minAvailable=2",)):
+        with_hpa = "api.pdb.minAvailable must be less than api.autoscaling.minReplicas"
+        without_hpa = "api.pdb.minAvailable must be less than api.replicas"
+        cases = (
+            (("api.autoscaling.minReplicas=1",), with_hpa),
+            (("api.pdb.minAvailable=2",), with_hpa),
+            (("api.autoscaling.enabled=false", "api.replicas=1"), without_hpa),
+            (("api.autoscaling.enabled=false", "api.pdb.minAvailable=2"), without_hpa),
+        )
+        for overrides, message in cases:
             with self.subTest(overrides=overrides):
                 with self.assertRaises(subprocess.CalledProcessError) as caught:
                     render("dev", *overrides)
-                self.assertIn("api.pdb.minAvailable must be less than api.replicas", caught.exception.stderr)
+                self.assertIn(message, caught.exception.stderr)
+        # While the HPA owns the replica count, api.replicas is not used.
+        self.assertIn(("PodDisruptionBudget", "studyroom-api"), render("dev", "api.replicas=1"))
         for value in ("-1", "50%"):
             with self.subTest(minAvailable=value):
                 with self.assertRaises(subprocess.CalledProcessError) as caught:
                     render("dev", f"api.pdb.minAvailable={value}")
                 self.assertIn("api.pdb.minAvailable must be a non-negative integer", caught.exception.stderr)
-        objects = render("dev", "api.replicas=1", "api.pdb.minAvailable=0")
+        objects = render("dev", "api.autoscaling.enabled=false", "api.replicas=1", "api.pdb.minAvailable=0")
         self.assertEqual(objects[("PodDisruptionBudget", "studyroom-api")]["spec"]["minAvailable"], 0)
-        objects = render("dev", "api.replicas=1", "api.pdb.enabled=false")
+        objects = render("dev", "api.autoscaling.minReplicas=1", "api.pdb.enabled=false")
         self.assertNotIn(("PodDisruptionBudget", "studyroom-api"), objects)
 
     def test_redis_probe_does_not_put_password_in_cli_arguments(self):
@@ -141,7 +189,7 @@ class ChartTest(unittest.TestCase):
 
     def test_service_selectors_and_named_ports(self):
         objects = render()
-        for name in ("web", "api", "vision", "postgres", "redis"):
+        for name in ("web", "api", "vision", "admin", "postgres", "redis"):
             with self.subTest(component=name):
                 deployment = objects[("Deployment", f"studyroom-{name}")]
                 service = objects[("Service", f"studyroom-{name}")]
@@ -157,7 +205,8 @@ class ChartTest(unittest.TestCase):
         self.assertEqual(route["spec"]["to"]["name"], "studyroom-web")
 
     def test_external_secret_and_persistence_references(self):
-        objects = render("dev", "existingSecret=custom-secret")
+        # Hand-made mode: sealed ciphertexts only decrypt under the name they were sealed for.
+        objects = render("dev", "existingSecret=custom-secret", "sealedSecret.enabled=false")
         for name in ("api", "vision", "postgres", "redis"):
             spec = container(objects, name)
             references = [entry["valueFrom"]["secretKeyRef"]["name"] for entry in spec.get("env", []) if "valueFrom" in entry]
@@ -175,6 +224,103 @@ class ChartTest(unittest.TestCase):
         self.assertEqual(objects[("PersistentVolumeClaim", "studyroom-postgres-data")]["spec"]["storageClassName"], "gp3")
         self.assertEqual(objects[("PersistentVolumeClaim", "studyroom-redis-data")]["spec"]["storageClassName"], "")
 
+    def test_api_reads_each_secret_key_explicitly(self):
+        # envFrom secretRef would start api on application.yml defaults when a key is missing.
+        api = container(render(), "api")
+        references = {entry["name"]: entry["valueFrom"]["secretKeyRef"] for entry in api["env"] if "valueFrom" in entry}
+        # Without envFrom, a key the chart does not list never reaches api (INTERNAL_API_TOKEN, #59).
+        self.assertEqual(set(references), SECRET_KEYS | OPTIONAL_SECRET_KEYS)
+        for name, reference in references.items():
+            with self.subTest(key=name):
+                self.assertEqual(reference["key"], name)
+                self.assertEqual(reference.get("optional", False), name in OPTIONAL_SECRET_KEYS)
+        self.assertEqual(api["envFrom"], [{"configMapRef": {"name": "studyroom-config"}}])
+
+    def test_hand_made_secret_mode_renders_no_sealed_secret(self):
+        objects = render("dev", "sealedSecret.enabled=false")
+        self.assertNotIn("SealedSecret", {kind for kind, _ in objects})
+        for name in ("api", "vision", "admin"):
+            with self.subTest(component=name):
+                self.assertIsNone(secret_checksum(objects, name))
+
+    def test_sealed_secret_owns_existing_secret(self):
+        encrypted = {key: f"AgB{key}" for key in SECRET_KEYS}
+        objects = render_sealed(encrypted, existingSecret="custom-secret")
+        sealed = objects[("SealedSecret", "custom-secret")]
+        self.assertEqual(sealed["apiVersion"], "bitnami.com/v1alpha1")
+        self.assertNotIn("namespace", sealed["metadata"])
+        self.assertEqual(sealed["spec"]["encryptedData"], encrypted)
+        self.assertEqual(sealed["spec"]["template"]["metadata"]["name"], "custom-secret")
+        annotations = sealed["metadata"]["annotations"]
+        # The Secret must be updated before the pods that read it roll.
+        self.assertEqual(annotations["argocd.argoproj.io/sync-wave"], "-1")
+        # Pruning the SealedSecret would delete the Secret through its owner reference.
+        self.assertEqual(annotations["argocd.argoproj.io/sync-options"], "Prune=false")
+        for name in ("api", "vision", "postgres", "redis"):
+            with self.subTest(component=name):
+                spec = container(objects, name)
+                references = {entry["valueFrom"]["secretKeyRef"]["name"] for entry in spec["env"] if "valueFrom" in entry}
+                self.assertEqual(references, {"custom-secret"})
+
+    def test_environment_sealed_values_are_kubeseal_ciphertext(self):
+        # A pasted plaintext value would be published in this public repository.
+        for values_file in ("values.yaml", "values-dev.yaml", "values-prod.yaml"):
+            values = yaml.safe_load((CHART / values_file).read_text(encoding="utf-8")) or {}
+            # "encryptedData:" with nothing under it parses as None.
+            encrypted = (values.get("sealedSecret") or {}).get("encryptedData") or {}
+            for key, value in encrypted.items():
+                with self.subTest(values_file=values_file, key=key):
+                    self.assertIn(key, SECRET_KEYS | OPTIONAL_SECRET_KEYS)
+                    # kubeseal output: version-prefixed base64 holding a 4096-bit RSA-wrapped session key.
+                    self.assertRegex(value, r"^Ag[A-Za-z0-9+/]{600,}={0,2}$")
+
+    def test_sealed_secret_requires_every_key(self):
+        for missing in sorted(SECRET_KEYS):
+            with self.subTest(missing=missing):
+                with self.assertRaises(subprocess.CalledProcessError) as caught:
+                    render_sealed({key: "AgB" for key in SECRET_KEYS - {missing}})
+                self.assertIn(f"sealedSecret.encryptedData.{missing} is required", caught.exception.stderr)
+
+    def test_sealed_secret_rejects_empty_and_unknown_keys(self):
+        encrypted = {key: f"AgB{key}" for key in SECRET_KEYS}
+        # Helm drops a key overridden with null, so it is reported as missing, never rendered empty.
+        for value in ("", None):
+            with self.subTest(value=value):
+                with self.assertRaises(subprocess.CalledProcessError) as caught:
+                    render_sealed({**encrypted, "REDIS_PASSWORD": value})
+                self.assertIn("sealedSecret.encryptedData.REDIS_PASSWORD is required", caught.exception.stderr)
+        # A misspelled key would otherwise become an extra key in the Secret.
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            render_sealed({**encrypted, "JWT_SECRT": "AgBtypo"})
+        self.assertIn("sealedSecret.encryptedData.JWT_SECRT is not a key of studyroom-secret", caught.exception.stderr)
+
+    def test_sealed_secret_keeps_optional_internal_token(self):
+        encrypted = {key: f"AgB{key}" for key in SECRET_KEYS}
+        without = render_sealed(encrypted)[("SealedSecret", "studyroom-secret")]["spec"]["encryptedData"]
+        self.assertNotIn("INTERNAL_API_TOKEN", without)
+        with_token = render_sealed({**encrypted, "INTERNAL_API_TOKEN": "AgBtoken"})
+        self.assertEqual(with_token[("SealedSecret", "studyroom-secret")]["spec"]["encryptedData"]["INTERNAL_API_TOKEN"], "AgBtoken")
+
+    def test_sealed_key_changes_roll_only_the_pods_that_read_them(self):
+        # Pods sharing a key roll together: api and vision verify the same JWT, admin calls api's
+        # internal API with the same token. postgres and redis apply a new password only on their
+        # own restart, so rolling api first would start pods with credentials they do not accept yet.
+        rolls = {"JWT_SECRET": {"api", "vision"}, "INTERNAL_API_TOKEN": {"api", "admin"}}
+        encrypted = {key: f"AgB{key}" for key in SECRET_KEYS | OPTIONAL_SECRET_KEYS}
+        original = render_sealed(encrypted)
+        for name in ("api", "vision", "admin"):
+            with self.subTest(component=name):
+                self.assertRegex(secret_checksum(original, name), r"^[0-9a-f]{64}$")
+                self.assertEqual(secret_checksum(original, name), secret_checksum(render_sealed(encrypted), name))
+        for key in sorted(SECRET_KEYS | OPTIONAL_SECRET_KEYS):
+            changed = render_sealed({**encrypted, key: "AgBchanged"})
+            for name in ("api", "vision", "admin"):
+                with self.subTest(changed=key, component=name):
+                    if name in rolls.get(key, set()):
+                        self.assertNotEqual(secret_checksum(original, name), secret_checksum(changed, name))
+                    else:
+                        self.assertEqual(secret_checksum(original, name), secret_checksum(changed, name))
+
     def test_availability_and_openshift_security(self):
         objects = render()
         for name in ("web", "api", "vision"):
@@ -185,7 +331,7 @@ class ChartTest(unittest.TestCase):
         self.assertEqual(container(objects, "web")["lifecycle"]["preStop"]["exec"]["command"], ["sh", "-c", "sleep 10; nginx -s quit"])
         self.assertEqual(container(objects, "vision")["lifecycle"]["preStop"]["exec"]["command"], ["sh", "-c", "sleep 5"])
         self.assertEqual(objects[("PodDisruptionBudget", "studyroom-api")]["spec"]["minAvailable"], 1)
-        for name in ("web", "api", "vision", "postgres", "redis"):
+        for name in ("web", "api", "vision", "admin", "postgres", "redis"):
             spec = container(objects, name)
             self.assertTrue(spec["resources"]["requests"])
             self.assertTrue(spec["resources"]["limits"])
@@ -196,17 +342,144 @@ class ChartTest(unittest.TestCase):
             self.assertEqual(security["seccompProfile"]["type"], "RuntimeDefault")
             self.assertNotIn("runAsUser", security)
 
+    def test_admin_uses_its_own_secret_and_safe_defaults(self):
+        objects = render("dev", "existingSecret=custom-secret")
+        admin = container(objects, "admin")
+        env = {entry["name"]: entry for entry in admin["env"]}
+        for key in ("ADMIN_USERNAME", "ADMIN_PASSWORD", "ADMIN_SESSION_SECRET"):
+            with self.subTest(key=key):
+                reference = env[key]["valueFrom"]["secretKeyRef"]
+                # The app secret (JWT_SECRET, DB/Redis passwords) is never exposed to the admin pod.
+                self.assertEqual(reference, {"name": "studyroom-admin-secret", "key": key})
+        self.assertEqual(env["APP_ENV"]["value"], "dev")
+        self.assertEqual(env["ADMIN_ACTIONS_ENABLED"]["value"], "true")  # dev는 부하 버튼을 켠다
+        self.assertNotIn("JWT_SECRET", env)
+        # 앱 Secret에서는 내부 API 토큰 한 키만 받고, 없어도 파드는 뜬다 (#59)
+        app_refs = [e["name"] for e in admin["env"] if e.get("valueFrom", {}).get("secretKeyRef", {}).get("name") == "custom-secret"]
+        self.assertEqual(app_refs, ["INTERNAL_API_TOKEN"])
+        self.assertEqual(
+            env["INTERNAL_API_TOKEN"]["valueFrom"]["secretKeyRef"],
+            {"name": "custom-secret", "key": "INTERNAL_API_TOKEN", "optional": True},
+        )
+        self.assertNotIn("envFrom", admin)
+        self.assertRegex(admin["image"], r"/team1/studypals-admin:[0-9a-f]{7,40}$")
+        disabled = {entry["name"]: entry.get("value") for entry in container(render("dev", "admin.actionsEnabled=false"), "admin")["env"]}
+        self.assertEqual(disabled["ADMIN_ACTIONS_ENABLED"], "false")
+        pod = objects[("Deployment", "studyroom-admin")]["spec"]
+        self.assertEqual(pod["replicas"], 1)
+        self.assertEqual(pod["template"]["spec"]["serviceAccountName"], "studyroom-admin")
+        self.assertEqual(admin["readinessProbe"]["httpGet"]["path"], "/admin/healthz")
+
+    def test_admin_role_is_least_privilege(self):
+        objects = render("dev")
+        rules = objects[("Role", "studyroom-admin")]["rules"]
+        granted = {
+            (group, resource, verb)
+            for rule in rules
+            for group in rule["apiGroups"]
+            for resource in rule["resources"]
+            for verb in rule["verbs"]
+        }
+        expected = {("", "pods", verb) for verb in ("get", "list", "watch", "delete")}
+        expected |= {("", "pods/log", "get")}
+        expected |= {("batch", "jobs", verb) for verb in ("get", "list", "watch", "create", "delete")}
+        expected |= {("apps", "deployments", verb) for verb in ("get", "list", "watch", "patch")}
+        expected |= {("autoscaling", "horizontalpodautoscalers", verb) for verb in ("get", "list", "watch")}
+        self.assertEqual(granted, expected)
+        binding = objects[("RoleBinding", "studyroom-admin")]
+        self.assertEqual(binding["roleRef"], {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "studyroom-admin"})
+        self.assertEqual(binding["subjects"], [{"kind": "ServiceAccount", "name": "studyroom-admin"}])
+
+    def test_admin_load_buttons_use_mirrored_k6_and_chart_scripts(self):
+        objects = render("dev")
+        env = {entry["name"]: entry.get("value") for entry in container(objects, "admin")["env"]}
+        self.assertEqual(env["K6_IMAGE"], "image-registry.openshift-image-registry.svc:5000/team1/k6:2.4.0")
+        self.assertEqual(env["K6_SCRIPTS_CONFIGMAP"], "studyroom-k6-scripts")
+        # Load goes straight to the web Service, not through the shared Router.
+        self.assertEqual(env["LOADTEST_TARGET"], "http://studyroom-web:8080")
+        scripts = objects[("ConfigMap", "studyroom-k6-scripts")]
+        files = CHART / "files/k6"
+        for name in ("students.js", "vision.js"):
+            with self.subTest(script=name):
+                expected = (files / name).read_text(encoding="utf-8").replace("\r\n", "\n")
+                self.assertEqual(scripts["data"][name].strip(), expected.strip())
+        frame = base64.b64decode(scripts["binaryData"]["frame.jpg"])
+        self.assertEqual(frame, (files / "frame.jpg").read_bytes())
+        # vision rejects bodies over 64KB (VISION_MAX_IMAGE_BYTES).
+        self.assertLess(len(frame), 64 * 1024)
+        self.assertEqual(frame[:2], b"\xff\xd8")
+
+    def test_admin_requires_environment_when_enabled(self):
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            render("prod", "admin.enabled=true", "admin.environment=")
+        self.assertIn("admin.environment is required", caught.exception.stderr)
+
+    def test_dev_values_hold_four_app_image_tags_for_ci(self):
+        # .tekton/push-main.yaml rewrites every 4-space "tag:" line and expects exactly four (web, api, vision, admin).
+        lines = (CHART / "values-dev.yaml").read_text(encoding="utf-8").splitlines()
+        tags = [line for line in lines if line.startswith("    tag: ")]
+        self.assertEqual(len(tags), 4)
+        self.assertEqual(len(set(tags)), 1)
+
     def test_autoscaling_controls_replica_ownership(self):
-        objects = render()
-        self.assertNotIn("replicas", objects[("Deployment", "studyroom-vision")]["spec"])
-        hpa = objects[("HorizontalPodAutoscaler", "studyroom-vision")]["spec"]
-        self.assertEqual(hpa["scaleTargetRef"]["name"], "studyroom-vision")
-        self.assertEqual((hpa["minReplicas"], hpa["maxReplicas"]), (1, 4))
-        objects = render("dev", "vision.autoscaling.enabled=false", "vision.replicas=2", "route.enabled=false", "api.pdb.enabled=false")
-        self.assertNotIn(("HorizontalPodAutoscaler", "studyroom-vision"), objects)
+        for environment in ("dev", "prod"):
+            objects = render(environment)
+            for name, bounds in (("vision", (1, 4)), ("api", (2, 8))):
+                with self.subTest(environment=environment, component=name):
+                    # Without spec.replicas, Argo CD sync does not undo the HPA's scaling.
+                    self.assertNotIn("replicas", objects[("Deployment", f"studyroom-{name}")]["spec"])
+                    hpa = objects[("HorizontalPodAutoscaler", f"studyroom-{name}")]["spec"]
+                    self.assertEqual(hpa["scaleTargetRef"]["name"], f"studyroom-{name}")
+                    self.assertEqual((hpa["minReplicas"], hpa["maxReplicas"]), bounds)
+                    self.assertEqual(hpa["metrics"][0]["resource"]["name"], "cpu")
+                    self.assertEqual(hpa["metrics"][0]["resource"]["target"]["averageUtilization"], 70)
+        objects = render(
+            "dev", "vision.autoscaling.enabled=false", "vision.replicas=2",
+            "api.autoscaling.enabled=false", "api.replicas=3", "route.enabled=false", "api.pdb.enabled=false",
+        )
+        for name, replicas in (("vision", 2), ("api", 3)):
+            with self.subTest(component=name, autoscaling=False):
+                self.assertNotIn(("HorizontalPodAutoscaler", f"studyroom-{name}"), objects)
+                self.assertEqual(objects[("Deployment", f"studyroom-{name}")]["spec"]["replicas"], replicas)
         self.assertNotIn(("Route", "studyroom"), objects)
         self.assertNotIn(("PodDisruptionBudget", "studyroom-api"), objects)
-        self.assertEqual(objects[("Deployment", "studyroom-vision")]["spec"]["replicas"], 2)
+
+    def test_api_autoscaling_rejects_invalid_bounds(self):
+        not_integer = "api.autoscaling.minReplicas and api.autoscaling.maxReplicas must be integers"
+        out_of_order = "api.autoscaling requires 1 <= minReplicas <= maxReplicas"
+        cases = (
+            ("api.autoscaling.minReplicas=abc", not_integer),
+            ("api.autoscaling.maxReplicas=2.5", not_integer),
+            ("api.autoscaling.minReplicas=0", out_of_order),
+            ("api.autoscaling.minReplicas=9", out_of_order),
+        )
+        for override, message in cases:
+            with self.subTest(override=override):
+                with self.assertRaises(subprocess.CalledProcessError) as caught:
+                    # PDB off so its minReplicas check cannot fail first.
+                    render("dev", "api.pdb.enabled=false", override)
+                self.assertIn(message, caught.exception.stderr)
+        hpa = render("dev", "api.autoscaling.minReplicas=3", "api.autoscaling.maxReplicas=3")[("HorizontalPodAutoscaler", "studyroom-api")]
+        self.assertEqual((hpa["spec"]["minReplicas"], hpa["spec"]["maxReplicas"]), (3, 3))
+
+    def test_api_autoscaling_fits_postgres_connection_budget(self):
+        # Each API pod opens up to maximum-pool-size connections. At maxReplicas a rolling update
+        # adds maxSurge more pods. PostgreSQL keeps 3 of max_connections (sclorg image default 100)
+        # for superusers (superuser_reserved_connections). Terminating pods are not counted: in dev a
+        # terminating pod released its pool in ~6s, before the next surge pod opened one (~12s) (#36).
+        config = yaml.safe_load((ROOT / "api/src/main/resources/application.yml").read_text(encoding="utf-8"))
+        pool = config["spring"]["datasource"]["hikari"]["maximum-pool-size"]
+        for environment in ("dev", "prod"):
+            with self.subTest(environment=environment):
+                objects = render(environment)
+                postgres_env = {entry["name"]: entry.get("value") for entry in container(objects, "postgres")["env"]}
+                max_connections = int(postgres_env.get("POSTGRESQL_MAX_CONNECTIONS", 100))
+                max_replicas = objects[("HorizontalPodAutoscaler", "studyroom-api")]["spec"]["maxReplicas"]
+                surge = objects[("Deployment", "studyroom-api")]["spec"]["strategy"]["rollingUpdate"]["maxSurge"]
+                if isinstance(surge, str) and surge.endswith("%"):
+                    # Kubernetes rounds a percentage maxSurge up.
+                    surge = math.ceil(max_replicas * int(surge[:-1]) / 100)
+                self.assertLessEqual((max_replicas + surge) * pool, max_connections - 3)
 
     def test_environment_overrides(self):
         objects = render("prod", "route.host=studypals.example.com", "web.image.tag=abcdef1", "api.resources.requests.cpu=500m")

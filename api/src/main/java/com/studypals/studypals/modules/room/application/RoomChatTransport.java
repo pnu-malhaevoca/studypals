@@ -54,4 +54,27 @@ public class RoomChatTransport {
     public boolean isWebSocket() {
         return WEBSOCKET.equals(current());
     }
+
+    /** 관리자 대시보드가 보는 저장된 값. 캐시를 거치지 않고, Redis 오류는 그대로 던진다. */
+    public String stored() {
+        return WEBSOCKET.equals(redisTemplate.opsForValue().get(KEY)) ? WEBSOCKET : POLLING;
+    }
+
+    /**
+     * 전송 방식을 바꾼다. 폴링은 키를 지워 기본값으로 되돌린다.
+     * 이 파드의 캐시는 바로 바꾸고, 다른 파드는 캐시 시간(1초) 안에 따라온다.
+     */
+    public String change(final String transport) {
+        if (WEBSOCKET.equals(transport)) {
+            redisTemplate.opsForValue().set(KEY, WEBSOCKET);
+        } else if (POLLING.equals(transport)) {
+            redisTemplate.delete(KEY);
+        } else {
+            throw new IllegalArgumentException("알 수 없는 채팅 전송 방식: " + transport);
+        }
+        cached = transport;
+        cachedAt = System.currentTimeMillis();
+        log.info("채팅 전송 방식 변경: {}", transport);
+        return transport;
+    }
 }
