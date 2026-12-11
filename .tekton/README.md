@@ -21,6 +21,7 @@ flowchart LR
     C -->|"web/"| WB["web-build<br/>buildah"]
     C -->|"admin/"| MT["admin-test<br/>pytest"]
     C -->|"admin/"| MB["admin-build<br/>buildah"]
+    C -->|"charts/ · tests/helm/"| CT["chart-test<br/>helm lint + tests/helm"]
 ```
 
 | 작업 | 내용 | 이미지 / Task |
@@ -29,6 +30,7 @@ flowchart LR
 | `changes` | `main`과 갈라진 지점부터 바뀐 파일을 보고 아래 작업을 돌릴지 정한다 | `ubi9/python-312` (git 포함) |
 | `api-test` | `./gradlew test`. 통합 테스트는 Testcontainers 대신 sidecar DB에 붙는다 (`TEST_DB_URL`) | `ubi9/openjdk-21`, sidecar `sclorg/postgresql-16-c9s` · `sclorg/redis-7-c9s` (Helm 차트와 같은 이미지) |
 | `vision-test` · `admin-test` | `requirements-dev.txt` 설치 후 `pytest` | `ubi9/python-312` |
+| `chart-test` | dev · prod `helm lint --strict`와 렌더링 계약 테스트(`tests/helm`). SealedSecret 키 누락 · 오타와 `encryptedData`의 평문도 여기서 걸린다 | `ubi9/python-312` + Helm v4.2.1 (클러스터 Argo CD와 같은 버전, get.helm.sh에서 받아 sha256 확인) |
 | `api-build` · `vision-build` · `web-build` · `admin-build` | 각 `Containerfile` 빌드 (`SKIP_PUSH`) | 공용 Task `buildah` (`openshift-pipelines`) |
 
 ### 건너뛰기 규칙
@@ -39,8 +41,9 @@ flowchart LR
 | `vision/` | `vision-test`, `vision-build` |
 | `web/` | `web-build` |
 | `admin/` | `admin-test`, `admin-build` |
+| `charts/`, `tests/helm/`, `api/src/main/resources/application.yml` | `chart-test` (테스트가 api 커넥션 풀 크기를 읽는다) |
 | `.tekton/` | 전부 (파이프라인 정의 자체를 검증) |
-| 그 밖 (`docs/`, `charts/`, `argocd/` 등) | 없음. 바로 통과 |
+| 그 밖 (`docs/`, `argocd/` 등) | 없음. 바로 통과 |
 
 - 건너뛴 작업이 있어도 PipelineRun은 성공으로 끝나고 status도 성공으로 올라간다. 그래서 브랜치 보호 필수 체크로 걸어도 문서 PR이나 `Release/` PR(이미지 태그만 바꾸는 배포 · 롤백)은 clone과 변경 확인만 하고 통과해 M6 복구 시간을 크게 늘리지 않는다.
 - 바뀐 파일 목록을 못 구하면 건너뛰지 않고 전부 검사한다.
@@ -132,6 +135,11 @@ oc -n team1 get pipelineruns -w
 (cd vision && pip install -r requirements-dev.txt \
   && JWT_SECRET=c3R1ZHlwYWxzLWRldi1vbmx5LWp3dC1zZWNyZXQta2V5LTI1Ni1iaXRzLWxvbmc= python -m pytest)
 
+# 차트: helm lint + 렌더링 계약 테스트 (helm이 PATH에 없으면 HELM_BIN=/경로/helm)
+for e in dev prod; do helm lint charts/studypals --strict -f charts/studypals/values-$e.yaml; done
+python -m venv /tmp/chart-venv && /tmp/chart-venv/bin/pip install -r tests/helm/requirements.txt \
+  && /tmp/chart-venv/bin/python -m unittest discover -s tests/helm
+
 # Containerfile 빌드 (podman build도 같다)
 for c in api vision web; do docker build -f $c/Containerfile -t studypals-$c:check $c; done
 ```
@@ -153,7 +161,8 @@ docker rm -f ci-pg ci-redis
 
 - Gradle · pip 캐시가 없어서 매번 의존성을 새로 받는다. `api`가 바뀐 PR은 테스트와 이미지 빌드에서 Gradle이 두 번 돈다.
 - 작업 공간은 실행마다 1Gi PVC(`gp3-csi`)를 새로 만든다. PVC 생성 · 연결 시간이 실행마다 붙는다.
-- `charts/`만 바뀐 PR은 아무 검사도 돌지 않는다. Helm 렌더링 테스트(`tests/helm/`)를 붙이려면 `changes`에 `charts/` 규칙과 작업을 추가한다.
+- `chart-test`는 실행마다 Helm 바이너리를 get.helm.sh에서 받는다. 받을 수 없으면 차트가 바뀐 PR의 검사가 실패한다.
+- `chart-test`는 렌더링까지만 본다. 클러스터 서버 검증(`--dry-run=server`)과 실제 복호화는 머지 후 Argo CD 동기화에서 확인한다.
 
 ## 6. main 머지 파이프라인 ([push-main.yaml](push-main.yaml))
 

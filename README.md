@@ -184,7 +184,7 @@ redis-cli DEL config:chat:transport             # 하트비트 폴링으로 되�
 ### Helm 배포 (dev/prod)
 
 애플리케이션 배포는 `charts/studypals/`에 패키징했습니다. `team1`에서 이미지를 빌드하고
-`team1-dev` · `team1-prod`에 환경별 values로 배포합니다. Secret은 각 환경에서 별도로 관리합니다.
+`team1-dev` · `team1-prod`에 환경별 values로 배포합니다. Secret 목록과 관리 방법(Sealed Secrets)은 [docs/SECRETS.md](docs/SECRETS.md)에 있습니다.
 로컬 테스트, 이미지 pull 권한, 서버 dry-run, 설치 및 동작 확인은
 [Helm 배포 및 검증 가이드](charts/studypals/README.md)에 정리했습니다.
 
