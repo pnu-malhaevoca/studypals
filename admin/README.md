@@ -39,6 +39,9 @@
 - 가상 학생 계정 · 방은 실행마다 새로 만든다 (`lt<실행 id>v<번호>`, 방 `부하 <실행 id> <번호>`). 비밀번호도 실행마다 무작위. 부하가 끝나도 방은 지우지 않는다. api의 비활성 방 정리(`RoomCleanupScheduler`, 1시간마다)가 3일 넘게 빈 방만 지우므로 그동안은 방 목록에 남는다. 부하는 dev에서만 돌고 측정값에도 영향이 없어 k6에서 따로 지우지 않기로 했다. 시연 화면에 남은 방은 Showcase 직전에 한 번 정리한다.
 - 결과 요약의 `heartbeat_gap_over_15s`가 M4(공부시간 15초 끊김) 횟수, `http_req_failed`가 에러율, `heartbeat_gap_ms`가 하트비트 간격이다. 하트비트 p95는 대시보드 지표 칸(Prometheus)에서 본다.
 - k6 스크립트만 직접 돌릴 때: `k6 run -e TARGET=http://localhost:8080 -e STUDENTS=5 -e HOLD_SECONDS=30 charts/studypals/files/k6/students.js`
+- 채팅 부하 스크립트 `chat.js` (버튼은 #118에서 추가): `k6 run -e TARGET=http://localhost:8080 -e STUDENTS=8 -e HOLD_SECONDS=30 -e CHAT_INTERVAL_SECONDS=4 charts/studypals/files/k6/chat.js`
+  - 폴링 · 웹소켓은 서버 스위치(`config:chat:transport`)를 따른다. 가상 학생이 하트비트 응답의 `chatTransport`를 보고 웹소켓을 맺거나 닫으므로 부하 중에 바꿔도 된다. 지표 이름은 스크립트 맨 위 주석에 있다
+  - 채팅은 방 + 회원 기준 10초에 5건까지라 간격을 2초보다 짧게 하면 거절(`chat_rate_limited`)만 늘어난다. 거절(429)은 `http_req_failed`에 넣지 않는다
 
 ## 배포 · 방 죽이기 버튼, 파이프라인 표시 (#58)
 
