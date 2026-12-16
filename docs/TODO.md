@@ -36,7 +36,8 @@
 - [ ] **남은 확인 (S2-1 후속):** 자세한 내용은 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 7장
   - [x] **Argo CD 첫 동기화 (필수):** 첫 dev 배포(3.2) 때 AppProject `team1-dev`로 `team1-dev` 대상 Application을 실제로 만들어 동기화되는지 확인. 처음에는 수동 동기화로 시작 (2026-12-01 dev · prod 등록 · 동기화, [argocd/README.md](../argocd/README.md))
   - [x] **AppProject `team1-dev` · `team1-prod` 규칙:** Argo CD UI에서 두 프로젝트의 Destinations(각자 같은 이름의 네임스페이스) · Source repositories · 리소스 규칙 확인 (첫 배포 전) (2026-12-01 확인, ROSA_ENV_CHECK 7장)
-  - [ ] **부하 테스트 상한:** 메일로 문의했지만 답변에 없었음. 시연 전에 다시 문의 (동시 가상 사용자 수 · 파드 수 · 테스트 시간 상한과 피할 시간대)
+  - [x] **부하 테스트 상한:** 동시 가상 사용자 수 · 파드 수 · 테스트 시간 상한과 피할 시간대 문의
+    - 강사님 답변(2026-12-17 기록): 접속 폭증 700명 · 15분을 포함해 부하는 편하게 정하면 된다 (제한 · 피할 시간대 없음)
   - [x] **COO MonitoringStack:** 실제로 만들어 Prometheus가 뜨는지와 리소스 사용량 확인 (4.2)
     - 2026-12-02 `team1`에 MonitoringStack `studypals` 생성, `Available=True`. Prometheus request CPU 160m · 메모리 434Mi(사이드카 포함), 사용량 CPU 5m · 메모리 90Mi (트래픽 거의 없을 때)
   - [x] **UWM 활성 여부 (선택):** 웹 콘솔 Observe → Metrics에서 `team1` 메트릭 조회 여부 확인. Argo CD는 UWM `ServiceMonitor`도 만들 수 있어 대안이 될 수 있음 (4.2)
@@ -166,7 +167,9 @@
   - 등록은 Argo CD UI 또는 `argocd app create -f`로 한다 (AppProject `team1-dev` / `team1-prod`). `team1` 네임스페이스에 `oc apply`로 만든 Application은 동기화되지 않을 가능성이 높다 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md))
 - [x] **CI 없이 동작 확인:** BuildConfig(`oc start-build`)로 이미지를 빌드하고 `values-dev.yaml` 태그를 직접 커밋 → ArgoCD가 `dev`에 자동 반영되는지 확인 (필수 요건 단독 충족). 2026-12-01 #20 `85f3b7e` 배포, `/api/version` 응답 확인. prod 수동 승격(#23)도 확인
 - [ ] **자동 승격 파이프라인 (`S3-8`):** `dev` 배포 후 `/api/healthz`, `/api/version` 스모크 테스트 통과 시 `values-prod.yaml` 태그를 자동 승격
+  - 강사님 답변(2026-12-17 기록): dev 테스트 통과 시 파이프라인이 `values-prod.yaml` 태그를 올리는 방식은 괜찮다. 이미지 태그는 서로 겹치지 않게 규칙을 정해 쓴다 (지금은 커밋 SHA 7자리)
 - [ ] **롤백 검증 (`M6`):** 의도적 에러 버전 배포 → `git revert` 커밋 → 3분 이내 원복 확인 (Flyway 마이그레이션 실패 시 PostgreSQL 트랜잭션 롤백 동작 포함)
+  - 강사님 답변(2026-12-17 기록): 알림 후 자동 revert는 유스케이스에 있으면 권장하지만, 시간이 부족하고 목표에 없으면 하지 않아도 된다 (다음 개발 사항으로 가능)
   - 2026-12-10 에러 버전(#84, 방 목록 500) → 알림 → revert(#86): revert 머지부터 복구까지 3분 58초, 알림부터 7분 33초로 3분 넘음(이미지 재빌드). 같은 날 이미지 태그만 되돌린 재측정(#89 → #91)은 알림부터 복구 2분 4초, revert 머지부터 58초 ✅. Flyway 실패 시나리오는 남음 (`PRD.md` 3장 M6)
   - 2026-12-01 정상 버전 간 `git revert` 롤백 절차는 #21로 확인 (머지 → 완료 약 2분 25초, webhook 연결 전). webhook 연결 후 #25 롤백은 머지 → 완료 1분 0초 ([argocd/README.md](../argocd/README.md)). 에러 버전 · 알림 포함 시나리오는 남음
 
@@ -351,7 +354,7 @@
   - "배포 · 부하 중에도 외부에서 끊김이 없었다"는 근거로 6장 After 측정에 쓴다
   - COO `Probe`(`monitoring.rhobs`)를 쓸 수 있는지 확인하고, 안 되면 `ServiceMonitor` + `params`로 붙인다
 - [ ] **k6 성능 회귀 게이트 (`M5`):** dev 스모크 테스트 뒤에 짧은 k6(1분 이내, `http_req_duration` `p(95)<500`)를 돌려 실패하면 prod 승격을 막는다
-  - k6 이미지는 #30 미러를 쓴다. 공용 노드 부하 상한 문의([ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 7장)가 아직 미답이라 가상 사용자 수를 작게 잡는다
+  - k6 이미지는 #30 미러를 쓴다. 공용 노드를 같이 쓰므로([ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 7장) 가상 사용자 수를 작게 잡는다
 - [ ] **무중단 DB 마이그레이션 (expand/contract, `M3`):** 롤링 중에는 구버전 · 신버전 파드가 같은 스키마를 쓴다. 그래서 컬럼 삭제 · 이름 변경은 "추가 → 코드 전환 → 삭제"처럼 두 번 이상의 배포로 나누는 규칙을 [CONTRIBUTING.md](CONTRIBUTING.md)에 적는다
   - 지금은 앱이 뜰 때 Flyway가 돈다 (`spring.flyway.enabled: true`). Argo CD `PreSync` Hook Job으로 분리할지 검토한다 (마이그레이션이 실패하면 롤링 자체가 시작되지 않는다)
   - CI에서 "직전 버전 이미지 + 새 스키마"로 테스트를 돌려 호환성을 확인하는 방법을 검토한다

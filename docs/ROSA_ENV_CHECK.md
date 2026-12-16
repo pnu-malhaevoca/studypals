@@ -192,7 +192,7 @@ PRD 13장에서 S2-1 권한 확인 후 CI 도구를 확정하기로 했고, 이�
 
 - [x] **Argo CD 첫 동기화 (필수):** 2026-12-01 `studypals-dev`(AppProject `team1-dev`) · `studypals-prod`(AppProject `team1-prod`)를 UI로 등록해 동기화 확인. dev는 기존 Helm 리소스를 수동 동기화로 인수한 뒤 자동 동기화로 전환 ([argocd/README.md](../argocd/README.md))
 - [x] **AppProject `team1-dev` · `team1-prod` 규칙:** 2026-12-01 확인. Destinations 각각 `team1-dev` / `team1-prod`, Source repositories `*`, 리소스 규칙은 `team1`과 같음 (3장)
-- [ ] **부하 테스트 상한:** 같은 메일로 문의했지만 답변에 없었다. 시연 전에 다시 문의한다 (동시 가상 사용자 수 · 파드 수 · 테스트 시간 상한과 피할 시간대)
+- [x] **부하 테스트 상한:** 같은 메일에는 답변에 없어 다시 문의했다. 강사님 답변(2026-12-17 기록): 접속 폭증 700명 · 15분을 포함해 부하는 편하게 정하면 된다
 - [x] **COO MonitoringStack:** 실제로 만들어 Prometheus가 뜨는지, 리소스를 얼마나 쓰는지 확인한다 (TODO 4.2)
   - 2026-12-02 `team1`에 생성, `Available=True`. Prometheus request CPU 160m · 메모리 434Mi(사이드카 포함), 사용량 CPU 5m · 메모리 90Mi. 다른 네임스페이스 수집은 `createClusterRoleBindings: NoClusterRoleBindings`로 두고 dev · prod에 Role · RoleBinding을 직접 만들었다
   - 플랫폼 메트릭: 클러스터 모니터링 `thanos-querier` 네임스페이스 조회 포트(`:9092`)가 `view` 권한 있는 ServiceAccount 토큰으로 dev · prod 조회된다
