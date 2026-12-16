@@ -256,13 +256,18 @@
   - 2026-12-10 M6: 5xx 기준 초과 30초 뒤 firing, 메일 같은 분 도착. 고장 시작부터 1분 26초
 
 ### 4.3 LokiStack 로그 연동 (`S3-5`) — 팀원C
-- [ ] **로그 수집 확인:** LokiStack에서 `studyroom-api`, `studyroom-vision` JSON 로그 조회 확인
+- [x] **로그 수집 확인:** LokiStack에서 `studyroom-api`, `studyroom-vision` JSON 로그 조회 확인
   - 2026-12-02 `team1-dev`의 api 접근 로그가 `| json`으로 `status` · `latency_ms` · `path` · `trace_id` 필드까지 분리되는 것 확인. vision 로그는 아직 확인 안 함
   - 2026-12-06 Grafana(Loki 데이터소스) Explore에서 `{kubernetes_namespace_name="team1-dev"}`로 api · redis 로그 조회 확인. 앱 JSON이 OpenShift 로그의 `message` 문자열 안에 들어 있어서 한 번 풀어 읽어야 한다 (`k8s/monitoring/README.md`)
-- [ ] **필터 쿼리 저장:** `status>=500`, `latency_ms>500` 지연·에러 필터 쿼리 저장 및 Grafana 대시보드 연결
+  - 2026-12-17 vision · prod 확인 (Grafana와 같은 계정 · 게이트웨이로 조회): dev vision 접근 로그가 `trace_id`로 모아 보기 패널에 나온다 (`POST /vision/detect 200 13ms`). prod는 최근 24시간 api 16줄 · redis 295줄, vision은 요청이 없어 7일 범위에서 기동 로그 8줄 · 접근 로그 1줄
+- [x] **필터 쿼리 저장:** `status>=500`, `latency_ms>500` 지연·에러 필터 쿼리 저장 및 Grafana 대시보드 연결
   - #48: Loki 데이터소스(`grafana.yaml`)와 "studypals 로그 (에러 · 느린 요청)" 대시보드(`studypals-logs.json`)를 작성했다. 게이트웨이 `logging-loki-gateway-http.openshift-logging.svc:8080`은 `team1` 임시 파드에서 접속(200) 확인, Grafana 전용 ServiceAccount에 dev · prod `cluster-logging-application-view`를 줄 수 있는 것도 `--dry-run=server`로 확인했다. LogQL은 로컬 Loki에 같은 형식의 로그를 넣어 문법과 결과를 확인했다
   - 2026-12-06 클러스터 적용 완료. 로그 라벨 이름 확인됨(`kubernetes_namespace_name` · `kubernetes_pod_name`), 서비스 CA로 TLS 검증 통과, 대시보드 쿼리 `200 ok`. **데이터소스 "Save & test"는 네임스페이스 없는 요청이라 `permission to access this tenant`로 실패하는 것이 정상**이다 (권한이 네임스페이스 안으로 한정)
-  - **남은 확인:** vision 로그 조회, `team1-prod` 로그, 5xx · 느린 요청이 실제로 생겼을 때 대시보드 패널에 잡히는지
+  - 2026-12-17 실제 로그로 패널 확인 (대시보드 쿼리를 변수만 바꿔 그대로 실행)
+    - dev api 5xx: 12/10 M6(#84 · #89) 때 `GET /api/rooms → 500` 84건. 느린 요청: 같은 때 4건, 12/17 [접속 폭증] 중 `POST /api/auth/signup` 520ms 1건 (Prometheus 최대 0.522초와 맞음)
+    - prod: 최근 24시간 5xx · 느린 요청 · ERROR 0건 (Prometheus도 72시간 0건)
+    - vision 5xx · 느린 요청 패널은 `| status >= 500 or latency_ms > 500`이 모든 줄을 통과시켜 정상 요청(200 · 13ms)까지 잡았다. `label_format` 표시로 바꿔 12/10 api 로그 기준 88건(84 + 4)만 잡히고 vision 정상 요청은 0건인 것을 확인했다. 이유는 `k8s/monitoring/README.md` "로그(Loki) 연결 방식"
+    - vision은 5xx · 느린 요청이 실제로 난 적이 없어서, 같은 조건을 api 로그로 확인했다
   - 필드 이름은 2.1 참고. LogQL 예(OpenShift 로그는 앱 JSON을 `message`에서 한 번 풀어야 한다): `{kubernetes_namespace_name="team1-dev"} | json app="message" | line_format "{{.app}}" | json | __error__="" | status >= 500` (ERROR 레벨은 라벨 이름 충돌을 피하려고 `| json app_level="level"`로 따로 꺼낸다. 전체 접두사는 `k8s/monitoring/README.md`), 느린 요청은 `| latency_ms > 500`, 한 요청의 로그 모아보기는 `| trace_id = "<값>"`
 
 ---
@@ -363,6 +368,10 @@
 - [ ] **Feature Flag (OpenFeature + flagd, `M2`):** 채팅 폴링/웹소켓 서버 스위치(2.3)처럼 배포와 기능 공개를 분리하는 방식을 일반화한다. flagd를 네임스페이스에 띄우고 플래그는 ConfigMap으로 관리한다
 - [ ] **의존성 자동 업데이트 (Renovate 또는 Dependabot):** Gradle · pip · 베이스 이미지 업데이트 PR을 자동으로 만든다
   - `pr-rules.yml`의 브랜치 이름 · PR 제목 규칙(`Feature/#...`)에 걸리므로 봇 브랜치(`renovate/*` · `dependabot/*`) 예외를 추가해야 한다
+- [ ] **대시보드 GitOps (Argo CD Application, `team1`):** Grafana 대시보드(`k8s/monitoring/dashboards`)도 머지하면 Argo CD가 적용하게 한다. 지금은 `oc -n team1 apply -k`로 직접 적용해서, 머지 전 내용이 먼저 올라가거나 머지 뒤 적용을 잊으면 클러스터와 저장소가 어긋난다
+  - AppProject `team1`(대상 `team1`만, 클러스터 범위 리소스 제외)로 Application을 만든다. dev · prod 앱처럼 Argo CD UI에서 만들고 매니페스트는 `argocd/`에 둔다. 팀 계정으로 만들 수 있는지, 동기화되는지는 아직 확인하지 않았다 (1.1)
+  - 대시보드 ConfigMap 하나로 시작한다. Prometheus · Grafana가 dev · prod를 읽는 Role · RoleBinding은 다른 네임스페이스에 있어 `team1` 프로젝트로 배포할 수 없고, Secret(`studypals-grafana-admin` 등)은 손으로 관리한다 ([SECRETS.md](SECRETS.md))
+  - 옮길 때 첫 동기화에서 기존 ConfigMap을 Argo CD가 그대로 넘겨받는지 확인하고, `k8s/monitoring/README.md`의 적용 절차를 고친다
 
 ### 7.2 클러스터 설치가 필요한 후보 — 강사님께 요청
 
