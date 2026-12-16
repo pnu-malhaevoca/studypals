@@ -17,6 +17,7 @@
 - Before: 2026-12-09, `team1` 네임스페이스에 원본 매니페스트(web 1 · api 1 · redis 1)를 그대로 올려 측정. 측정 후 삭제했다.
 - After: 2026-12-09 · 12-10, `team1-dev` (web 2, api HPA 2~8, vision HPA 1~4). 관리자 대시보드 API([접속 폭증] · [배포] · [방 죽이기] · [무작위])로 시연과 같은 경로로 실행했다.
 - 부하 시나리오는 둘 다 `charts/studypals/files/k6/students.js`(가입 → 로그인 → 방 만들기 → 3초 하트비트)다. 모든 측정은 1회씩이다.
+- M3 실패 2건은 HTTP 응답이 아니라 k6와 `studyroom-web` 사이 연결이 끊긴 것(`EOF` · `connection reset by peer`)이다. 부하 중 [배포] 5회(M2 · M3) 요청 117,567건에서 502 등 에러 응답은 0건이다 ([TODO.md](TODO.md) 2.2).
 
 ## 측정별 조건
 

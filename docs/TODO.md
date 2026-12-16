@@ -33,7 +33,7 @@
     - 결과: UWM `ServiceMonitor`(`monitoring.coreos.com`) 생성 권한 없음. Cluster Observability Operator 1.5.5의 `MonitoringStack` · `ServiceMonitor`(`monitoring.rhobs`)는 생성 가능 → COO로 Prometheus, Grafana는 직접 설치 (4.2)
   - LokiStack / Tempo — 미설치 시 로깅·트레이싱 범위 조정
     - 결과: LokiStack(Logging 6.7) 있고 그룹 `team1`에 앱 로그 조회 권한 있음. Tempo 없음 → 09 트레이싱 제외
-- [ ] **남은 확인 (S2-1 후속):** 자세한 내용은 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 7장
+- [x] **남은 확인 (S2-1 후속):** 자세한 내용은 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 7장
   - [x] **Argo CD 첫 동기화 (필수):** 첫 dev 배포(3.2) 때 AppProject `team1-dev`로 `team1-dev` 대상 Application을 실제로 만들어 동기화되는지 확인. 처음에는 수동 동기화로 시작 (2026-12-01 dev · prod 등록 · 동기화, [argocd/README.md](../argocd/README.md))
   - [x] **AppProject `team1-dev` · `team1-prod` 규칙:** Argo CD UI에서 두 프로젝트의 Destinations(각자 같은 이름의 네임스페이스) · Source repositories · 리소스 규칙 확인 (첫 배포 전) (2026-12-01 확인, ROSA_ENV_CHECK 7장)
   - [x] **부하 테스트 상한:** 동시 가상 사용자 수 · 파드 수 · 테스트 시간 상한과 피할 시간대 문의
@@ -100,8 +100,11 @@
   - 로컬 롤링 종료 검증: api 컨테이너 2개 앞에 kube-proxy 대신 HAProxy(TCP)를 두고 "drain(Endpoint 제거) → 5초(preStop) → SIGTERM"을 부하 중에 반복
     - 최종 설정: 초당 20~800요청에서 7번, 약 2만 2천 요청(POST 75%) 중 502 · 503 0건. SIGTERM 시점에 종료 파드로 남은 연결이 매번 0개
     - 연결 수명 제한 전(유휴 30초, 수명 1시간): 10번, 약 5만 요청 중 실패는 0건이었지만 초당 20~180요청에서는 종료 파드 연결이 2~8개 남아 있었다
-  - 남은 확인: 실제 클러스터에서 부하를 건 채 `studyroom-api` 롤링 배포 시 `POST`(하트비트 · 채팅) 502가 없는지 확인 (실제 Endpoint 제거 반영 시간이 2초 안인지 포함)
-  - dev 반영: 2026-12-02 `c3be8db` (main 머지 파이프라인 첫 실행, 3.3). 위 남은 확인은 이제 dev에서 할 수 있다
+  - dev 반영: 2026-12-02 `c3be8db` (main 머지 파이프라인 첫 실행, 3.3)
+  - 클러스터 확인 (2026-12-17, 12/9 측정 기록 [measurements/after](measurements/README.md)): 230명 부하 중 api · web 롤링 재시작 5회(M2 3회 · M3 1차 · 2차. M2 마지막 1회는 부하와 일부만 겹침), 요청 117,567건에서 502 등 에러 응답 0건. k6는 4xx · 5xx 응답도 `http_req_failed`로 세는데, 실패는 M3 2차의 2건뿐이고 둘 다 응답이 아니라 연결 오류였다
+    - 2건(11:09:30Z, `POST .../heartbeat`)은 `EOF`와 `connection reset by peer`이고, 대상 주소는 `studyroom-web` Service다. web → api 연결이 실패하면 nginx가 502로 응답하므로 이렇게 나오지 않는다. [배포]로 web 파드가 내려갈 때 k6가 web에 맺어 둔 연결이 닫힌 것으로 본다 (그때 web 로그는 Loki 보존 기간이 지나 남아 있지 않다). 브라우저는 Router를 거쳐 들어오므로 k6와 조건이 다르다
+    - Before(B3) 실패 4건은 `connection refused`(web 파드가 연결을 받지 못함)로 종류가 다르다
+    - Endpoint 제거 반영 시간(2초 이내)은 따로 재지 않았다. 연결 수명 3초 설정에서 502가 없었으므로 지금 값으로 충분하다고 본다
 - [ ] **시연용 디자인 변경 준비:** Showcase에서 "눈에 보이는 버그/UI 수정 배포"를 시연할 프론트엔드 변경사항 준비
 
 ### 2.3 방 채팅 웹소켓 전환 및 연결 지표 (#46)
@@ -123,8 +126,9 @@
 - [x] **남은 확인 (머지 후 dev):** OpenShift Route의 웹소켓 유휴 타임아웃. 스위치를 켠 채 방에 5~10분 앉아 연결이 유지되는지, `studypals_room_chat_ws_closed_total{reason="abnormal"}`가 늘지 않는지 본다. 끊기면 `charts/studypals/templates/route.yaml`에 `haproxy.router.openshift.io/timeout-tunnel` annotation을 추가한다 (`oc annotate`로 바꾸면 Argo CD가 되돌린다)
   - 결과(2026-12-09, #59 스위치로 웹소켓 전환): 한 연결이 8분 15초 동안 끊기지 않았다(12:37:04~12:45:19, 방을 나가 `left_room`으로 정상 종료). 25초 ping이 연결을 살려 두어 Route 유휴 타임아웃 문제는 없고 annotation은 추가하지 않는다. 그날 비정상 종료(`abnormal` · `idle_timeout` · `error`) 0건, 채팅은 웹소켓으로만 오갔다(보냄 · 전달 각 2건 → 4건, HTTP 0건)
 - [x] **Grafana 패널 (#48):** 연결 · 메시지 · 네트워크 · 메모리 패널은 "studypals 채팅 · 웹소켓" 대시보드(`k8s/monitoring/dashboards/studypals-chat.json`)로 만들었다 (4.2)
-- [x] **남은 작업:** 방 삭제 시 연결 닫기(#115 · #116), k6 시나리오에 웹소켓 추가(#117), 관리자 [채팅 폭증] 버튼(#118), 폴링 / 웹소켓 비교 측정(2026-12-16, #119)
-  - 결과는 [MEASUREMENTS.md](MEASUREMENTS.md) "채팅 전달 방식 비교": 200명, 채팅 전달 지연 평균 1.50초(폴링) → 4.3ms(웹소켓), 서버 하트비트 p95 26ms → 28ms(같음), 에러 · 하트비트 끊김 0, 정상 상태 api CPU 합계 평균 1.11 → 0.78코어(HPA 파드 수가 달라 참고값). 1회 측정
+- [x] **남은 작업:** 방 삭제 시 연결 닫기, k6 시나리오에 웹소켓 추가, 폴링 / 웹소켓 Before / After 측정(스위치를 바꿔 같은 코드로 비교)
+  - 2026-12-17 머지: 방 삭제 시 연결 닫기(#115, PR #121, 종료 코드 `4404 room_deleted`), 종료 사유 지표와 재연결 중단(#116, PR #123), k6 채팅 부하 `chat.js`(#117, PR #124), 관리자 [채팅 폭증] 버튼(#118, PR #125, PRD 7.4)
+  - 측정(#119, 2026-12-17 06:10~06:35 KST, dev): 결과는 [MEASUREMENTS.md](MEASUREMENTS.md) "채팅 전달 방식 비교". 200명, 채팅 전달 지연 평균 1.50초(폴링) → 4.3ms(웹소켓), 서버 하트비트 p95 26ms → 28ms(같음), 에러 · 하트비트 끊김 0, 정상 상태 api CPU 합계 평균 1.11 → 0.78코어(HPA 파드 수가 달라 참고값). 1회 측정
   - 부하 중 전환에서 채팅은 끊기지 않았다. 폴링 → 웹소켓 전환 직후 약 1초 동안 파드별 전송 방식 캐시(1초) 때문에 핸드셰이크 거절 11건(200명 중 5.5%)이 났고 클라이언트가 재연결했다
 
 ---
@@ -250,8 +254,9 @@
   - 2026-12-02 Grafana 13.3.2와 "studypals 서비스 현황" 대시보드(ConfigMap 프로비저닝). "환경" 하나로 dev · prod 전환
   - 동시 접속자는 성공한 하트비트 초당 건수 × 3으로 **추정**한다. 정확한 "최근 20초 인원"이 필요하면 api에 게이지를 따로 추가해야 한다
   - **Redis 연결 수는 범위 밖:** Redis 자체 메트릭(`redis_exporter`)이 없다. Redis CPU와 api 쪽 Redis 명령 응답 시간만 본다
-  - 하트비트 경로 라벨(`/api/rooms/{rid}/heartbeat`)은 아직 하트비트 요청이 없어 실제 값으로 확인하지 못했다. k6 부하 테스트 때 확인
-- [x] **채팅 웹소켓 대시보드 (#48):** "studypals 채팅 · 웹소켓"(`k8s/monitoring/dashboards/studypals-chat.json`). 연결 · 메시지 · 네트워크 · 메모리 패널을 `transport` 태그로 폴링과 웹소켓을 비교할 수 있게 구성했다. 앱 쿼리는 로컬 Prometheus에서 실제 데이터로 확인했고, 파드 네트워크 · 메모리(플랫폼)는 문법만 확인했다. **클러스터 적용 후 컨테이너 네트워크 지표가 나오는지 확인 필요**
+  - 하트비트 경로 라벨(`/api/rooms/{rid}/heartbeat`)은 처음엔 하트비트 요청이 없어 확인하지 못했다. 12/9 k6 측정의 서버 하트비트 p95가 이 라벨로 나왔고, 2026-12-17 dev Prometheus에도 이 라벨 시리즈가 있다
+- [x] **채팅 웹소켓 대시보드 (#48):** "studypals 채팅 · 웹소켓"(`k8s/monitoring/dashboards/studypals-chat.json`). 연결 · 메시지 · 네트워크 · 메모리 패널을 `transport` 태그로 폴링과 웹소켓을 비교할 수 있게 구성했다. 앱 쿼리는 로컬 Prometheus에서 실제 데이터로 확인했고, 파드 네트워크 · 메모리(플랫폼)는 문법만 확인했다
+  - 2026-12-17 클러스터 확인: dev · prod 모두 api · web 파드마다 `container_network_*_bytes_total`(`eth0`) 시리즈가 있고, 네트워크 패널 쿼리 4개와 메모리 쿼리가 값을 돌려준다. 12/9 M5(650명, 10:40Z 시작) 때 api 송신은 약 10KB/s에서 최대 1.1MB/s, web 수신은 0에서 547KB/s로 부하를 따라 움직였다 (Grafana `OpenShift (dev)` · `(prod)` 데이터소스로 조회)
 - [x] **알림 설정 (`M6`):** `5xx` 에러율 임계치 초과 시 1분 이내 알림 발송 (Slack/웹훅 등) 확인
   - api 5xx 비율 1% 초과가 30초 이어지면 알림(규칙 평가 15초 간격). Alertmanager → Gmail SMTP 메일, 본문에 Grafana 알림 · 대시보드 · 무음 링크
   - 2026-12-02 테스트 알림: Alertmanager 발송 후 같은 분 안에 메일 도착. 5xx 발생부터 메일 도착까지 전체 구간은 6장 After 측정 때 잰다
