@@ -1,4 +1,4 @@
-"""[접속 폭증] · [비전 폭증]: k6 Job을 만들고, 목록을 보고, 멈춘다.
+"""[접속 폭증] · [비전 폭증] · [채팅 폭증]: k6 Job을 만들고, 목록을 보고, 멈춘다.
 
 - 대상은 공용 Router를 거치지 않는 `studyroom-web` Service (다른 팀 트래픽에 영향을 주지 않게).
 - 학생 수 · 시간에 상한을 두고, Job에도 `activeDeadlineSeconds`를 걸어 관리자 대시보드가 죽어도 끝나게 한다.
@@ -21,6 +21,11 @@ FINISHED_TTL_SECONDS = 1800
 DEADLINE_MARGIN_SECONDS = 180
 # k6 결과 요약이 40줄 남짓이라 넉넉히
 RESULT_TAIL_LINES = 80
+# 채팅 폭증에서 학생 한 명이 채팅을 보내는 평균 간격. 서버가 방 + 회원 기준 10초에 5건까지만 받으므로(RoomChatCommandService)
+# 2초보다 짧게 하면 부하가 아니라 거절만 늘어난다.
+CHAT_INTERVAL_DEFAULT_SECONDS = 10
+CHAT_INTERVAL_MIN_SECONDS = 2
+CHAT_INTERVAL_MAX_SECONDS = 60
 
 
 class LoadTestError(Exception):
@@ -43,6 +48,7 @@ class LoadKind:
     max_hold_seconds: int
     cpu_limit: str
     memory_limit: str
+    uses_chat_interval: bool = False  # 채팅 간격(CHAT_INTERVAL_SECONDS)을 받는 부하인지
 
 
 KINDS: dict[str, LoadKind] = {
@@ -71,6 +77,21 @@ KINDS: dict[str, LoadKind] = {
         max_hold_seconds=600,
         cpu_limit="500m",
         memory_limit="512Mi",
+    ),
+    "chat": LoadKind(
+        name="chat",
+        label="채팅 폭증",
+        script="chat.js",
+        count_env="STUDENTS",
+        default_count=40,
+        # 웹소켓은 연결을 오래 잡으므로 접속 폭증(700명)보다 낮게 둔다. 로컬에서 300명(웹소켓)이 k6 메모리 약 200MiB · CPU 약 12%였다.
+        max_count=300,
+        default_ramp_seconds=30,
+        default_hold_seconds=180,
+        max_hold_seconds=600,
+        cpu_limit="1",
+        memory_limit="512Mi",
+        uses_chat_interval=True,
     ),
 }
 
@@ -102,12 +123,15 @@ def build_job(
     count: int | None = None,
     ramp_seconds: int | None = None,
     hold_seconds: int | None = None,
+    chat_interval_seconds: int | None = None,
     requested_by: str,
     run_id: str | None = None,
 ) -> dict[str, Any]:
     count = _bounded(count, kind.default_count, 1, kind.max_count, "인원")
     ramp = _bounded(ramp_seconds, kind.default_ramp_seconds, 0, 300, "늘리는 시간(초)")
     hold = _bounded(hold_seconds, kind.default_hold_seconds, 10, kind.max_hold_seconds, "유지 시간(초)")
+    if not kind.uses_chat_interval and chat_interval_seconds is not None:
+        raise LoadTestError(f"{kind.label}은(는) 채팅 간격을 쓰지 않아요")
     run_id = run_id or _run_id()
     labels = {"app": "studyroom-loadtest", LOADTEST_LABEL: "true", KIND_LABEL: kind.name}
     env = {
@@ -120,18 +144,29 @@ def build_job(
         "STUDENT_PASSWORD": secrets.token_urlsafe(18),
         "K6_NO_USAGE_REPORT": "true",
     }
+    annotations = {
+        "studypals.io/requested-by": requested_by,
+        "studypals.io/count": str(count),
+        "studypals.io/ramp-seconds": str(ramp),
+        "studypals.io/hold-seconds": str(hold),
+    }
+    if kind.uses_chat_interval:
+        interval = _bounded(
+            chat_interval_seconds,
+            CHAT_INTERVAL_DEFAULT_SECONDS,
+            CHAT_INTERVAL_MIN_SECONDS,
+            CHAT_INTERVAL_MAX_SECONDS,
+            "채팅 간격(초)",
+        )
+        env["CHAT_INTERVAL_SECONDS"] = str(interval)
+        annotations["studypals.io/chat-interval-seconds"] = str(interval)
     return {
         "apiVersion": "batch/v1",
         "kind": "Job",
         "metadata": {
             "name": f"studyroom-loadtest-{kind.name}-{run_id}",
             "labels": labels,
-            "annotations": {
-                "studypals.io/requested-by": requested_by,
-                "studypals.io/count": str(count),
-                "studypals.io/ramp-seconds": str(ramp),
-                "studypals.io/hold-seconds": str(hold),
-            },
+            "annotations": annotations,
         },
         "spec": {
             "backoffLimit": 0,
@@ -197,6 +232,7 @@ def summarize_job(job: dict[str, Any]) -> dict[str, Any]:
         "count": number("studypals.io/count"),
         "rampSeconds": number("studypals.io/ramp-seconds"),
         "holdSeconds": number("studypals.io/hold-seconds"),
+        "chatIntervalSeconds": number("studypals.io/chat-interval-seconds"),
         "createdAt": metadata.get("creationTimestamp"),
         "completedAt": status.get("completionTime"),
     }
