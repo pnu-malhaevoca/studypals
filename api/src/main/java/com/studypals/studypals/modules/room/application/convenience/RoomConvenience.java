@@ -105,13 +105,16 @@ public class RoomConvenience {
 
     // 방을 지울 때 접속자와 채팅 스트림도 같이 지우고, 그 방의 웹소켓 연결도 닫는다. 커밋 전에 지우면 그사이 다른 접속자의
     // 하트비트가 캐시된 방 정보로 통과해 키를 다시 만들 수 있고, 방이 사라진 뒤에는 정리할 곳이 없어 남게 된다.
-    // 연결은 파드마다 따로 붙어 있어 Pub/Sub으로 모든 파드에 알린다. 알림이 실패해도 RoomChatSessionRegistry의
-    // 30초 점검이 접속자 목록에 없는 연결을 닫으므로 연결이 영영 남지는 않는다.
+    // 연결은 파드마다 따로 붙어 있어 Pub/Sub으로 모든 파드에 알린다. 키 삭제가 실패해도 알림은 보낸다(finally).
+    // 알림이 실패해도 접속자 키가 지워졌다면 RoomChatSessionRegistry의 30초 점검이 접속자 목록에 없는 연결을 닫는다.
     public void deleteRoomRealtimeData(final Long roomId) {
         final Runnable delete = () -> {
-            stringRedisTemplate.delete(RoomPresenceService.PRESENCE_KEY_PREFIX + roomId);
-            stringRedisTemplate.delete(RoomPresenceService.CHAT_KEY_PREFIX + roomId);
-            chatBroadcaster.publishRoomClosed(roomId);
+            try {
+                stringRedisTemplate.delete(RoomPresenceService.PRESENCE_KEY_PREFIX + roomId);
+                stringRedisTemplate.delete(RoomPresenceService.CHAT_KEY_PREFIX + roomId);
+            } finally {
+                chatBroadcaster.publishRoomClosed(roomId);
+            }
         };
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             delete.run();
