@@ -244,6 +244,7 @@ Secret을 만드는 방법은 `sealedSecret.enabled`로 고른다.
   2. admin 파드에서 `/api/version` 200 · 채팅 전송 방식 조회 200. 정책 적용 뒤 [접속 폭증] 100명 5분: 요청 9,144건 실패 0, 15초 끊김 0
   3. dev api 3개 · vision 1개 `up` = 1. 정책 적용 전후로 수집이 끊기지 않음 (새 파드는 기동 직후 1회만 0)
   4. 임시 파드 → postgres · redis · api · vision · web 모두 막힘. 같은 파드에서 외부 Route 443은 열려 정책이 막은 것을 확인. admin → postgres도 막힘
+- **prod 확인 결과 (2026-12-17, #107):** 외부 Route 200, 수집 대상 3개 계속 `up` = 1, 임시 파드 → 모든 컴포넌트 막힘. `team1` 파드는 `tekton.dev/pipelineRun` 라벨이 있을 때만 prod api:8080에 붙는다
 - **되돌리기:** 서비스가 끊기면 `networkPolicy.enabled: false`로 되돌리는 커밋(`git revert`)을 머지한다. Argo CD가 정책을 지우면 바로 원래대로 통한다.
 
 ### 백업 (`backup`, #100)
@@ -327,6 +328,7 @@ oc -n team1-dev exec -i deploy/studyroom-redis -- bash -s < charts/studypals/fil
 **dev 확인 (2026-12-17):** 켠 직후 수동 실행이 18초 만에 끝났다 (덤프 234KB `pg_restore --list` 통과, RDB 41KB 키 340개 `RDB looks OK!`). PVC는 이때 `Bound`가 됐다.
 복원 연습: 확인용 테이블을 만들고 백업한 뒤, 그 테이블의 행과 Redis 키를 하나씩 더하고 위 명령으로 되돌렸다. 둘 다 사라졌고 14개 테이블 행 수 · Redis 키 수가 백업 시점과 같았다.
 복원은 PostgreSQL 1초 · Redis 5초. api · postgres · redis 재시작 0회, api 경고 · 오류 로그와 커넥션 획득 타임아웃 0건. 파일은 백업 셸 파드에서 `cat`으로 각 파드의 `/tmp`에 바로 보냈다(sha256 비교, 로컬에 남기지 않음).
+**prod (2026-12-17, #107):** 켠 직후 수동 실행 15초, 덤프 27KB · RDB 검사 통과(키 0개), PVC `Bound`. 복원 연습은 dev에서만 했다.
 
 ## 3. 서버 검증 → dev 설치
 

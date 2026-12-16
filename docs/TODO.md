@@ -2,13 +2,14 @@
 
 [PRD.md](PRD.md)를 기준으로 **이미 완료된 1단계 스택 전환 이후** 실제로 수행해야 할 작업과 세부 체크리스트를 정리한 문서입니다.
 
-> **현재 완료 상태 요약 (2026-12-12):**
+> **현재 완료 상태 요약 (2026-12-17):**
 > - 스택 전환(S2-0 · S2-3 · S3-1): Spring Boot 3.5 `api` 전환, PostgreSQL 16 + Redis 7 이원화, Redis 분산 락(`LockRedisUtil`), `graceful shutdown` + `preStop` + `:8081` 프로브, `vision` 서비스(FastAPI + YuNet, `vision-hpa.yaml`), 방 안 채팅(3초 하트비트 + Redis Stream), `Containerfile` 3종, `k8s/` 매니페스트 17개 작성 완료.
 > - 배포 자동화: Helm 차트(S2-4), Argo CD GitOps(S2-6, dev · prod 자동 동기화 + webhook), Tekton CI(S2-5, Pipelines as Code webhook: PR 파이프라인 · main 머지 파이프라인). main에 앱 코드가 머지되면 이미지 빌드 → `deploy` 커밋 → dev 반영까지 사람 손 없이 이어진다 (12/9 · 12/10 `deploy` 커밋 10개 모두 자동, M1 3분 36초). 앱 Secret(`studyroom-secret`)은 Sealed Secrets로 Git에서 관리한다 (#32, dev · prod. 목록은 [SECRETS.md](SECRETS.md)).
 > - 확장 · 모니터링: `api` HPA 2~8(S3-3, #35). 12/9 650명 부하에서 8개까지 늘고 끝나면 2개로 돌아왔다. `team1`에 COO Prometheus · Alertmanager · Grafana(S3-4, #38): dev · prod `api` · `vision` 수집, 서비스 현황 · 채팅 웹소켓 · 로그 대시보드, 5xx 메일 알림. [k8s/monitoring/README.md](../k8s/monitoring/README.md)
 > - 관리자 대시보드(S2-8 · S3-6, #54~#59): dev `/admin/`에서 버전 · 지표 · 파드를 보고 시연 버튼 5개를 누른다. 방 채팅은 스위치로 웹소켓 전환 (#46, 12/9 dev 전환).
 > - After 측정(6장): M1~M5 목표 달성 (`PRD.md` 3장). M6는 12/10에 쟀다 (기록은 #82).
-> - 남은 일: 자동 승격(S3-8), 롤백 검증의 Flyway 실패 시나리오, DoD 점검, 시연 리허설 · 발표 자료.
+> - 12/17: dev 스모크 테스트 통과 시 prod 승격 PR 자동 생성(S3-8, #111). 첫 승격 #112로 prod도 `54af3e0`. NetworkPolicy · 백업은 dev · prod 모두 켬(#107). Loki 로그 패널 확인(S3-5, #109).
+> - 남은 일: 롤백 검증의 Flyway 실패 시나리오, 시연용 디자인 변경(2.2), 웹소켓 남은 작업(2.3), DoD 점검, 시연 리허설 · 발표 자료.
 
 ---
 
@@ -166,8 +167,12 @@
   - Application 매니페스트도 저장소에 커밋해 GitOps 구성 자체를 Git으로 관리
   - 등록은 Argo CD UI 또는 `argocd app create -f`로 한다 (AppProject `team1-dev` / `team1-prod`). `team1` 네임스페이스에 `oc apply`로 만든 Application은 동기화되지 않을 가능성이 높다 (S2-1, [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md))
 - [x] **CI 없이 동작 확인:** BuildConfig(`oc start-build`)로 이미지를 빌드하고 `values-dev.yaml` 태그를 직접 커밋 → ArgoCD가 `dev`에 자동 반영되는지 확인 (필수 요건 단독 충족). 2026-12-01 #20 `85f3b7e` 배포, `/api/version` 응답 확인. prod 수동 승격(#23)도 확인
-- [ ] **자동 승격 파이프라인 (`S3-8`):** `dev` 배포 후 `/api/healthz`, `/api/version` 스모크 테스트 통과 시 `values-prod.yaml` 태그를 자동 승격
+- [x] **자동 승격 파이프라인 (`S3-8`):** `dev` 배포 후 `/api/healthz`, `/api/version` 스모크 테스트 통과 시 `values-prod.yaml` 태그를 자동 승격
   - 강사님 답변(2026-12-17 기록): dev 테스트 통과 시 파이프라인이 `values-prod.yaml` 태그를 올리는 방식은 괜찮다. 이미지 태그는 서로 겹치지 않게 규칙을 정해 쓴다 (지금은 커밋 SHA 7자리)
+  - 결정(2026-12-17): 스모크 테스트는 기능 버그를 거르지 못해서 prod에 바로 올리지 않고 **승격 PR을 자동으로 연다**. 머지는 approve 받아 사람이 한다. 파이프라인이 연 이전 승격 PR은 새 PR이 열릴 때 닫아 최신 하나만 남긴다 (#111, [.tekton/README.md](../.tekton/README.md) 6장)
+  - 2026-12-17 새 두 단계(`smoke-test-dev` · `open-prod-pr`)만 수동으로 돌려 확인: 59초, dev `/api/version` 30번 연속 `54af3e0` · healthz 200 → 승격 PR #112. 같은 태그로 다시 돌리면 #112를 그대로 씀
+  - #112 머지(19:32:54Z) → prod Deployment 이미지 변경 15초 → web · api · vision 롤아웃 완료 1분 5초. prod `/api/version` `54af3e0`, 재시작 · 5xx · 경고 로그 0. prod는 12/1 `85f3b7e` 이후 처음 올라감
+  - 남은 확인: 앱 코드 머지로 빌드부터 승격 PR까지 전체가 도는지, 이전 승격 PR을 실제로 닫는지 (가짜 API로만 확인)
 - [ ] **롤백 검증 (`M6`):** 의도적 에러 버전 배포 → `git revert` 커밋 → 3분 이내 원복 확인 (Flyway 마이그레이션 실패 시 PostgreSQL 트랜잭션 롤백 동작 포함)
   - 강사님 답변(2026-12-17 기록): 알림 후 자동 revert는 유스케이스에 있으면 권장하지만, 시간이 부족하고 목표에 없으면 하지 않아도 된다 (다음 개발 사항으로 가능)
   - 2026-12-10 에러 버전(#84, 방 목록 500) → 알림 → revert(#86): revert 머지부터 복구까지 3분 58초, 알림부터 7분 33초로 3분 넘음(이미지 재빌드). 같은 날 이미지 태그만 되돌린 재측정(#89 → #91)은 알림부터 복구 2분 4초, revert 머지부터 58초 ✅. Flyway 실패 시나리오는 남음 (`PRD.md` 3장 M6)
@@ -328,12 +333,13 @@
 - [x] **네트워크 격리 (`10`):** `NetworkPolicy` 적용 (`web → api:8080`, `web → vision:8000`, `api → postgres:5432`, `api → redis:6379`만 허용)
   - `/api/version`은 외부에서 막혀 클러스터 안에서만 호출하므로 `admin → api:8080`, 스모크 테스트(Tekton `PipelineRun` 파드) `→ api:8080`도 허용해야 함
   - #98: 차트 `networkPolicy`로 추가하고 dev에서 켬. 기본 차단 후 위 경로와 Router → web, k6 Job → web, `team1` Prometheus → api:8081 · vision:8000만 연다. dev 확인 후 prod (절차는 [차트 README](../charts/studypals/README.md) "네트워크 격리")
-  - 2026-12-17 dev 확인: 화면 · 웹소켓 채팅 · 비전 판정, admin → api, 정책 적용 뒤 [접속 폭증] 100명 실패 0, Prometheus 수집 정상. 임시 파드 → postgres · redis · api 등은 막힘 (차트 README에 기록). 같은 날 prod에서도 켬
+  - 2026-12-17 dev 확인: 화면 · 웹소켓 채팅 · 비전 판정, admin → api, 정책 적용 뒤 [접속 폭증] 100명 실패 0, Prometheus 수집 정상. 임시 파드 → postgres · redis · api 등은 막힘 (차트 README에 기록). 같은 날 prod에서도 켬 (#107)
+  - 2026-12-17 prod 확인: 외부 Route `/` · `/api/healthz` · `/vision/healthz` 200, 수집 대상 3개 정책 적용 전후 계속 `up` = 1. prod 임시 파드 → postgres · redis · api · vision · web 막힘(같은 파드에서 Route는 열림). `team1` 파드는 Tekton 라벨(`tekton.dev/pipelineRun`)이 있을 때만 prod api:8080에 붙음
 - [x] **백업 (`11`):** PostgreSQL `pg_dump` · Redis 백업 `CronJob` 구성
   - #100: 차트 `backup`으로 추가하고 dev에서 켬. 매일 04:00 KST에 `pg_dump`와 Redis RDB 스냅샷(`redis-cli --rdb`)을 PVC `studyroom-backup`에 남기고 7개씩 보존한다. Redis는 AOF 파일 대신 RDB로 받는다(AOF 복사는 같은 노드 마운트와 재작성 중지가 필요)
   - NetworkPolicy(#98)의 `studyroom-postgres` · `studyroom-redis`에 백업 파드(`component=backup`) 경로를 더함
   - 백업 · 복원 절차는 로컬 컨테이너로 확인함(2026-12-11). dev 수동 실행 · 복원 연습 후 prod에서 켬 (절차는 [차트 README](../charts/studypals/README.md) "백업")
-  - 2026-12-17 dev 수동 실행 18초, 복원 연습으로 백업 뒤 넣은 행 · 키가 사라지고 행 수 · 키 수가 백업 시점과 같은 것 확인 (PostgreSQL 1초 · Redis 5초, 오류 0). 같은 날 prod에서도 켬. 켠 직후 prod에서 한 번 수동 실행한다
+  - 2026-12-17 dev 수동 실행 18초, 복원 연습으로 백업 뒤 넣은 행 · 키가 사라지고 행 수 · 키 수가 백업 시점과 같은 것 확인 (PostgreSQL 1초 · Redis 5초, 오류 0). 같은 날 prod에서도 켬 (#107). prod 수동 실행 15초, 덤프 27KB · RDB 검사 통과(prod Redis는 키 0개), PVC `Bound`
 - [ ] **졸음(`DROWSY`) 감지:** 눈 감김 점수 기반 모델(MediaPipe Face Landmarker 등) 전환 및 1~2초 주기 부하 대응
 - [ ] **정적 파일 해시 캐시 · WebRTC P2P 캠:** 정적 에셋 해시 캐시 및 WebSocket 기반 실시간 시그널링 (채팅 이관은 2.3)
 

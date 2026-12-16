@@ -18,8 +18,8 @@ AppProject 규칙 (Argo CD UI → Settings → Projects, 2026-12-01 확인):
 
 | Application | 동기화 | 이미지 태그 |
 |---|---|---|
-| `studypals-dev` | 자동 (`prune` · `selfHeal`) | `c3be8db` (main 머지 파이프라인 `deploy` 커밋 `f420036`) |
-| `studypals-prod` | 자동 (`prune` · `selfHeal`) | `85f3b7e` (#23) |
+| `studypals-dev` | 자동 (`prune` · `selfHeal`) | main 머지 파이프라인 `deploy` 커밋이 갱신 (2026-12-17 `54af3e0`) |
+| `studypals-prod` | 자동 (`prune` · `selfHeal`) | 승격 PR 머지로 갱신 (2026-12-17 `54af3e0`, #112. 그 전은 `85f3b7e`, #23) |
 
 - `team1-dev`는 기존 Helm 리소스를 그대로 인수했고 Helm 릴리스 기록 Secret은 삭제했다.
 - dev 태그는 이제 Tekton main 머지 파이프라인이 `deploy` 커밋으로 바꾼다 ([.tekton/README.md](../.tekton/README.md) 6장). prod는 `Release/prod-<SHA>` PR로 올린다. dev 스모크 테스트를 통과하면 main 머지 파이프라인이 이 PR을 열어 주고, 사람이 approve해 머지한다 (S3-8).
