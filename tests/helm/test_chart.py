@@ -125,16 +125,16 @@ class ChartTest(unittest.TestCase):
                     ("Service", "studyroom-admin"),
                     ("SealedSecret", "studyroom-secret"),
                 }
+                # NetworkPolicy (#98) and backups (#100) were verified in dev, then turned on in prod.
+                expected |= {
+                    ("NetworkPolicy", f"studyroom-{name}")
+                    for name in ("default-deny", "web", "api", "vision", "postgres", "redis")
+                } | {("CronJob", "studyroom-backup"), ("PersistentVolumeClaim", "studyroom-backup")}
                 if environment == "dev":
                     expected |= {
                         (kind, "studyroom-admin")
                         for kind in ("Deployment", "ServiceAccount", "Role", "RoleBinding")
-                    } | {("ConfigMap", "studyroom-k6-scripts")}
-                    # NetworkPolicy (#98) and backups (#100) are verified in dev before prod turns them on.
-                    expected |= {
-                        ("NetworkPolicy", f"studyroom-{name}")
-                        for name in ("default-deny", "web", "api", "vision", "admin", "postgres", "redis")
-                    } | {("CronJob", "studyroom-backup"), ("PersistentVolumeClaim", "studyroom-backup")}
+                    } | {("ConfigMap", "studyroom-k6-scripts"), ("NetworkPolicy", "studyroom-admin")}
                 self.assertEqual(set(objects), expected)
                 # Namespace comes from Helm/ArgoCD's destination, never hardcoded.
                 self.assertTrue(all("namespace" not in item["metadata"] for item in objects.values()))
@@ -412,9 +412,12 @@ class ChartTest(unittest.TestCase):
     def test_network_policy_follows_admin_and_smoke_test_settings(self):
         # prod runs no admin, so neither admin nor its k6 Jobs get a path.
         # Tekton keeps its path in prod: CI checks /api/version there for M1 (docs/PRD.md).
-        objects = render("prod", "networkPolicy.enabled=true")
+        objects = render("prod")
         self.assertNotIn(("NetworkPolicy", "studyroom-admin"), objects)
-        self.assertEqual({sender for _, _, sender in network_paths(objects)}, {"router", "web", "api", "tekton", "prometheus"})
+        self.assertEqual(
+            {sender for _, _, sender in network_paths(objects)},
+            {"router", "web", "api", "tekton", "prometheus", "backup"},
+        )
         no_smoke_test = render("dev", "networkPolicy.pipelineNamespace=")
         self.assertNotIn("tekton", {sender for _, _, sender in network_paths(no_smoke_test)})
         with tempfile.TemporaryDirectory() as directory:
@@ -491,10 +494,11 @@ class ChartTest(unittest.TestCase):
                 self.assertNotIn("runAsUser", security)
 
     def test_backup_is_opt_in_and_validates_settings(self):
-        # prod turns backups on after a backup and restore have been verified in dev (#100).
+        # Off unless an environment turns it on (dev and prod do, #100).
+        defaults = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))
+        self.assertIs(defaults["backup"]["enabled"], False)
         no_backup = render("dev", "backup.enabled=false")
-        for objects in (render("prod"), no_backup):
-            self.assertFalse({key for key in objects if key[1] == "studyroom-backup"})
+        self.assertFalse({key for key in no_backup if key[1] == "studyroom-backup"})
         self.assertNotIn("backup", {sender for _, _, sender in network_paths(no_backup)})
         objects = render("dev", "backup.keep=14", "backup.timeZone=", "backup.persistence.storageClass=gp3")
         cronjob = objects[("CronJob", "studyroom-backup")]["spec"]
