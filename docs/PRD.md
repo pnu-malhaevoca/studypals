@@ -342,7 +342,7 @@ oc rollout restart deploy/studyroom-web deploy/studyroom-api
 | 배포 중 파드 교체 | 구버전 파드 종료 중 진행 중이던 요청이 실패하고 공부시간 공백이 생긴다 | `replicas: 2`, `maxUnavailable: 0`, `preStop` sleep, `server.shutdown=graceful`, `:8081` readiness 프로브 | 배포 |
 | 파드 장애 | 특정 파드가 갑자기 죽으면 그 파드가 처리하던 요청이 다른 파드로 넘어가야 한다 | 무상태 API(상태는 PostgreSQL/Redis에 분리), `PodDisruptionBudget`, 자가 복구 | 방 죽이기 |
 | 비전 요청 몰림 & 업로드 대역폭 | 입실 직후 다 같이 카메라를 켜면 첫 감지 요청이 몰린다. 모델 로딩 시간(콜드 스타트)과 프레임 업로드 대역폭·메모리 누적 위험. (향후 졸음 `DROWSY` 1~2초 주기 도입 시 수십 배 증가) | `vision` 전용 HPA(1~4), `startup`·`readiness` probe, nginx 쿠키 기준 `limit_req` 및 `64KB` 본문 제한, `cv2.setNumThreads(1)` | 비전 폭증 |
-| 디자인 변경 배포 직후 | 현재 `html · js · css`가 `Cache-Control: no-cache`라 새 버전 배포 시 접속자 전원이 파일을 재검증·다운로드한다 | 파일 이름에 내용 해시를 붙여 장기 캐시하고 `html`만 재검증 (P3) | 배포 |
+| 디자인 변경 배포 직후 | `html · js · css`가 모두 `Cache-Control: no-cache`면 새 버전 배포 시 접속자 전원이 파일을 재검증·다운로드한다 | 파일 이름에 내용 해시를 붙여 1년 캐시하고 `html`만 재검증 (#120). 바뀐 파일만 새로 받는다 | 배포 |
 
 해당 없어서 뺀 것
 
@@ -403,7 +403,7 @@ flowchart LR
 | `/api/version` | **진행** | 이미지 태그와 커밋 SHA 반환 엔드포인트 추가 완료(외부 Route는 차단, 클러스터 내부 호출). k8s 환경변수 주입은 Helm 전환 시(#5) | M1 측정, 대시보드 표시 |
 | JSON 구조화 로그 | **완료** | `api`(Spring Boot 구조화 로그 + Micrometer Tracing trace id) · `vision`(uvicorn 로그 포함) JSON 한 줄 로그(경로, 상태, `latency_ms`, `trace_id`). LokiStack 조회 · 필터 · 로그 대시보드는 S3-5 **완료** | 08 로깅, M6 |
 | 방 목록 캐시 · keepalive | **예정** | 방 목록 조회 짧은 Redis 캐시, `nginx` `upstream keepalive` | 정각 동시 입실 부하 완화 |
-| 정적 파일 해시 캐시 | **P3** | 파일명 해시 + 장기 캐시, `html`만 재검증 | 디자인 배포 직후 다운로드 완화 |
+| 정적 파일 해시 캐시 | **완료** (#120, dev 확인 남음) | 이미지 빌드 때 파일명 해시 + importmap 대응표, 해시 이름은 1년 `immutable` 캐시, `html`만 재검증 | 디자인 배포 직후 다운로드 완화 |
 
 ### 7.4 관리자 대시보드
 
