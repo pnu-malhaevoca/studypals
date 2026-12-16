@@ -1,0 +1,59 @@
+time="2026-12-09T04:46:03Z" level=info msg="가상 학생 250명, 방 32개, 늘리기 90초, 유지 120초, 대상 http://studyroom-web:8080" source=console
+
+
+  █ THRESHOLDS 
+
+    http_req_duration{name:heartbeat,phase:hold}
+    ✓ 'p(95)<1000' p(95)=10.63ms
+
+    http_req_duration{name:heartbeat}
+    ✓ 'p(95)<1000' p(95)=13.14ms
+
+    http_req_duration{name:signup}
+    ✓ 'p(95)<1000' p(95)=264.69ms
+
+    http_req_failed
+    ✓ 'rate<0.01' rate=0.00%
+
+      {name:heartbeat,phase:hold}
+      ✓ 'rate<0.01' rate=0.00%
+
+      {name:heartbeat}
+      ✓ 'rate<0.01' rate=0.00%
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 13844   64.929334/s
+    checks_succeeded...: 100.00% 13844 out of 13844
+    checks_failed......: 0.00%   0 out of 13844
+
+    ✓ 하트비트 200
+
+    CUSTOM
+    heartbeat_gap_ms..................: avg=3s       p(50)=3s       p(95)=3s       max=3.99s   
+    heartbeat_gap_over_15s............: 0      0/s
+
+    HTTP
+    http_req_duration.................: avg=11.75ms  p(50)=5.08ms   p(95)=57.45ms  max=1.05s   
+      { expected_response:true }......: avg=11.75ms  p(50)=5.08ms   p(95)=57.45ms  max=1.05s   
+      { name:heartbeat,phase:hold }...: avg=5.7ms    p(50)=5.08ms   p(95)=10.63ms  max=19.21ms 
+      { name:heartbeat }..............: avg=8.4ms    p(50)=5.01ms   p(95)=13.14ms  max=1.05s   
+      { name:signup }.................: avg=198.11ms p(50)=195.59ms p(95)=264.69ms max=297.82ms
+    http_req_failed...................: 0.00%  0 out of 14127
+      { name:heartbeat,phase:hold }...: 0.00%  0 out of 9181
+      { name:heartbeat }..............: 0.00%  0 out of 13844
+    http_reqs.........................: 14127  66.256624/s
+
+    EXECUTION
+    iteration_duration................: avg=3s       p(50)=3s       p(95)=3s       max=3.29s   
+    iterations........................: 13844  64.929334/s
+    vus...............................: 30     min=1          max=250
+    vus_max...........................: 250    min=250        max=250
+
+    NETWORK
+    data_received.....................: 27 MB  125 kB/s
+    data_sent.........................: 4.8 MB 22 kB/s
+
+
+

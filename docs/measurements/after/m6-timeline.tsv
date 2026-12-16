@@ -1,0 +1,24 @@
+# M6 복구 시간 (2026-12-10, team1-dev). 시각은 KST. 출처: GitHub 머지 시각, oc 롤아웃 감시, Prometheus ALERTS · 5xx 비율 이력(15초 간격), 알림 메일
+time_kst	event	source
+16:09:46	#84 머지 (GET /api/rooms 500 버전)	GitHub
+16:12:48	deploy : dev 이미지 태그 a7d097e	git log
+16:12:57	dev api 이미지 a7d097e로 변경	oc get deploy
+16:13:57	api 롤아웃 완료 (고장 시작)	oc rollout status
+16:14:53	StudypalsApiHigh5xxRate pending (activeAt)	Prometheus alerts
+16:14:59	5xx 0.022 req/s	Prometheus rate 1m
+16:15:10	5xx 0.097 req/s	Prometheus rate 1m
+16:15:23	알림 firing (메일 본문 시작 시각)	Alertmanager 메일
+16:15:32	firing 확인, 5xx 0.166 req/s	Prometheus alerts
+16:15	알림 메일 도착 (Gmail, 분 단위)	Gmail
+16:15:57	revert PR #86 생성	GitHub
+16:16:47	#86 승인	GitHub
+16:18:58	#86 머지 (PR 검사 대기 약 2분 10초)	GitHub
+16:21:54	deploy : dev 이미지 태그 d36af29	git log
+16:22:07	dev api 이미지 d36af29로 변경	oc get deploy
+16:22:56	api 롤아웃 완료 (복구)	oc rollout status
+16:19:45	1분간 요청 없음 (5xx 비율 NaN), 알림 pending으로 돌아감	Prometheus query_range
+16:20:45	1분간 요청 없음 (NaN), 다시 pending	Prometheus query_range
+16:21:23	알림 다시 firing (해제 메일의 시작 시각)	Alertmanager 메일
+16:23:30	마지막 firing 기록 (rate 1m에 500이 남아 있음)	Prometheus ALERTS
+16:23:38	알림 해제 (RESOLVED 메일 종료 시각)	Alertmanager 메일
+16:24	RESOLVED 메일 도착	Gmail

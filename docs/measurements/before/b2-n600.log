@@ -1,0 +1,288 @@
+time="2026-12-09T04:49:48Z" level=info msg="가상 학생 600명, 방 75개, 늘리기 180초, 유지 120초, 대상 http://studyroom-web:8080" source=console
+time="2026-12-09T04:51:51Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/5cb5e28e/heartbeat\": request timeout"
+time="2026-12-09T04:51:51Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/e1cc206d/heartbeat\": request timeout"
+time="2026-12-09T04:51:51Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/c82a726d/heartbeat\": request timeout"
+time="2026-12-09T04:51:55Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:52:07Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/574fc7b1/heartbeat\": request timeout"
+time="2026-12-09T04:52:07Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/0d68ac7d/heartbeat\": request timeout"
+time="2026-12-09T04:52:07Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/b9ef5e92/heartbeat\": request timeout"
+time="2026-12-09T04:52:10Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:52:11Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/6889e928/heartbeat\": request timeout"
+time="2026-12-09T04:52:11Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:52:50Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/b75197a3/heartbeat\": request timeout"
+time="2026-12-09T04:52:51Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/e1cc206d/heartbeat\": request timeout"
+time="2026-12-09T04:52:51Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/5cb5e28e/heartbeat\": request timeout"
+time="2026-12-09T04:52:51Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/c82a726d/heartbeat\": request timeout"
+time="2026-12-09T04:52:51Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/0945d233/heartbeat\": request timeout"
+time="2026-12-09T04:52:51Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:52:52Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:52:52Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/01931b04/heartbeat\": request timeout"
+time="2026-12-09T04:53:29Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:53:29Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:53:30Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/208da8af/heartbeat\": request timeout"
+time="2026-12-09T04:53:30Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:53:30Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/20bc8226/heartbeat\": request timeout"
+time="2026-12-09T04:53:32Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/574fc7b1/heartbeat\": request timeout"
+time="2026-12-09T04:53:32Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/17047048/heartbeat\": request timeout"
+time="2026-12-09T04:53:32Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/49257a3f/heartbeat\": request timeout"
+time="2026-12-09T04:53:32Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/649bfab3/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/b514c012/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/ef62db9f/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/9a53d80a/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/e1cc206d/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/ef62db9f/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/f6ea6bf7/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/1ec72f09/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/208da8af/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/9a53d80a/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/b9ef5e92/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/13f84f28/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/49257a3f/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/1e953996/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/1e953996/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/20bc8226/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/b8c8ddcd/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/13062883/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/80da76c2/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/1e953996/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/6f9836d6/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/73b76318/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/06f287ad/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/b02473d5/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/6a81574d/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/0278641d/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/208da8af/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/574fc7b1/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/13f84f28/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/d0860421/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/d0860421/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/b9ef5e92/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/d00efa28/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/6889e928/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/b9ef5e92/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/5cb5e28e/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/208da8af/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/0945d233/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/94769da7/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/0278641d/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/d0860421/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/6a81574d/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/6889e928/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/13f84f28/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/fb87d387/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/c82a726d/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/d0860421/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/9a53d80a/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/159c132a/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/d0860421/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/35405df1/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/35405df1/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/e1cc206d/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/49257a3f/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/0d68ac7d/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/6889e928/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/80da76c2/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/5cb5e28e/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/b02473d5/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/19a3d7a7/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/9c71a8ef/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/13f84f28/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/13062883/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/94769da7/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/d0860421/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/574fc7b1/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/c82a726d/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/06f287ad/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/6889e928/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/dc5afb39/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/19a3d7a7/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/19a3d7a7/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/159c132a/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/bf41867a/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/94769da7/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/c15d2ab0/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/94769da7/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/13062883/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/80da76c2/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/80da76c2/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/13062883/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/53b2d67f/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/13f84f28/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/d00efa28/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/0278641d/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/d00efa28/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/0278641d/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/0278641d/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/d0860421/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/19a3d7a7/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/574fc7b1/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/13062883/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/19a3d7a7/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/6a81574d/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/ef62db9f/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/d00efa28/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/b75197a3/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/0ba4eb9c/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/1ec72f09/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/6f9836d6/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/7bcd61ad/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/9a53d80a/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/649bfab3/heartbeat\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:02Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/e6d5a8af/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/9c71a8ef/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/fb87d387/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/5cb5e28e/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/17081733/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/06f287ad/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/159c132a/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/4f963b67/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/e1cc206d/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/0963b8cb/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/06f287ad/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/574fc7b1/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/94769da7/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/f6ea6bf7/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/0d68ac7d/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/17081733/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/b9ef5e92/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/c82a726d/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/fb87d387/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/bf41867a/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/208da8af/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/6a81574d/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/35405df1/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/159c132a/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/94769da7/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/17081733/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/b9ef5e92/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/20bc8226/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/fb87d387/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/80da76c2/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/c59dba81/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/9a53d80a/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/bf41867a/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/98ec5a62/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/c82a726d/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/49257a3f/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/b514c012/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/c023072c/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/1e953996/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/98ec5a62/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/c82a726d/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/06f287ad/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/94769da7/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/13f84f28/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/49257a3f/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/208da8af/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/80da76c2/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/ef2cd4c9/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/df4ba590/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/f6ea6bf7/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/6f9836d6/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/auth/signup\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/51baba4a/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/159c132a/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/dc5afb39/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/9c71a8ef/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/49257a3f/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/c15d2ab0/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/ef62db9f/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/1e953996/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/49257a3f/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/b02473d5/heartbeat\": request timeout"
+time="2026-12-09T04:54:03Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/b02473d5/heartbeat\": request timeout"
+time="2026-12-09T04:54:34Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/7bcd61ad/heartbeat\": request timeout"
+time="2026-12-09T04:54:34Z" level=warning msg="Request Failed" error="Post \"http://studyroom-web:8080/api/rooms/7bcd61ad/heartbeat\": request timeout"
+
+
+  █ THRESHOLDS 
+
+    http_req_duration{name:heartbeat,phase:hold}
+    ✗ 'p(95)<1000' p(95)=10.26s
+
+    http_req_duration{name:heartbeat}
+    ✗ 'p(95)<1000' p(95)=31.01s
+
+    http_req_duration{name:signup}
+    ✗ 'p(95)<1000' p(95)=36.93s
+
+    http_req_failed
+    ✗ 'rate<0.01' rate=27.04%
+
+      {name:heartbeat,phase:hold}
+      ✗ 'rate<0.01' rate=4.63%
+
+      {name:heartbeat}
+      ✗ 'rate<0.01' rate=21.67%
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 20106  65.848102/s
+    checks_succeeded...: 75.10% 15100 out of 20106
+    checks_failed......: 24.89% 5006 out of 20106
+
+    ✗ 하트비트 200
+      ↳  78% — ✓ 15091 / ✗ 4177
+    ✗ 가입 또는 로그인 성공
+      ↳  1% — ✓ 9 / ✗ 829
+
+    CUSTOM
+    heartbeat_gap_ms..................: avg=6.81s p(50)=3s       p(95)=15.7s  max=3m40s 
+    heartbeat_gap_over_15s............: 743    2.43336/s
+
+    HTTP
+    http_req_duration.................: avg=3.98s p(50)=290.81ms p(95)=31.65s max=1m0s  
+      { expected_response:true }......: avg=2.45s p(50)=808.2ms  p(95)=11.47s max=59.51s
+      { name:heartbeat,phase:hold }...: avg=2.89s p(50)=1s       p(95)=10.26s max=1m0s  
+      { name:heartbeat }..............: avg=3.76s p(50)=493.6ms  p(95)=31.01s max=1m0s  
+      { name:signup }.................: avg=9.26s p(50)=171.13ms p(95)=36.93s max=1m0s  
+    http_req_failed...................: 27.04% 5844 out of 21611
+      { name:heartbeat,phase:hold }...: 4.63%  591 out of 12764
+      { name:heartbeat }..............: 21.67% 4177 out of 19268
+    http_reqs.........................: 21611  70.777048/s
+
+    EXECUTION
+    iteration_duration................: avg=6.28s p(50)=3s       p(95)=31.89s max=1m36s 
+    iterations........................: 20097  65.818627/s
+    vus...............................: 11     min=0             max=600
+    vus_max...........................: 600    min=600           max=600
+
+    NETWORK
+    data_received.....................: 27 MB  87 kB/s
+    data_sent.........................: 7.0 MB 23 kB/s
+
+
+
+time="2026-12-09T04:54:53Z" level=error msg="thresholds on metrics 'http_req_duration{name:heartbeat,phase:hold}, http_req_duration{name:heartbeat}, http_req_duration{name:signup}, http_req_failed, http_req_failed{name:heartbeat,phase:hold}, http_req_failed{name:heartbeat}' have been crossed"
