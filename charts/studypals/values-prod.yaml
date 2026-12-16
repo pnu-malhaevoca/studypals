@@ -23,12 +23,12 @@ admin:
   environment: prod
 route:
   host: ""
-# Enable after NetworkPolicy has been verified in dev (#98).
+# Ingress isolation (#98). Verified in dev on 2026-12-17.
 networkPolicy:
-  enabled: false
-# Enable after a backup and restore have been verified in dev (#100).
+  enabled: true
+# PostgreSQL and Redis backup CronJob (#100). Backup and restore verified in dev on 2026-12-17.
 backup:
-  enabled: false
+  enabled: true
 # studyroom-secret for team1-prod, sealed for this namespace and name only (docs/SECRETS.md).
 sealedSecret:
   enabled: true
