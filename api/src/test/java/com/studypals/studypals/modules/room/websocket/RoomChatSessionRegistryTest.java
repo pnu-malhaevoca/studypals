@@ -158,6 +158,27 @@ class RoomChatSessionRegistryTest {
     }
 
     @Test
+    @DisplayName("[성공] 방 닫힘 이벤트를 받은 스레드는 연결을 직접 닫지 않고 별도 실행기에 맡긴다 (느린 연결이 구독을 막지 않게).")
+    void 방_닫힘_이벤트는_구독_스레드에서_직접_닫지_않는다() throws IOException {
+        final java.util.Queue<Runnable> queued = new java.util.ArrayDeque<>();
+        final RoomChatSessionRegistry deferred = newRegistry(queued::add);
+        final WebSocketSession a = rawSession("a");
+        final WebSocketSession b = rawSession("b");
+        deferred.register(10L, a);
+        deferred.register(10L, b);
+
+        deferred.dispatch(10L, "{\"type\":\"closed\"}");
+
+        // 이벤트를 받은 시점에는 아무것도 닫히지 않았고, 연결마다 닫기 작업이 따로 쌓였다
+        verify(a, never()).close(any());
+        verify(b, never()).close(any());
+        assertThat(queued).hasSize(2);
+        queued.forEach(Runnable::run);
+        verify(a).close(RoomWebSocketMetrics.ROOM_DELETED);
+        verify(b).close(RoomWebSocketMetrics.ROOM_DELETED);
+    }
+
+    @Test
     @DisplayName("[성공] 채팅 이벤트는 닫지 않고 연결에 전달한다.")
     void 채팅_이벤트는_닫지_않고_전달한다() throws IOException {
         final WebSocketSession raw = rawSession("a");

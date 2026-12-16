@@ -59,6 +59,18 @@ class RoomConvenienceTest {
     }
 
     @Test
+    @DisplayName("[성공] 키 삭제에 실패해도 방 닫힘은 알린다 (연결이 Redis 오류로 남지 않게).")
+    void 키_삭제에_실패해도_방_닫힘은_알린다() {
+        org.mockito.Mockito.doThrow(new IllegalStateException("redis down"))
+                .when(redisTemplate).delete(RoomPresenceService.PRESENCE_KEY_PREFIX + 10L);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> roomConvenience.deleteRoomRealtimeData(10L))
+                .isInstanceOf(IllegalStateException.class);
+
+        verify(chatBroadcaster).publishRoomClosed(10L);
+    }
+
+    @Test
     @DisplayName("[성공] 트랜잭션 안에서는 커밋된 뒤에만 지우고 방 닫힘을 알린다 (롤백되면 연결을 끊지 않는다).")
     void 트랜잭션_안에서는_커밋_뒤에만_지우고_알린다() {
         TransactionSynchronizationManager.initSynchronization();
