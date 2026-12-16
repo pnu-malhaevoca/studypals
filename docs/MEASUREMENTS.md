@@ -31,6 +31,7 @@
 | M5 | 650명, 210초에 걸쳐 채우고 180초 유지 | `after/m5-*` |
 | M6 1차 | `GET /api/rooms`가 500을 내는 코드(#84) 머지 → 알림 메일 → 코드 `git revert`(#86) | `after/m6-timeline.tsv` |
 | M6 2차 | 같은 잘못된 이미지로 api 태그만 변경(#89) → 알림 → 태그 변경 `git revert`(#91) | `after/m6b-timeline.tsv` |
+| 채팅 폴링 vs 웹소켓 | 같은 [채팅 폭증]에서 전송 방식만 바꿔 폴링 · 웹소켓 · 전환 각 1회 | 아래 "채팅 전달 방식 비교" |
 
 ## M6: 코드 revert와 이미지 태그 revert
 
@@ -49,6 +50,64 @@
 - 복구 7분 33초 중 약 3분은 revert PR 승인과 PR 검사, 약 4분은 main 파이프라인이다. 되돌리는 버전의 이미지가 이미 있는데도 코드 revert라서 이미지를 다시 빌드한다.
 - 그래서 2차는 `values-dev.yaml`의 태그만 되돌렸다. 빌드가 없고 PR 검사도 테스트를 건너뛰어 목표 안에 들어왔다. **롤백은 태그 revert로 하고, 원인을 고친 코드는 따로 머지한다.**
 - 2차는 고장부터 알림도 빨랐다. 롤아웃 도중 먼저 뜬 새 파드가 500을 내 롤아웃이 끝나기 전에 이미 pending이었다.
+
+## 채팅 전달 방식 비교: 폴링 vs 웹소켓
+
+> ⚠️ **측정 전 틀이다.** 아래 표의 `-`는 dev에서 [채팅 폭증]을 돌린 뒤 채운다 (#119). 이 경고는 표를 다 채운 뒤에 지운다.
+
+같은 채팅 부하에서 서버 스위치(`config:chat:transport`)만 바꿔 두 방식을 비교한다. 스위치와 부하 도구는 #59(스위치), #117(`chat.js`), #118([채팅 폭증] 버튼)로 만들었다. 이 측정은 Before(중간 과제 원본)가 아니라 **같은 After 스택에서 방식만 다르게** 잰다.
+
+### 측정 조건
+
+| 항목 | 값 |
+| --- | --- |
+| 환경 | `team1-dev` (web 2, api HPA 2~8) |
+| api 시작 상태 | - 파드, HPA - (실행 전에 `after/chat-*-start.json`으로 기록) |
+| 부하 (제안) | [채팅 폭증] 200명(방 25개, 방마다 8명), 60초 늘리고 180초 유지, 채팅 평균 10초 간격. 실제로 쓴 값을 여기에 맞춰 적는다 |
+| 실행 | 폴링 1회, 웹소켓 1회, 전환(폴링 → 웹소켓 → 폴링) 1회. 모두 1회씩이다 |
+| 실행 방법 | `docs/measurements/scripts/chat-run.sh` (아래) |
+
+- 같은 인원 · 같은 채팅 간격 · 같은 유지 시간으로 맞추고, 각 실행은 부하를 처음부터 다시 시작한다 (가상 학생 계정과 방은 실행마다 새로 만든다).
+- 실행 사이에 api가 HPA로 늘어난 채 남아 있으면 조건이 달라지므로, 시작 전에 파드 수가 같은지 확인한다 (`*-start.json`, 타임라인 `api_ready/desired`).
+- 채팅 간격은 서버 속도 제한(방 + 회원 기준 10초에 5건)보다 느리게 둔다. 그보다 빠르면 부하가 아니라 거절(`chat_rate_limited`)만 늘어난다.
+
+### 실행
+
+```bash
+# oc 로그인과 ADMIN_URL(관리자 화면이 있는 Route 주소)이 필요하다. 인자: <태그> <모드> <인원> <늘리기초> <유지초> <채팅간격초> (아래는 제안 값)
+export ADMIN_URL=https://<dev Route 호스트> OUT_DIR=docs/measurements/after
+bash docs/measurements/scripts/chat-run.sh chat-poll   polling   200 60 180 10
+bash docs/measurements/scripts/chat-run.sh chat-ws     websocket 200 60 180 10
+bash docs/measurements/scripts/chat-run.sh chat-switch switch    200 60 180 10
+```
+
+스크립트가 하는 일: 관리자 API로 전송 방식을 정하고 [채팅 폭증]을 시작해, 15초마다 서버 지표를 `*-timeline.tsv`에 남기고, 끝나면 k6 결과를 `*-k6.log`로 저장한 뒤 전송 방식을 시작할 때 값으로 되돌린다. `switch` 모드는 부하가 늘기 시작한 시점부터 유지 시간의 1/3 지점에 웹소켓으로, 2/3 지점에 폴링으로 바꾼다.
+
+- 전송 방식이 바뀌지 않았거나(권한 · 토큰 문제) 로그인에 실패하면 **부하를 시작하기 전에 멈춘다.** 그 방식이 아닌 결과가 표에 들어가지 않게 하려는 것이다.
+- 중간에 멈추면(Ctrl-C · 시간 초과) 돌고 있는 [채팅 폭증]도 멈춘다. 남은 부하 위에서 다음 실행을 시작하면 조건이 달라진다.
+
+스위치를 바꾼 것은 관리자 이벤트 기록(`/admin/api/events`)에도 남는다.
+
+### 비교 지표
+
+| 지표 | 출처 | 폴링 | 웹소켓 |
+| --- | --- | --- | --- |
+| 채팅 전달 지연 avg / p95 / max | k6 `chat_delivery_polling_ms` · `chat_delivery_websocket_ms` | - | - |
+| 하트비트 p95 (M5, 서버) | 타임라인 `p95ms` 최댓값 | - | - |
+| 5xx 에러율 (M3) | 타임라인 `err%` 최댓값, k6 `http_req_failed` | - | - |
+| 하트비트 끊김 15초 초과 (M4) | k6 `heartbeat_gap_over_15s` | - | - |
+| 채팅 전송 실패 · 속도 제한 | k6 `chat_errors` · `chat_rate_limited` | - | - |
+| 웹소켓 연결 수 · 비정상 끊김 | 타임라인 `ws_conn` · `ws_abnormal/min`, k6 `ws_sessions` · `ws_unexpected_close` | - | - |
+| api CPU (HPA 기준 %) | 타임라인 `cpu` 최댓값 | - | - |
+| api 파드 수 (시작 → 끝) | 타임라인 `api_ready/desired` | - | - |
+| api 힙 · 네트워크 송수신 바이트 | Grafana "채팅 웹소켓" 대시보드 | - | - |
+
+Grafana는 파드가 다시 뜨면 이력이 초기화되므로 측정 직후 패널(연결, 메시지, 네트워크, 메모리, 닫힘 사유)을 측정 시각과 함께 남긴다.
+
+### 해석
+
+- (실제 값으로 확인한 뒤에만 쓴다. 지연, 연결 수, CPU 중 무엇이 어떻게 달라졌는지 한두 줄.)
+- 부하 중 전환(`chat-switch`)에서 채팅이 끊기지 않았는지, `heartbeat_gap_over_15s`와 `chat_errors`로 확인한 결과: -
 
 ## 측정하며 정한 것
 
