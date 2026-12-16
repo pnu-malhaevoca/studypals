@@ -118,6 +118,58 @@ class RoomChatSessionRegistryTest {
     }
 
     @Test
+    @DisplayName("[성공] 방을 닫으면 그 방의 연결만 닫고 다른 방의 연결은 그대로 둔다.")
+    void 방을_닫으면_그_방의_연결만_닫는다() throws IOException {
+        final WebSocketSession a = rawSession("a");
+        final WebSocketSession b = rawSession("b");
+        final WebSocketSession otherRoom = rawSession("other");
+        registry.register(10L, a);
+        registry.register(10L, b);
+        registry.register(20L, otherRoom);
+
+        registry.closeRoom(10L, RoomWebSocketMetrics.ROOM_DELETED);
+
+        verify(a).close(RoomWebSocketMetrics.ROOM_DELETED);
+        verify(b).close(RoomWebSocketMetrics.ROOM_DELETED);
+        verify(otherRoom, never()).close(any());
+    }
+
+    @Test
+    @DisplayName("[성공] 연결이 없는 방을 닫아도 오류가 나지 않는다.")
+    void 연결이_없는_방을_닫아도_오류가_나지_않는다() {
+        registry.closeRoom(999L, RoomWebSocketMetrics.ROOM_DELETED);
+
+        assertThat(registry.connectionCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("[성공] 방 닫힘 이벤트를 받으면 그 방의 연결을 방 삭제 코드로 닫고 이벤트는 전달하지 않는다.")
+    void 방_닫힘_이벤트를_받으면_그_방의_연결을_닫는다() throws IOException {
+        final WebSocketSession inRoom = rawSession("a");
+        final WebSocketSession otherRoom = rawSession("b");
+        registry.register(10L, inRoom);
+        registry.register(20L, otherRoom);
+
+        registry.dispatch(10L, "{\"type\":\"closed\"}");
+
+        verify(inRoom).close(RoomWebSocketMetrics.ROOM_DELETED);
+        verify(inRoom, never()).sendMessage(any());
+        verify(otherRoom, never()).close(any());
+    }
+
+    @Test
+    @DisplayName("[성공] 채팅 이벤트는 닫지 않고 연결에 전달한다.")
+    void 채팅_이벤트는_닫지_않고_전달한다() throws IOException {
+        final WebSocketSession raw = rawSession("a");
+        registry.register(10L, raw);
+
+        registry.dispatch(10L, CHAT_EVENT);
+
+        verify(raw).sendMessage(new TextMessage(CHAT_EVENT));
+        verify(raw, never()).close(any());
+    }
+
+    @Test
     @DisplayName("[성공] 오래 아무 메시지가 없는 연결은 유휴로 닫는다.")
     void 오래_아무_메시지가_없는_연결은_유휴로_닫는다() throws IOException {
         final WebSocketSession stale = rawSession("stale");
