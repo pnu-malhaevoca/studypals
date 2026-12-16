@@ -449,7 +449,7 @@
           "sort": "desc"
         }
       },
-      "description": "닫힘 사유: normal(정상) · abnormal(알림 없이 끊김) · server_restart(파드 종료 · 배포) · idle_timeout(90초 무응답) · left_room(방에서 나감) · slow_consumer(못 따라옴) · error"
+      "description": "닫힘 사유: normal(정상) · abnormal(알림 없이 끊김) · server_restart(파드 종료 · 배포) · idle_timeout(90초 무응답) · left_room(방에서 나감) · room_deleted(방이 지워짐) · slow_consumer(못 따라옴) · error"
     },
     {
       "id": 11,
