@@ -166,6 +166,7 @@ redis-cli DEL config:chat:transport             # 하트비트 폴링으로 되�
 
 - 클라이언트는 하트비트 응답의 `chatTransport`를 보고 3초 안에 따라갑니다. 웹소켓이 끊기면 하트비트가 채팅을 다시 실어 보내고(폴링 폴백), 재연결하면 놓친 채팅을 이어받습니다. 웹소켓 연결은 방에 입장한(하트비트를 보낸) 사람만 할 수 있습니다.
 - `api` 파드가 여러 개여도 같은 방 사람에게 전달되도록 Redis Pub/Sub(`chat:room:{roomId}`)을 씁니다.
+- 방장이 방을 지우면 같은 채널로 "방 닫힘" 이벤트를 보내 모든 파드가 그 방의 연결을 바로 `4404 room_deleted`로 닫습니다. 클라이언트는 이 코드를 받으면 다시 붙지 않고, 남은 사람은 다음 하트비트의 404로 목록으로 돌아갑니다.
 - 연결 · 메시지 · 네트워크 지표는 `/actuator/prometheus`의 `studypals_room_chat_*`(채팅), `studypals_room_chat_ws_*`(연결)로 나옵니다. 지표 이름과 태그는 [docs/TODO.md](docs/TODO.md) 2.3에 있습니다.
 
 ---
