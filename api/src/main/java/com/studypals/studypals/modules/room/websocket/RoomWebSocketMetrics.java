@@ -23,9 +23,12 @@ public class RoomWebSocketMetrics {
     // 방에서 나간 사람의 연결을 서버가 닫을 때 쓰는 종료 코드 (4000번대는 애플리케이션이 정한다)
     public static final CloseStatus LEFT_ROOM = new CloseStatus(4403, "not_in_room");
 
+    // 방이 지워져 서버가 그 방의 모든 연결을 닫을 때 쓰는 종료 코드. 클라이언트는 이 코드를 받으면 다시 붙지 않아도 된다.
+    public static final CloseStatus ROOM_DELETED = new CloseStatus(4404, "room_deleted");
+
     // 알려진 사유 · 종류. 시작할 때 0으로 등록해 둔다 (아래 생성자 설명 참고)
     private static final String[] CLOSE_REASONS = {
-            "normal", "abnormal", "server_restart", "idle_timeout", "left_room", "slow_consumer", "error"};
+            "normal", "abnormal", "server_restart", "idle_timeout", "left_room", "room_deleted", "slow_consumer", "error"};
     private static final String[] REJECT_REASONS = {
             REASON_DISABLED, REASON_BAD_REQUEST, REASON_FORBIDDEN, REASON_NOT_FOUND,
             REASON_NOT_IN_ROOM, REASON_BAD_ORIGIN, REASON_ERROR};
@@ -110,6 +113,9 @@ public class RoomWebSocketMetrics {
         }
         if (code == LEFT_ROOM.getCode()) {
             return "left_room";
+        }
+        if (code == ROOM_DELETED.getCode()) {
+            return "room_deleted";
         }
         return "error";
     }

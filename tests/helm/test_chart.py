@@ -568,7 +568,7 @@ class ChartTest(unittest.TestCase):
         self.assertEqual(env["LOADTEST_TARGET"], "http://studyroom-web:8080")
         scripts = objects[("ConfigMap", "studyroom-k6-scripts")]
         files = CHART / "files/k6"
-        for name in ("students.js", "vision.js"):
+        for name in ("students.js", "vision.js", "chat.js"):
             with self.subTest(script=name):
                 expected = (files / name).read_text(encoding="utf-8").replace("\r\n", "\n")
                 self.assertEqual(scripts["data"][name].strip(), expected.strip())

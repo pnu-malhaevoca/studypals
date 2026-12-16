@@ -49,7 +49,7 @@ class RoomWebSocketMetricsTest {
         final CloseStatus[] statuses = {
                 CloseStatus.NORMAL, CloseStatus.GOING_AWAY, CloseStatus.SERVICE_RESTARTED, CloseStatus.NO_CLOSE_FRAME,
                 CloseStatus.SESSION_NOT_RELIABLE, CloseStatus.POLICY_VIOLATION, RoomWebSocketMetrics.LEFT_ROOM,
-                CloseStatus.SERVER_ERROR, CloseStatus.PROTOCOL_ERROR};
+                RoomWebSocketMetrics.ROOM_DELETED, CloseStatus.SERVER_ERROR, CloseStatus.PROTOCOL_ERROR};
         for (final CloseStatus status : statuses) {
             final String reason = RoomWebSocketMetrics.reasonOf(status);
             metrics.opened();
@@ -59,6 +59,6 @@ class RoomWebSocketMetricsTest {
         final double registered = meterRegistry.find("studypals.room.chat.ws.closed").counters().stream()
                 .mapToDouble(c -> c.count()).sum();
         assertThat(registered).isEqualTo(statuses.length);
-        assertThat(meterRegistry.find("studypals.room.chat.ws.closed").counters()).hasSize(7);
+        assertThat(meterRegistry.find("studypals.room.chat.ws.closed").counters()).hasSize(8);
     }
 }

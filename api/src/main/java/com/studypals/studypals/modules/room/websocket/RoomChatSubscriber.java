@@ -25,7 +25,7 @@ public class RoomChatSubscriber implements MessageListener {
         final String channel = new String(message.getChannel(), StandardCharsets.UTF_8);
         try {
             final Long roomId = Long.parseLong(channel.substring(RoomChatBroadcaster.CHANNEL_PREFIX.length()));
-            registry.broadcast(roomId, new String(message.getBody(), StandardCharsets.UTF_8));
+            registry.dispatch(roomId, new String(message.getBody(), StandardCharsets.UTF_8));
         } catch (final RuntimeException e) {
             // 한 이벤트의 오류가 구독 전체를 멈추지 않게 한다.
             log.warn("방 채팅 이벤트 처리 실패: channel={}", channel, e);

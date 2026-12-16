@@ -19,6 +19,9 @@ public class RoomChatBroadcaster {
 
     public static final String CHANNEL_PREFIX = "chat:room:";
 
+    /** 방이 지워졌다는 이벤트 종류. 받은 파드는 자기 파드에 붙은 그 방의 연결을 모두 닫는다. */
+    public static final String EVENT_ROOM_CLOSED = "closed";
+
     private static final Logger log = LoggerFactory.getLogger(RoomChatBroadcaster.class);
 
     private final RedisTemplate<String, String> redisTemplate;
@@ -33,6 +36,11 @@ public class RoomChatBroadcaster {
 
     public void publishChat(final Long roomId, final ChatMessageResponse message) {
         publish(roomId, Map.of("type", "chat", "message", message));
+    }
+
+    /** 방이 지워졌음을 모든 파드에 알린다. 연결이 어느 파드에 붙어 있든 닫히도록 Pub/Sub으로 보낸다. */
+    public void publishRoomClosed(final Long roomId) {
+        publish(roomId, Map.of("type", EVENT_ROOM_CLOSED));
     }
 
     private void publish(final Long roomId, final Map<String, Object> event) {

@@ -1,6 +1,7 @@
 package com.studypals.studypals.modules.room.websocket;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.studypals.studypals.modules.room.application.RoomChatBroadcaster;
 import com.studypals.studypals.modules.room.application.RoomChatMetrics;
 import com.studypals.studypals.modules.room.application.RoomPresenceService;
 import jakarta.annotation.PreDestroy;
@@ -125,6 +126,27 @@ public class RoomChatSessionRegistry {
             log.debug("웹소켓 전송 실패, 연결을 닫는다: sessionId={}", session.getId(), e);
             close(session, CloseStatus.SESSION_NOT_RELIABLE);
             return false;
+        }
+    }
+
+    /**
+     * Pub/Sub으로 받은 이벤트를 종류에 따라 처리한다. 방이 지워졌다는 이벤트면 이 파드에 붙은 그 방의 연결을 닫고,
+     * 그 밖의 이벤트(채팅 등)는 {@link #broadcast}로 연결에 보낸다.
+     */
+    public void dispatch(final Long roomId, final String json) {
+        if (RoomChatBroadcaster.EVENT_ROOM_CLOSED.equals(typeOf(json))) {
+            closeRoomOnExecutor(roomId, RoomWebSocketMetrics.ROOM_DELETED);
+            return;
+        }
+        broadcast(roomId, json);
+    }
+
+    // 구독을 받는 스레드는 하나라서, 응답이 느린 연결을 직접 닫으면(닫기 핸드셰이크가 막힐 수 있다) 그 파드의 모든 방 전달이
+    // 같이 멈춘다. 그래서 전송과 마찬가지로 연결마다 별도 스레드에서 닫는다.
+    private void closeRoomOnExecutor(final Long roomId, final CloseStatus status) {
+        final Map<String, WebSocketSession> sessions = rooms.get(roomId);
+        if (sessions != null) {
+            sessions.values().forEach(session -> executor.execute(() -> close(session, status)));
         }
     }
 

@@ -54,6 +54,8 @@ class LoadTestRequest(BaseModel):
     count: int | None = None
     rampSeconds: int | None = None
     holdSeconds: int | None = None
+    # 채팅 폭증에서만 쓴다 (다른 부하에 보내면 거절)
+    chatIntervalSeconds: int | None = None
 
 
 class RestartRequest(BaseModel):
@@ -281,12 +283,15 @@ def create_app(
                 count=body.count,
                 ramp_seconds=body.rampSeconds,
                 hold_seconds=body.holdSeconds,
+                chat_interval_seconds=body.chatIntervalSeconds,
             )
         except LoadTestError as exc:
             await record("loadtest", "부하 시작", f"거절: {exc.message}", ok=False, by=username)
             raise
         logger.info("부하 시작: %s (%s명)", job["label"], job["count"])
-        await record("loadtest", job["label"], f"{job['count']}명, {job['name']}", by=username)
+        interval = job.get("chatIntervalSeconds")
+        detail = f"{job['count']}명, 채팅 {interval}초 간격, {job['name']}" if interval else f"{job['count']}명, {job['name']}"
+        await record("loadtest", job["label"], detail, by=username)
         return job
 
     @application.get("/admin/api/loadtests/{name}/result")

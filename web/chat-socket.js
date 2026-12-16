@@ -8,6 +8,8 @@ const PING_MS = 25_000;          // 서버는 90초 동안 아무 메시지가 �
 const BASE_DELAY_MS = 1_000;
 const MAX_DELAY_MS = 30_000;
 const ACK_TIMEOUT_MS = 10_000;     // 서버 확인(ack)을 이 시간 안에 못 받으면 전송 실패로 보고 글을 돌려준다
+// 방이 지워져 서버가 연결을 닫을 때 쓰는 종료 코드 (api RoomWebSocketMetrics.ROOM_DELETED). 방이 없으니 다시 붙지 않는다.
+export const ROOM_DELETED_CODE = 4404;
 
 /**
  * roomId: 방 id
@@ -61,12 +63,19 @@ export function createChatSocket({ roomId, getAfter, onChats, onError, open = (u
       else if (msg.type === 'ack') settle(true);
       else if (msg.type === 'error') { settle(false); onError?.(msg.message); }
     };
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       clearInterval(pingTimer);
       pingTimer = null;
       ready = false;
       if (socket === ws) socket = null;
       while (pending.length) settle(false);   // 확인을 못 받은 채팅은 실패로 돌려 글이 사라지지 않게 한다
+      if (event?.code === ROOM_DELETED_CODE) {
+        // 지워진 방에 다시 붙으면 핸드셰이크가 404로 거절될 뿐이다. 남은 일(목록으로 돌아가기)은 하트비트 404가 한다.
+        wanted = false;
+        clearTimeout(retryTimer);
+        retryTimer = null;
+        return;
+      }
       scheduleRetry();
     };
     ws.onerror = () => { /* 닫힘(onclose)에서 한 번에 처리한다 */ };
