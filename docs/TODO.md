@@ -253,13 +253,18 @@
   - 2026-12-10 M6: 5xx 기준 초과 30초 뒤 firing, 메일 같은 분 도착. 고장 시작부터 1분 26초
 
 ### 4.3 LokiStack 로그 연동 (`S3-5`) — 팀원C
-- [ ] **로그 수집 확인:** LokiStack에서 `studyroom-api`, `studyroom-vision` JSON 로그 조회 확인
+- [x] **로그 수집 확인:** LokiStack에서 `studyroom-api`, `studyroom-vision` JSON 로그 조회 확인
   - 2026-12-02 `team1-dev`의 api 접근 로그가 `| json`으로 `status` · `latency_ms` · `path` · `trace_id` 필드까지 분리되는 것 확인. vision 로그는 아직 확인 안 함
   - 2026-12-06 Grafana(Loki 데이터소스) Explore에서 `{kubernetes_namespace_name="team1-dev"}`로 api · redis 로그 조회 확인. 앱 JSON이 OpenShift 로그의 `message` 문자열 안에 들어 있어서 한 번 풀어 읽어야 한다 (`k8s/monitoring/README.md`)
-- [ ] **필터 쿼리 저장:** `status>=500`, `latency_ms>500` 지연·에러 필터 쿼리 저장 및 Grafana 대시보드 연결
+  - 2026-12-17 vision · prod 확인 (Grafana와 같은 계정 · 게이트웨이로 조회): dev vision 접근 로그가 `trace_id`로 모아 보기 패널에 나온다 (`POST /vision/detect 200 13ms`). prod는 최근 24시간 api 16줄 · redis 295줄, vision은 요청이 없어 7일 범위에서 기동 로그 8줄 · 접근 로그 1줄
+- [x] **필터 쿼리 저장:** `status>=500`, `latency_ms>500` 지연·에러 필터 쿼리 저장 및 Grafana 대시보드 연결
   - #48: Loki 데이터소스(`grafana.yaml`)와 "studypals 로그 (에러 · 느린 요청)" 대시보드(`studypals-logs.json`)를 작성했다. 게이트웨이 `logging-loki-gateway-http.openshift-logging.svc:8080`은 `team1` 임시 파드에서 접속(200) 확인, Grafana 전용 ServiceAccount에 dev · prod `cluster-logging-application-view`를 줄 수 있는 것도 `--dry-run=server`로 확인했다. LogQL은 로컬 Loki에 같은 형식의 로그를 넣어 문법과 결과를 확인했다
   - 2026-12-06 클러스터 적용 완료. 로그 라벨 이름 확인됨(`kubernetes_namespace_name` · `kubernetes_pod_name`), 서비스 CA로 TLS 검증 통과, 대시보드 쿼리 `200 ok`. **데이터소스 "Save & test"는 네임스페이스 없는 요청이라 `permission to access this tenant`로 실패하는 것이 정상**이다 (권한이 네임스페이스 안으로 한정)
-  - **남은 확인:** vision 로그 조회, `team1-prod` 로그, 5xx · 느린 요청이 실제로 생겼을 때 대시보드 패널에 잡히는지
+  - 2026-12-17 실제 로그로 패널 확인 (대시보드 쿼리를 변수만 바꿔 그대로 실행)
+    - dev api 5xx: 12/10 M6(#84 · #89) 때 `GET /api/rooms → 500` 84건. 느린 요청: 같은 때 4건, 12/17 [접속 폭증] 중 `POST /api/auth/signup` 520ms 1건 (Prometheus 최대 0.522초와 맞음)
+    - prod: 최근 24시간 5xx · 느린 요청 · ERROR 0건 (Prometheus도 72시간 0건)
+    - vision 5xx · 느린 요청 패널은 `| status >= 500 or latency_ms > 500`이 모든 줄을 통과시켜 정상 요청(200 · 13ms)까지 잡았다. `label_format` 표시로 바꿔 12/10 api 로그 기준 88건(84 + 4)만 잡히고 vision 정상 요청은 0건인 것을 확인했다. 이유는 `k8s/monitoring/README.md` "로그(Loki) 연결 방식"
+    - vision은 5xx · 느린 요청이 실제로 난 적이 없어서, 같은 조건을 api 로그로 확인했다
   - 필드 이름은 2.1 참고. LogQL 예(OpenShift 로그는 앱 JSON을 `message`에서 한 번 풀어야 한다): `{kubernetes_namespace_name="team1-dev"} | json app="message" | line_format "{{.app}}" | json | __error__="" | status >= 500` (ERROR 레벨은 라벨 이름 충돌을 피하려고 `| json app_level="level"`로 따로 꺼낸다. 전체 접두사는 `k8s/monitoring/README.md`), 느린 요청은 `| latency_ms > 500`, 한 요청의 로그 모아보기는 `| trace_id = "<값>"`
 
 ---

@@ -86,7 +86,7 @@ oc rollout restart deploy/studyroom-web deploy/studyroom-api
 | 배포 중 가용성 | `api` 파드 1개, `SIGTERM` 즉시 종료 | 재시작 중 요청 실패, 15초 이상 공백 시 공부시간 유실 · 20초 이상 시 좌석 해제 | **전환 완료**: `maxUnavailable: 0`, `preStop`, `graceful shutdown`, `:8081` 프로브 |
 | 저장소 · 쓰기 | Redis 단독 + 플래너 JSON 통째 저장 (`planner.lock`) | 단일 장애점, 파드 확장 시 플래너 동시 수정 락 불가 | **전환 완료**: PostgreSQL 16(영구·트랜잭션) + Redis 7(실시간) + 1분 Flush |
 | 로그인 · 인증 | PBKDF2-SHA256 20만 회, 서명 쿠키 | 정각 로그인 집중 시 CPU 고갈 위험 | **전환 완료**: bcrypt + HttpOnly JWT 쿠키 |
-| 관측 | 평문 접근 로그만 존재, 메트릭 없음 | 병목 구간(`web → api → db/redis`)과 동시 접속자 파악 불가 | **일부 완료**: `/actuator/prometheus`, `vision /metrics` 노출, `api` · `vision` JSON 한 줄 로그, Prometheus · Grafana 대시보드 · 5xx 메일 알림 (LokiStack 필터는 S3-5) |
+| 관측 | 평문 접근 로그만 존재, 메트릭 없음 | 병목 구간(`web → api → db/redis`)과 동시 접속자 파악 불가 | **일부 완료**: `/actuator/prometheus`, `vision /metrics` 노출, `api` · `vision` JSON 한 줄 로그, Prometheus · Grafana 대시보드 · 5xx 메일 알림 (LokiStack 5xx · 느린 요청 필터 · Grafana 로그 대시보드, S3-5) |
 
 ---
 
@@ -401,7 +401,7 @@ flowchart LR
 | 메트릭 엔드포인트 | **완료** | `api`(`/actuator/prometheus`), `vision`(`/metrics`) 노출 | 07 모니터링, M3 · M5 |
 | 방 안 채팅 | **완료** | 3초 하트비트 + Redis Stream(`chat:{roomId}`), 분당 속도 제한. 웹소켓 전달(Redis Pub/Sub)과 전환 스위치는 #46 | 소통 기능 추가 (DB 미경유) |
 | `/api/version` | **진행** | 이미지 태그와 커밋 SHA 반환 엔드포인트 추가 완료(외부 Route는 차단, 클러스터 내부 호출). k8s 환경변수 주입은 Helm 전환 시(#5) | M1 측정, 대시보드 표시 |
-| JSON 구조화 로그 | **완료** | `api`(Spring Boot 구조화 로그 + Micrometer Tracing trace id) · `vision`(uvicorn 로그 포함) JSON 한 줄 로그(경로, 상태, `latency_ms`, `trace_id`). LokiStack 조회 · 필터는 S3-5 | 08 로깅, M6 |
+| JSON 구조화 로그 | **완료** | `api`(Spring Boot 구조화 로그 + Micrometer Tracing trace id) · `vision`(uvicorn 로그 포함) JSON 한 줄 로그(경로, 상태, `latency_ms`, `trace_id`). LokiStack 조회 · 필터 · 로그 대시보드는 S3-5 **완료** | 08 로깅, M6 |
 | 방 목록 캐시 · keepalive | **예정** | 방 목록 조회 짧은 Redis 캐시, `nginx` `upstream keepalive` | 정각 동시 입실 부하 완화 |
 | 정적 파일 해시 캐시 | **P3** | 파일명 해시 + 장기 캐시, `html`만 재검증 | 디자인 배포 직후 다운로드 완화 |
 
@@ -489,7 +489,7 @@ flowchart LR
 | S3-2 | 무중단 종료 검증 | **진행** | 코드/프로브(`graceful shutdown`, `preStop`) 반영 완료. 부하 중 롤링 업데이트 실패율 1% 미만(M3), 공백 0명(M4) 실측 | 03 · 11 | 3 |
 | S3-3 | `api` HPA (`2~8`) | **진행** (차트 반영 #35, 클러스터 확인 남음) | 접속 폭증 때 `api`가 최대 8파드까지 늘고, 부하가 끝나면 줄어든다 | 12 | 3 |
 | S3-4 | 메트릭 · 대시보드 · 알림 | **완료** (#38) | `team1` COO Prometheus · Grafana에서 M3 · M5 · DB 커넥션 · HPA 실시간 확인, 5xx 알림 메일 1분 내 도착(Alertmanager → 메일 구간 확인, 2026-12-10 M6에서 5xx 기준 초과 30초 뒤 알림 · 같은 분 메일 확인). Redis 연결 수는 범위 밖 | 07 | 3 |
-| S3-5 | 구조화된 로그 | **진행** | `api` · `vision` JSON 한 줄 로그 적용 완료. LokiStack에서 5xx와 느린 요청 필터 | 08 | 3 |
+| S3-5 | 구조화된 로그 | **완료** (#48, 2026-12-17 실제 로그로 패널 확인) | `api` · `vision` JSON 한 줄 로그 적용 완료. LokiStack에서 5xx와 느린 요청 필터 | 08 | 3 |
 | S3-6 | 나머지 버튼 | **완료** (#58 · #59, 12/9) | [배포] · [방 죽이기] · [무작위] 동작, 이벤트 기록 | 대시보드 | 3 |
 | S3-7 | `vision` 컨테이너 · HPA · 버튼 | **진행** | `vision` 서비스 및 HPA(1~4) 완료. [비전 폭증] 버튼 연동 및 부하 시연 | 01 · 12 | 3 |
 | S3-8 | prod 자동 승격 · 롤백 | 진행 중 (수동 승격 #23 · revert 롤백 #21 확인, 에러 버전 태그 롤백 #91로 알림부터 2분 4초 복구 확인, 자동 승격 남음) | dev 스모크 테스트 통과 시 prod 반영(M1 10분 이내), revert로 3분 안에 복구(M6) | 06 | 3 |
