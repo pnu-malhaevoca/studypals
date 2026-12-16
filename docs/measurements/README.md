@@ -23,8 +23,10 @@
 | `m5-k6.log`, `m5-timeline.tsv` | M5 피크 응답 | 650명 |
 | `m6-timeline.tsv` | M6 복구 시간 1차 | 잘못된 코드(#84) 머지부터 알림 · 코드 revert(#86) · 복구까지 시각 (KST) |
 | `m6b-timeline.tsv` | M6 복구 시간 2차 (PRD 표에 쓴 값) | 잘못된 이미지 태그(#89) 머지부터 알림 · 태그 revert(#91) · 복구까지 시각 (KST) |
+| `chat-poll-*`, `chat-ws-*`, `chat-switch-*` | 채팅 폴링 vs 웹소켓 (2026-12-16) | 각 `-timeline.tsv`(15초마다 서버 지표), `-k6.log`(k6 결과), `-start.json`(시작 시 api 파드 · HPA · 버전) |
+| `chat-prom.json` | 채팅 비교의 구간별 서버 지표 | `chat-prom.py`가 Prometheus에서 읽은 카운터 증가분 · 힙 · CPU |
 
-`*-timeline.tsv` 열: 시작부터 초, UTC 시각, api 준비/원하는 수, HPA 현재(최소-최대), HPA CPU %, 서버 하트비트 p95(ms), 5xx 비율(%), (M2만) 배포 진행 여부.
+`*-timeline.tsv` 열: 시작부터 초, UTC 시각, api 준비/원하는 수, HPA 현재(최소-최대), HPA CPU %, 서버 하트비트 p95(ms), 5xx 비율(%), (M2만) 배포 진행 여부. 채팅 비교(`chat-*`)는 여기에 전송 방식, 동시 접속자, 웹소켓 연결 수, 비정상 끊김(건/분)이 더해진다.
 서버 하트비트 p95와 5xx 비율은 관리자 대시보드가 Prometheus에서 읽는 1분 값이다.
 
 ## scripts/ — 측정에 쓴 스크립트
@@ -37,5 +39,6 @@
 | `m-run.sh` | M3 · M4 · M5: 관리자 API로 [접속 폭증]을 시작하고 정해진 시각에 [배포] 또는 [방 죽이기] |
 | `m2-run.sh` | M2: [접속 폭증] 후 [무작위]([배포]만) |
 | `chat-run.sh` | 채팅 비교: 관리자 API로 전송 방식(폴링 · 웹소켓 · 전환)을 정하고 [채팅 폭증]을 시작해 15초마다 서버 지표를 기록 |
+| `chat-prom.py` | 채팅 비교: 측정 구간의 서버 지표(웹소켓 메시지 · 바이트, 전달 건수, 힙, CPU, 하트비트 p95)를 Prometheus에서 읽음 (읽기 전용, `oc port-forward svc/studypals-prometheus`로 연결) |
 
 실행하려면 `oc` 로그인, `ADMIN_URL`(관리자 화면이 있는 Route 주소)이 필요하다. 결과는 `OUT_DIR`(기본 현재 폴더)에 쓴다.
