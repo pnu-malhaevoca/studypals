@@ -202,7 +202,7 @@ Secret을 만드는 방법은 `sealedSecret.enabled`로 고른다.
 
 ### 네트워크 격리 (`networkPolicy`, #98)
 
-`networkPolicy.enabled`인 환경(지금은 dev만)에 NetworkPolicy가 생긴다. `studyroom-default-deny`가 네임스페이스의 모든 파드로 들어오는 트래픽을 막고,
+`networkPolicy.enabled`인 환경(dev · prod)에 NetworkPolicy가 생긴다. `studyroom-default-deny`가 네임스페이스의 모든 파드로 들어오는 트래픽을 막고,
 컴포넌트별 정책이 아래 경로만 연다. NetworkPolicy는 합집합이라 경로를 더할 때는 받는 쪽 정책의 `from`에 보내는 쪽을 넣는다.
 
 | 받는 쪽 | 포트 | 보내는 쪽 | 쓰는 곳 |
@@ -239,11 +239,16 @@ Secret을 만드는 방법은 `sealedSecret.enabled`로 고른다.
   done
   ```
 
+- **dev 확인 결과 (2026-12-17):**
+  1. 외부 Route `/` · `/api/healthz` · `/vision/healthz` · `/admin/` 200. 브라우저로 로그인 · 웹소켓 채팅(전송 · 전달 각 1건) · 비전 판정(`/vision/detect` 200)
+  2. admin 파드에서 `/api/version` 200 · 채팅 전송 방식 조회 200. 정책 적용 뒤 [접속 폭증] 100명 5분: 요청 9,144건 실패 0, 15초 끊김 0
+  3. dev api 3개 · vision 1개 `up` = 1. 정책 적용 전후로 수집이 끊기지 않음 (새 파드는 기동 직후 1회만 0)
+  4. 임시 파드 → postgres · redis · api · vision · web 모두 막힘. 같은 파드에서 외부 Route 443은 열려 정책이 막은 것을 확인. admin → postgres도 막힘
 - **되돌리기:** 서비스가 끊기면 `networkPolicy.enabled: false`로 되돌리는 커밋(`git revert`)을 머지한다. Argo CD가 정책을 지우면 바로 원래대로 통한다.
 
 ### 백업 (`backup`, #100)
 
-`backup.enabled`인 환경(지금은 dev만)에 CronJob `studyroom-backup`과 PVC `studyroom-backup`(1Gi)이 생긴다.
+`backup.enabled`인 환경(dev · prod)에 CronJob `studyroom-backup`과 PVC `studyroom-backup`(1Gi)이 생긴다.
 매일 04:00 KST에 Job 파드 하나가 뜨고 컨테이너 두 개가 동시에 백업한다. 실행 스크립트는 `files/backup/`에 있다.
 
 | 컨테이너 | 방법 | 파일 | 확인 |
@@ -319,7 +324,9 @@ oc -n team1-dev exec -i deploy/studyroom-redis -- bash -s < charts/studypals/fil
 행을 지우고 바꾼 PostgreSQL과 `FLUSHALL`한 Redis를 위 명령으로 되돌렸고, Redis는 재시작한 뒤에도 복원한 데이터가 남았다.
 깨진 RDB로 복원하면 스크립트가 60초 뒤 실패하고, 본 서버는 원래 데이터를 가진 master로 남았다.
 리뷰 반영(AOF 재작성 대기, 빈 백업 거부)은 로컬 Redis 8.4에서 포트를 바꾼 사본으로 확인했다. 키 50만 개를 복원하면 재작성이 끝난 뒤 성공을 알렸고 재시작 뒤에도 남았다. 빈 백업이면 종료 코드 1로 끝나고 본 서버 데이터는 그대로였다.
-클러스터 확인(수동 실행 · 복원 연습)은 아직이다.
+**dev 확인 (2026-12-17):** 켠 직후 수동 실행이 18초 만에 끝났다 (덤프 234KB `pg_restore --list` 통과, RDB 41KB 키 340개 `RDB looks OK!`). PVC는 이때 `Bound`가 됐다.
+복원 연습: 확인용 테이블을 만들고 백업한 뒤, 그 테이블의 행과 Redis 키를 하나씩 더하고 위 명령으로 되돌렸다. 둘 다 사라졌고 14개 테이블 행 수 · Redis 키 수가 백업 시점과 같았다.
+복원은 PostgreSQL 1초 · Redis 5초. api · postgres · redis 재시작 0회, api 경고 · 오류 로그와 커넥션 획득 타임아웃 0건. 파일은 백업 셸 파드에서 `cat`으로 각 파드의 `/tmp`에 바로 보냈다(sha256 비교, 로컬에 남기지 않음).
 
 ## 3. 서버 검증 → dev 설치
 
