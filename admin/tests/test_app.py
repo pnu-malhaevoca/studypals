@@ -52,7 +52,13 @@ class StubLoadTests:
         if kind == "chaos":
             raise LoadTestError("알 수 없는 부하 종류예요", status_code=404)
         self.started.append((kind, requested_by, params))
-        return {"name": f"studyroom-loadtest-{kind}-x", "label": kind, "count": params.get("count"), "state": "running"}
+        return {
+            "name": f"studyroom-loadtest-{kind}-x",
+            "label": kind,
+            "count": params.get("count"),
+            "chatIntervalSeconds": params.get("chat_interval_seconds"),
+            "state": "running",
+        }
 
     async def stop(self, name: str) -> None:
         self.stopped.append(name)
@@ -267,7 +273,26 @@ def test_start_loadtest_when_enabled() -> None:
     login(client)
     res = client.post("/admin/api/loadtests/surge", json={"count": 50, "holdSeconds": 120})
     assert res.status_code == 200
-    assert loadtests.started == [("surge", "admin", {"count": 50, "ramp_seconds": None, "hold_seconds": 120})]
+    assert loadtests.started == [
+        ("surge", "admin", {"count": 50, "ramp_seconds": None, "hold_seconds": 120, "chat_interval_seconds": None})
+    ]
+
+
+def test_start_chat_loadtest_passes_interval_and_records_it() -> None:
+    loadtests = StubLoadTests()
+    client = make_client(replace(SETTINGS, actions_enabled=True), loadtests)
+    login(client)
+
+    res = client.post("/admin/api/loadtests/chat", json={"count": 40, "holdSeconds": 90, "chatIntervalSeconds": 5})
+
+    assert res.status_code == 200
+    assert loadtests.started == [
+        ("chat", "admin", {"count": 40, "ramp_seconds": None, "hold_seconds": 90, "chat_interval_seconds": 5})
+    ]
+    event = client.get("/admin/api/events").json()["items"][0]
+    assert event["label"] == "chat"
+    assert event["detail"] == "40명, 채팅 5초 간격, studyroom-loadtest-chat-x"
+    assert event["ok"] is True
 
 
 def test_loadtest_errors_keep_status_code() -> None:

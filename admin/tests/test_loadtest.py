@@ -66,6 +66,59 @@ def test_vision_job_uses_vision_script_and_clients() -> None:
     assert job["spec"]["activeDeadlineSeconds"] == 10 + 60 + 180
 
 
+def test_chat_job_uses_chat_script_interval_and_lower_limits() -> None:
+    job = build_job(KINDS["chat"], CONFIG, requested_by="admin", run_id="c1")
+    assert job["metadata"]["name"] == "studyroom-loadtest-chat-c1"
+    assert job["metadata"]["labels"]["studypals.io/loadtest-kind"] == "chat"
+    assert job["spec"]["activeDeadlineSeconds"] == 30 + 180 + 180
+    container = job["spec"]["template"]["spec"]["containers"][0]
+    assert container["args"] == ["run", "--quiet", "/scripts/chat.js"]
+    assert container["resources"]["limits"] == {"cpu": "1", "memory": "512Mi"}
+    env = env_of(job)
+    assert env["STUDENTS"] == "40"
+    assert env["CHAT_INTERVAL_SECONDS"] == "10"
+    assert env["TARGET"] == "http://studyroom-web:8080"
+    assert job["metadata"]["annotations"]["studypals.io/chat-interval-seconds"] == "10"
+
+
+def test_chat_interval_can_be_changed() -> None:
+    job = build_job(KINDS["chat"], CONFIG, requested_by="admin", count=100, chat_interval_seconds=3)
+    assert env_of(job)["CHAT_INTERVAL_SECONDS"] == "3"
+    assert env_of(job)["STUDENTS"] == "100"
+    assert job["metadata"]["annotations"]["studypals.io/chat-interval-seconds"] == "3"
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"count": 0},
+        {"count": 301},
+        {"hold_seconds": 601},
+        {"chat_interval_seconds": 1},  # 서버 속도 제한(10초에 5건)보다 빠르면 거절만 늘어난다
+        {"chat_interval_seconds": 61},
+    ],
+)
+def test_chat_limits(params) -> None:
+    with pytest.raises(LoadTestError) as caught:
+        build_job(KINDS["chat"], CONFIG, requested_by="admin", **params)
+    assert caught.value.status_code == 400
+
+
+@pytest.mark.parametrize("kind", ["surge", "vision"])
+def test_other_loads_reject_chat_interval(kind: str) -> None:
+    with pytest.raises(LoadTestError) as caught:
+        build_job(KINDS[kind], CONFIG, requested_by="admin", chat_interval_seconds=10)
+    assert caught.value.status_code == 400
+    assert "채팅 간격" in caught.value.message
+
+
+def test_other_loads_do_not_get_chat_env() -> None:
+    for kind in ("surge", "vision"):
+        job = build_job(KINDS[kind], CONFIG, requested_by="admin")
+        assert "CHAT_INTERVAL_SECONDS" not in env_of(job)
+        assert "studypals.io/chat-interval-seconds" not in job["metadata"]["annotations"]
+
+
 @pytest.mark.parametrize(
     "params",
     [
@@ -115,6 +168,15 @@ def test_summarize_job_states(conditions, deleting, state) -> None:
     assert summary["state"] == state
     assert summary["label"] == "접속 폭증"
     assert summary["count"] == 50
+    assert summary["chatIntervalSeconds"] is None
+
+
+def test_summarize_chat_job_shows_interval() -> None:
+    item = job_item("studyroom-loadtest-chat-a", "chat")
+    item["metadata"]["annotations"]["studypals.io/chat-interval-seconds"] = "5"
+    summary = summarize_job(item)
+    assert summary["label"] == "채팅 폭증"
+    assert summary["chatIntervalSeconds"] == 5
 
 
 class FakeKube:
@@ -156,6 +218,17 @@ def test_start_creates_job(tmp_path: Path) -> None:
     method, path, body = fake.requests[-1]
     assert (method, path) == ("POST", f"/apis/batch/v1/namespaces/{NAMESPACE}/jobs")
     assert body["metadata"]["annotations"]["studypals.io/requested-by"] == "admin"
+
+
+def test_start_creates_chat_job(tmp_path: Path) -> None:
+    fake = FakeKube()
+    result = asyncio.run(
+        make_runner(tmp_path, fake).start("chat", requested_by="admin", count=20, chat_interval_seconds=4)
+    )
+    assert result["label"] == "채팅 폭증"
+    assert result["chatIntervalSeconds"] == 4
+    _, _, body = fake.requests[-1]
+    assert env_of(body)["CHAT_INTERVAL_SECONDS"] == "4"
 
 
 @pytest.mark.parametrize("deleting", [False, True])

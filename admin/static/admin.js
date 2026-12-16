@@ -181,7 +181,7 @@ function renderLoadtests(items) {
       buttons.append(stop);
     }
     row.append(
-      cell(job.label ?? job.kind ?? "-"),
+      cell(`${job.label ?? job.kind ?? "-"}${job.chatIntervalSeconds ? ` (채팅 ${job.chatIntervalSeconds}초)` : ""}`),
       cell(job.count ?? "-"),
       cell(job.rampSeconds !== null && job.holdSeconds !== null ? `${job.rampSeconds}+${job.holdSeconds}초` : "-"),
       cell(formatTime(job.createdAt)),
@@ -221,7 +221,11 @@ async function startLoadtest(form) {
     rampSeconds: Number(form.rampSeconds.value),
     holdSeconds: Number(form.holdSeconds.value),
   };
-  if (!confirm(`${label}: ${body.count}명, ${body.rampSeconds}초 동안 늘리고 ${body.holdSeconds}초 유지할까요?`)) return;
+  // 채팅 폭증에만 있는 칸
+  const rawInterval = form.chatIntervalSeconds?.value;
+  if (rawInterval !== undefined && rawInterval !== "") body.chatIntervalSeconds = Number(rawInterval);
+  const interval = body.chatIntervalSeconds !== undefined ? ` (채팅 평균 ${body.chatIntervalSeconds}초 간격)` : "";
+  if (!confirm(`${label}: ${body.count}명${interval}, ${body.rampSeconds}초 동안 늘리고 ${body.holdSeconds}초 유지할까요?`)) return;
   button.disabled = true;
   setText("action-message", "");
   try {

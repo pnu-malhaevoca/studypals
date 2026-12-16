@@ -13,7 +13,7 @@
 | `GET /admin/api/session` | 관리자 | 아이디 · 환경 · 버튼 활성화 여부 |
 | `GET /admin/api/status` | 관리자 | 버전 · 배포 · 파드 · HPA · 앱 지표 (화면이 5초마다 부른다) |
 | `GET /admin/api/loadtests` | 관리자 | 부하 Job 목록 (최근 순) |
-| `POST /admin/api/loadtests/{surge\|vision}` | 관리자 + 버튼 플래그 | `{"count", "rampSeconds", "holdSeconds"}`로 k6 Job 시작 |
+| `POST /admin/api/loadtests/{surge\|vision\|chat}` | 관리자 + 버튼 플래그 | `{"count", "rampSeconds", "holdSeconds"}`로 k6 Job 시작. 채팅 폭증은 `chatIntervalSeconds`(2~60, 기본 10)도 받고, 다른 부하에 보내면 400 |
 | `GET /admin/api/loadtests/{name}/result` | 관리자 | k6 결과 요약 (Job 파드 로그 끝 80줄) |
 | `DELETE /admin/api/loadtests/{name}` | 관리자 | 부하 멈추기 (플래그가 꺼져 있어도 가능) |
 | `POST /admin/api/actions/restart` | 관리자 + 버튼 플래그 | `{"targets": ["api", "web"]}` 롤링 재시작 (비우면 api · web) |
@@ -32,7 +32,12 @@
 | --- | --- | --- | --- | --- |
 | 접속 폭증 | `students.js` | 가상 학생 가입 → 8명씩 방 입장 → 3초마다 하트비트 (웹과 같은 본문) | 100명, 60초 늘리고 240초 유지 | 700명, 늘리기 300초, 유지 900초 (B2 약 325명의 2배인 M5를 잴 수 있게) |
 | 비전 폭증 | `vision.js` | 학생마다 로그인 쿠키로 320×240 JPEG를 1초마다 `/vision/detect` | 20명, 30초 늘리고 180초 유지 | 60명, 늘리기 300초, 유지 600초 |
+| 채팅 폭증 | `chat.js` | 가상 학생 가입 → 방 입장 → 3초 하트비트 + 채팅 주고받기. 하트비트 응답의 `chatTransport`를 따라 폴링 · 웹소켓으로 동작하고 전달 지연을 잰다 | 40명, 30초 늘리고 180초 유지, 채팅 평균 10초 간격 | 300명, 늘리기 300초, 유지 600초, 채팅 간격 2~60초 |
 
+- **채팅 폭증:** 폴링과 웹소켓을 같은 부하로 비교하려고 만들었다. 어느 방식으로 도는지는 이 버튼이 아니라 아래 [채팅 전송 방식 스위치](#무작위--이벤트-기록--채팅-전송-방식-스위치-59)가 정하고, 부하 중에 바꿔도 가상 학생이 따라간다. 이벤트 기록에는 인원과 채팅 간격이 남는다.
+  - 인원 상한이 접속 폭증보다 낮은 이유: 웹소켓은 연결을 오래 잡는다. 로컬에서 300명(웹소켓)이 k6 메모리 약 200MiB · CPU 약 12%여서 Job 한도는 `1` CPU · `512Mi`로 뒀다.
+  - 채팅 간격이 2초 아래로 안 내려가는 이유: 서버가 방 + 회원 기준 10초에 5건까지만 받아서, 더 빠르면 부하가 아니라 거절(`chat_rate_limited`)만 늘어난다.
+  - 결과 요약의 `chat_delivery_websocket_ms` · `chat_delivery_polling_ms`가 방식별 전달 지연(p95는 두 지표의 `p(95)`), `chat_errors`가 전송 실패다. 지표 이름은 `chat.js` 맨 위 주석에 있다.
 - 스크립트는 `charts/studypals/files/k6/`에 있고 ConfigMap `studyroom-k6-scripts`로 Job에 마운트된다. 이미지는 `team1/k6:2.4.0`(미러링).
 - 대상은 공용 Router를 거치지 않는 `studyroom-web:8080` Service. nginx 경유라 `/vision/` 속도 제한(쿠키당 초당 2회)도 실제와 같다.
 - 부하는 한 번에 하나만 돈다 (서버가 409로 막는다). Job에 `activeDeadlineSeconds`(늘리기 + 유지 + 180초)를 걸어 관리자 대시보드가 죽어도 끝난다. 끝난 Job은 30분 뒤 지워진다.
