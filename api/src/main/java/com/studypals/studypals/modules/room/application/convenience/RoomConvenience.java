@@ -6,6 +6,7 @@ import static com.studypals.studypals.modules.room.exception.RoomExceptionType.N
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.studypals.studypals.global.util.CacheEvictEvent;
 import com.studypals.studypals.global.util.CacheRedisUtil;
+import com.studypals.studypals.modules.room.application.RoomChatBroadcaster;
 import com.studypals.studypals.modules.room.application.RoomPresenceService;
 import com.studypals.studypals.modules.room.application.dto.response.RoomInfoCache;
 import com.studypals.studypals.modules.room.application.dto.response.RoomListCache;
@@ -42,6 +43,7 @@ public class RoomConvenience {
     private final RedisTemplate<String, String> stringRedisTemplate;
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
+    private final RoomChatBroadcaster chatBroadcaster;
 
     public RoomConvenience(
             final RoomRepository roomRepository,
@@ -49,13 +51,15 @@ public class RoomConvenience {
             final CacheRedisUtil cacheRedisUtil,
             @Qualifier("stringRedisTemplate") final RedisTemplate<String, String> stringRedisTemplate,
             final ObjectMapper objectMapper,
-            final ApplicationEventPublisher eventPublisher) {
+            final ApplicationEventPublisher eventPublisher,
+            final RoomChatBroadcaster chatBroadcaster) {
         this.roomRepository = roomRepository;
         this.roomAccessRepository = roomAccessRepository;
         this.cacheRedisUtil = cacheRedisUtil;
         this.stringRedisTemplate = stringRedisTemplate;
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
+        this.chatBroadcaster = chatBroadcaster;
     }
 
     public Room getValidateExistRoom(final Long roomId) {
@@ -99,12 +103,18 @@ public class RoomConvenience {
         stringRedisTemplate.delete(ROOM_ALLOWED_PREFIX + roomId);
     }
 
-    // 방을 지울 때 접속자와 채팅 스트림도 같이 지운다. 커밋 전에 지우면 그사이 다른 접속자의 하트비트가
-    // 캐시된 방 정보로 통과해 키를 다시 만들 수 있고, 방이 사라진 뒤에는 정리할 곳이 없어 남게 된다.
+    // 방을 지울 때 접속자와 채팅 스트림도 같이 지우고, 그 방의 웹소켓 연결도 닫는다. 커밋 전에 지우면 그사이 다른 접속자의
+    // 하트비트가 캐시된 방 정보로 통과해 키를 다시 만들 수 있고, 방이 사라진 뒤에는 정리할 곳이 없어 남게 된다.
+    // 연결은 파드마다 따로 붙어 있어 Pub/Sub으로 모든 파드에 알린다. 키 삭제가 실패해도 알림은 보낸다(finally).
+    // 알림이 실패해도 접속자 키가 지워졌다면 RoomChatSessionRegistry의 30초 점검이 접속자 목록에 없는 연결을 닫는다.
     public void deleteRoomRealtimeData(final Long roomId) {
         final Runnable delete = () -> {
-            stringRedisTemplate.delete(RoomPresenceService.PRESENCE_KEY_PREFIX + roomId);
-            stringRedisTemplate.delete(RoomPresenceService.CHAT_KEY_PREFIX + roomId);
+            try {
+                stringRedisTemplate.delete(RoomPresenceService.PRESENCE_KEY_PREFIX + roomId);
+                stringRedisTemplate.delete(RoomPresenceService.CHAT_KEY_PREFIX + roomId);
+            } finally {
+                chatBroadcaster.publishRoomClosed(roomId);
+            }
         };
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             delete.run();
