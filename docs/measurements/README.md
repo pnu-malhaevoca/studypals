@@ -23,7 +23,7 @@
 | `m5-k6.log`, `m5-timeline.tsv` | M5 피크 응답 | 650명 |
 | `m6-timeline.tsv` | M6 복구 시간 1차 | 잘못된 코드(#84) 머지부터 알림 · 코드 revert(#86) · 복구까지 시각 (KST) |
 | `m6b-timeline.tsv` | M6 복구 시간 2차 (PRD 표에 쓴 값) | 잘못된 이미지 태그(#89) 머지부터 알림 · 태그 revert(#91) · 복구까지 시각 (KST) |
-| `chat-poll-*`, `chat-ws-*`, `chat-switch-*` | 채팅 폴링 vs 웹소켓 (2026-12-16) | 각 `-timeline.tsv`(15초마다 서버 지표), `-k6.log`(k6 결과), `-start.json`(시작 시 api 파드 · HPA · 버전) |
+| `chat-poll-*`, `chat-ws-*`, `chat-switch-*` | 채팅 폴링 vs 웹소켓 (2026-12-17 KST, UTC 12-16 21:10~21:35) | 각 `-timeline.tsv`(15초마다 서버 지표), `-k6.log`(k6 결과), `-start.json`(시작 시 api 파드 · HPA · 버전) |
 | `chat-prom.json` | 채팅 비교의 구간별 서버 지표 | `chat-prom.py`가 Prometheus에서 읽은 카운터 증가분 · 힙 · CPU |
 
 `*-timeline.tsv` 열: 시작부터 초, UTC 시각, api 준비/원하는 수, HPA 현재(최소-최대), HPA CPU %, 서버 하트비트 p95(ms), 5xx 비율(%), (M2만) 배포 진행 여부. 채팅 비교(`chat-*`)는 여기에 전송 방식, 동시 접속자, 웹소켓 연결 수, 비정상 끊김(건/분)이 더해진다. 값이 없으면(Prometheus에 아직 샘플이 없는 시작 구간) `None`이다.

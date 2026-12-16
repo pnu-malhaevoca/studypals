@@ -60,7 +60,7 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 환경 | `team1-dev` (web 2, api HPA 2~8, 이미지 `1a74861`), 2026-12-16 |
+| 환경 | `team1-dev` (web 2, api HPA 2~8, 이미지 `1a74861`), 2026-12-17 06:10~06:35 KST (아래 시각은 UTC) |
 | api 시작 상태 | 세 실행 모두 api 2파드, HPA CPU 1~2%, 부하 Job 없음 (`after/chat-*-start.json`) |
 | 부하 | [채팅 폭증] 200명(방 25개, 방마다 8명), 60초 늘리고 180초 유지, 채팅 평균 10초 간격 (`chat.js` 기본 반복 0.5~1.5배 무작위) |
 | 실행 | 폴링 · 웹소켓 · 전환(폴링 → 웹소켓 → 폴링) 각 1회. 실행 사이에 api가 2파드로 돌아온 것을 확인한 뒤 시작했다 |
@@ -82,7 +82,7 @@ bash docs/measurements/scripts/chat-run.sh chat-switch switch    200 60 180 10
 
 # 서버 지표(구간별 카운터 증가분 · 힙 · CPU)는 Prometheus에서 읽는다
 oc -n team1 port-forward svc/studypals-prometheus 19090:9090 &
-python3 docs/measurements/scripts/chat-prom.py --date 2026-12-16 chat-poll chat-ws chat-switch > docs/measurements/after/chat-prom.json
+python3 docs/measurements/scripts/chat-prom.py --date 2026-12-16 chat-poll chat-ws chat-switch   # --date는 UTC 날짜(KST로는 12-17 새벽) > docs/measurements/after/chat-prom.json
 ```
 
 `chat-run.sh`는 관리자 API로 전송 방식을 정하고 [채팅 폭증]을 시작해, 15초마다 서버 지표를 `*-timeline.tsv`에 남기고, 끝나면 k6 결과를 `*-k6.log`로 저장한 뒤 전송 방식을 시작할 때 값으로 되돌린다. `switch` 모드는 부하가 늘기 시작한 시점부터 유지 시간의 1/3 지점(120초)에 웹소켓으로, 2/3 지점(180초)에 폴링으로 바꾼다.
