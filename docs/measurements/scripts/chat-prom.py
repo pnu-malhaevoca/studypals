@@ -81,7 +81,7 @@ def summarize(tag, date):
     span = int(t1 - t0) + STEP  # 끝 시각까지 + 마지막 확인 간격
     at = t1 + STEP
     rng = f"{span}s"
-    out = {"tag": tag, "startUtc": datetime.datetime.fromtimestamp(t0, datetime.UTC).isoformat(), "seconds": int(t1 - t0)}
+    out = {"tag": tag, "startUtc": datetime.datetime.fromtimestamp(t0, datetime.timezone.utc).isoformat(), "seconds": int(t1 - t0)}
     # 카운터 증가분 (구간 전체)
     out["wsBytes"] = {
         d: scalar(f'sum(increase(studypals_room_chat_ws_bytes_total{{{API},direction="{d}"}}[{rng}]))', at)

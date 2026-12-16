@@ -18,18 +18,19 @@ NS="${K8S_NAMESPACE:-team1-dev}"
 POLL="${POLL_SECONDS:-15}"
 PY=$(command -v python || command -v python3)
 [ -n "$PY" ] || { echo "python이 필요함 (python 또는 python3)"; exit 1; }
-J="$D/cj-$TAG.txt"; OUT="$D/$TAG-timeline.tsv"; ENVTXT="$D/$TAG-start.json"
+J=$(mktemp); OUT="$D/$TAG-timeline.tsv"; ENVTXT="$D/$TAG-start.json"   # 세션 쿠키는 추적되는 OUT_DIR이 아니라 임시 파일에 둔다 (비정상 종료로 남아도 커밋되지 않게)
 NAME=""; FINISHED=0; INITIAL=""
 
 U=$(oc -n "$NS" get secret studyroom-admin-secret -o jsonpath='{.data.ADMIN_USERNAME}' | base64 -d)
 P=$(oc -n "$NS" get secret studyroom-admin-secret -o jsonpath='{.data.ADMIN_PASSWORD}' | base64 -d)
 # 계정은 인자가 아니라 환경변수로 넘긴다 (인자는 ps에 보인다)
 LOGIN=$(U="$U" P="$P" "$PY" -c "import json,os;print(json.dumps({'username':os.environ['U'],'password':os.environ['P']}))" \
-  | curl -s -c "$J" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$H/admin/api/login")
+  | curl -s --connect-timeout 10 --max-time 30 -c "$J" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$H/admin/api/login")
 unset U P
 [ "$LOGIN" = 200 ] || { echo "관리자 로그인 실패 (HTTP $LOGIN). ADMIN_URL과 계정을 확인"; rm -f "$J"; exit 1; }
 
-api() { curl -s -b "$J" -H 'Content-Type: application/json' "$@"; }
+# 시간 제한이 없으면 관리자 응답이 멈출 때 스크립트도 멈춰 부하 · 전송 방식을 되돌리지 못한다
+api() { curl -s --connect-timeout 10 --max-time 30 -b "$J" -H 'Content-Type: application/json' "$@"; }
 json() { "$PY" -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 set_transport() { api -X PUT -d "{\"transport\":\"$1\"}" "$H/admin/api/chat-transport" | json "d.get('transport') or d"; }
 # 바꾼 뒤 응답이 요청한 값이어야 한다. 아니면(403 · 502 등) 그 방식으로 측정한 것처럼 기록되지 않게 멈춘다.
