@@ -388,7 +388,7 @@ flowchart LR
 2. main에 머지하면 Tekton 파이프라인이 `web` · `api` · `vision` · `admin` 이미지를 빌드해 커밋 SHA 태그로 내부 레지스트리에 푸시한다.
 3. 파이프라인이 `values-dev.yaml`의 이미지 태그를 새 SHA로 바꿔 커밋한다. (CI 구축 전에는 BuildConfig로 빌드한 뒤 이 커밋을 사람이 한다.)
 4. ArgoCD가 변경을 감지해 dev를 동기화한다. 롤링 업데이트(`maxUnavailable: 0`)는 새 파드가 Ready가 된 뒤 옛 파드를 내린다.
-5. dev 스모크 테스트(`/api/healthz`, `/api/version`)를 통과하면 `values-prod.yaml` 태그를 승격하고 prod가 동기화된다. Sprint 2에는 승격 PR을 사람이 머지하고, Sprint 3에 자동화한다.
+5. dev 스모크 테스트(`/api/healthz`, `/api/version`)를 통과하면 `values-prod.yaml` 태그를 승격하고 prod가 동기화된다. Sprint 2에는 승격 PR을 사람이 만들어 머지했고, Sprint 3부터는 파이프라인이 승격 PR을 열고 사람이 approve해 머지한다 (2026-12-17 결정, 강사님 답변: 자동 승격 방식은 자유).
 6. 롤백은 태그 커밋을 `git revert`하는 것이다. ArgoCD가 이전 버전으로 되돌린다. (PostgreSQL Flyway 마이그레이션은 트랜잭션 롤백이 지원돼 실패 시 스키마가 반쯤 남지 않는다.)
 
 ### 7.3 앱 · 인프라 변경 현황
@@ -492,7 +492,7 @@ flowchart LR
 | S3-5 | 구조화된 로그 | **진행** | `api` · `vision` JSON 한 줄 로그 적용 완료. LokiStack에서 5xx와 느린 요청 필터 | 08 | 3 |
 | S3-6 | 나머지 버튼 | **완료** (#58 · #59, 12/9) | [배포] · [방 죽이기] · [무작위] 동작, 이벤트 기록 | 대시보드 | 3 |
 | S3-7 | `vision` 컨테이너 · HPA · 버튼 | **진행** | `vision` 서비스 및 HPA(1~4) 완료. [비전 폭증] 버튼 연동 및 부하 시연 | 01 · 12 | 3 |
-| S3-8 | prod 자동 승격 · 롤백 | 진행 중 (수동 승격 #23 · revert 롤백 #21 확인, 에러 버전 태그 롤백 #91로 알림부터 2분 4초 복구 확인, 자동 승격 남음) | dev 스모크 테스트 통과 시 prod 반영(M1 10분 이내), revert로 3분 안에 복구(M6) | 06 | 3 |
+| S3-8 | prod 자동 승격 · 롤백 | 진행 중 (수동 승격 #23 · revert 롤백 #21 확인, 에러 버전 태그 롤백 #91로 알림부터 2분 4초 복구 확인. 2026-12-17 dev 스모크 테스트 통과 시 승격 PR 자동 생성 추가, 실제 실행 확인 남음) | dev 스모크 테스트 통과 시 prod 반영(M1 10분 이내), revert로 3분 안에 복구(M6) | 06 | 3 |
 | S3-9 | After 측정 · Showcase | 진행 중 (M1~M6 측정 · Before / After 표 완료 [MEASUREMENTS.md](MEASUREMENTS.md), 발표 자료 · 리허설 남음) | B1~B4와 같은 시나리오로 M1~M6 측정, Before / After 표 작성 | 측정 | 3 |
 | P3 | 여유가 있을 때 | — | `NetworkPolicy`, PostgreSQL·Redis 백업 CronJob, 졸음(`DROWSY`) 판정, WebRTC P2P 캠, 정적 파일 해시 캐시 | 10 · 11 | — |
 
@@ -549,7 +549,7 @@ flowchart LR
 | 팀명 · PO · 진행자 | 일부 확정 | 팀명: 말해보카 / PO · 진행자 기입 필요 | — |
 | CD 방식 | **확정** | ArgoCD(OpenShift GitOps) 기반 GitOps | 과제 필수 요건 (2026-11-30 공지) |
 | CI 도구 · 레지스트리 | **확정** | Tekton(OpenShift Pipelines) + 내부 레지스트리 | 공지로 ROSA에서 OpenShift Pipelines를 쓸 수 있음이 확인됨. 클러스터 안에서 빌드하므로 arm64 맥 → amd64 노드 문제와 외부 레지스트리 시크릿이 없다. S2-1(2026-11-30)에서 Pipelines 1.24.4, `Pipeline` · `PipelineRun` · Pipelines as Code 권한, 공용 `buildah` Task 확인. 내부 레지스트리는 외부 주소가 없어 클러스터 밖 CI로는 이미지를 올릴 수 없다. 고른 이유는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 6장 |
-| prod 반영 방식 | 결정 중 | Sprint 2는 승격 PR, Sprint 3에 스모크 테스트 통과 시 자동 | Sprint 3 시작 |
+| prod 반영 방식 | **결정** (2026-12-17) | dev 스모크 테스트 통과 시 파이프라인이 승격 PR을 열고, 사람이 approve해 머지한다. 스모크 테스트는 기능 버그를 못 거르므로 prod 반영 전에 사람이 본다 | Sprint 3 |
 | dev · prod 분리 방식 | **확정** | 별도 프로젝트 `team1-dev` · `team1-prod`. `team1`은 이미지 빌드 · CI용 | 2026-11-30 조교가 구성 (`managed-by` 라벨, 그룹 `team1` 권한). Argo CD AppProject `team1-dev` · `team1-prod` 추가. 두 방식 비교는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 5장 |
 | 모니터링 수집 경로 | **확정** (2026-12-02, #38) | **Cluster Observability Operator `MonitoringStack`** (`team1`) / 팀 네임스페이스에 Prometheus 직접 설치 | `team1`에 띄워 dev · prod를 수집. 저장소는 컨테이너 안(Prometheus `emptyDir`, Grafana 내장 SQLite). 플랫폼 메트릭은 Grafana가 클러스터 모니터링 `thanos-querier`에서 읽는다 |
 | P3 확장 (졸음 · WebRTC) | 보류 | Sprint 3 핵심(M1~M6) 완료 후 여유가 있으면 진행 | Sprint 3 중간 |
