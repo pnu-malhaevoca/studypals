@@ -1,9 +1,17 @@
+# 1단계: 정적 파일 이름에 내용 해시를 붙인다 (build/hash_assets.py 설명 참고).
+# 아래 nginx 이미지에 python3가 있어서 같은 이미지를 쓴다. 이미지를 하나 더 받지 않아도 된다.
+FROM registry.access.redhat.com/ubi9/nginx-124 AS assets
+
+COPY build/hash_assets.py /tmp/build/
+COPY *.html *.css *.js /tmp/src/
+RUN python3 /tmp/build/hash_assets.py /tmp/src /tmp/dist
+
 FROM registry.access.redhat.com/ubi9/nginx-124
 
 COPY nginx/limit-zone.conf /opt/app-root/etc/nginx.d/limit-zone.conf
 COPY nginx/upstream.conf /opt/app-root/etc/nginx.d/upstream.conf
 COPY nginx/api-proxy.conf /opt/app-root/etc/nginx.default.d/api-proxy.conf
-COPY *.html *.css *.js /opt/app-root/src/
+COPY --from=assets /tmp/dist/ /opt/app-root/src/
 
 EXPOSE 8080
 
