@@ -34,7 +34,7 @@ flowchart LR
 |---|---|---|
 | `monitoringstack.yaml` | MonitoringStack `studypals` | Prometheus 1개 · Alertmanager 1개, 15초 수집, `monitoring.studypals/stack: studypals` 라벨이 붙은 ServiceMonitor · PrometheusRule만 읽는다 |
 | `prometheus-rbac.yaml` | Role · RoleBinding (`team1-dev` · `team1-prod`) | Prometheus가 두 네임스페이스의 Service · Endpoints · Pod를 읽는 권한 (읽기 전용) |
-| `servicemonitors.yaml` | ServiceMonitor `studyroom-api` · `studyroom-vision` | `team1`에 두고 `namespaceSelector`로 dev · prod를 고른다. 시계열의 `namespace` 라벨로 환경을 구분한다 |
+| `servicemonitors.yaml` | ServiceMonitor `studyroom-api` · `studyroom-vision` | `team1`에 두고 `namespaceSelector`로 dev · prod를 고른다. 시계열의 `namespace` 라벨로 환경을 구분한다. 수집 대상을 더하면 차트 NetworkPolicy에서도 그 포트를 Prometheus에 연다 (#98, 차트 테스트가 확인) |
 | `prometheusrule.yaml` | PrometheusRule `studypals-alerts` | `StudypalsApiHigh5xxRate`: api 5xx 비율 1% 초과가 30초 이어지면 알림 (M6) |
 | `alertmanager-email.yaml.example` | AlertmanagerConfig `studypals-email` | 알림 메일 설정 예시. 실제 주소를 채운 복사본은 커밋하지 않는다 |
 | `grafana-platform-rbac.yaml` | ServiceAccount · 토큰 Secret · RoleBinding(`view` · 로그 읽기) | Grafana가 플랫폼 메트릭과 앱 로그를 읽는 전용 계정. dev · prod 읽기 전용 (`view`, `cluster-logging-application-view`) |

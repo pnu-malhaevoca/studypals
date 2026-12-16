@@ -34,6 +34,17 @@ Empty when the Secret is managed by hand. */ -}}
 {{- end -}}
 {{- end -}}
 
+{{- /* NetworkPolicy peer: Prometheus of the team1 MonitoringStack that scrapes api and vision (k8s/monitoring). */ -}}
+{{- define "studypals.prometheusPeer" -}}
+{{- $prometheus := .Values.networkPolicy.prometheus | default dict -}}
+- namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: {{ required "networkPolicy.prometheus.namespace is required" $prometheus.namespace | quote }}
+  podSelector:
+    matchLabels:
+      {{- required "networkPolicy.prometheus.podLabels is required" $prometheus.podLabels | toYaml | nindent 6 }}
+{{- end -}}
+
 {{- define "studypals.apiGitSha" -}}
 {{- if and (ne .Values.api.gitSha nil) (not (kindIs "string" .Values.api.gitSha)) -}}
 {{- fail "api.gitSha must be a quoted string; use --set-string for CLI overrides" -}}
