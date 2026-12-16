@@ -1,0 +1,149 @@
+[
+  {
+    "tag": "chat-poll",
+    "startUtc": "2026-12-16T21:10:41+00:00",
+    "seconds": 249,
+    "wsBytes": {
+      "in": 0.0,
+      "out": 0.0
+    },
+    "wsMessages": {
+      "in": 0.0,
+      "out": 0.0
+    },
+    "delivered": {
+      "http": 33700.52354495673,
+      "websocket": 0.0
+    },
+    "chatSent": 4225.599686846215,
+    "httpRequests": {
+      "/api/rooms/{rid}/heartbeat": 14189.7331186225,
+      "/api/rooms/{rid}/chat": 4126.2646889829675,
+      "/api/ws/chat": 0.0
+    },
+    "heartbeatP95Ms": 26.2,
+    "chatPostP95Ms": 9.1,
+    "handshakeRejected": {},
+    "wsClosed": {},
+    "heapMaxPodMiB": {
+      "max": 83.1,
+      "mean": 77.0
+    },
+    "cpuCoresTotal": {
+      "max": 1.73,
+      "mean": 1.11
+    },
+    "cpuCoresPerPod": {
+      "max": 0.288,
+      "mean": 0.155
+    },
+    "threadsMaxPod": {
+      "max": 35.0,
+      "mean": 35.0
+    },
+    "apiPods": {
+      "start": 2.0,
+      "max": 8.0
+    }
+  },
+  {
+    "tag": "chat-ws",
+    "startUtc": "2026-12-16T21:20:50+00:00",
+    "seconds": 249,
+    "wsBytes": {
+      "in": 330225.55340735294,
+      "out": 5909803.269567156
+    },
+    "wsMessages": {
+      "in": 5926.663889215686,
+      "out": 40356.92981960784
+    },
+    "delivered": {
+      "http": 0.0,
+      "websocket": 34285.03651862745
+    },
+    "chatSent": 4277.961590686275,
+    "httpRequests": {
+      "/api/rooms/{rid}/heartbeat": 15075.328185509368,
+      "/api/rooms/{rid}/chat": 0.0,
+      "/api/ws/chat": 188.2294117647059
+    },
+    "heartbeatP95Ms": 27.8,
+    "chatPostP95Ms": null,
+    "handshakeRejected": {},
+    "wsClosed": {
+      "normal": 213.9823529411765
+    },
+    "heapMaxPodMiB": {
+      "max": 77.0,
+      "mean": 73.4
+    },
+    "cpuCoresTotal": {
+      "max": 0.97,
+      "mean": 0.78
+    },
+    "cpuCoresPerPod": {
+      "max": 0.228,
+      "mean": 0.167
+    },
+    "threadsMaxPod": {
+      "max": 37.0,
+      "mean": 36.0
+    },
+    "apiPods": {
+      "start": 2.0,
+      "max": 7.0
+    }
+  },
+  {
+    "tag": "chat-switch",
+    "startUtc": "2026-12-16T21:30:51+00:00",
+    "seconds": 262,
+    "wsBytes": {
+      "in": 97066.75656061337,
+      "out": 1794908.2992317043
+    },
+    "wsMessages": {
+      "in": 1770.1089573453996,
+      "out": 12146.41964644545
+    },
+    "delivered": {
+      "http": 23413.202596269482,
+      "websocket": 10431.782660573152
+    },
+    "chatSent": 4231.015508506787,
+    "httpRequests": {
+      "/api/rooms/{rid}/heartbeat": 14143.896067964713,
+      "/api/rooms/{rid}/chat": 2902.925975958491,
+      "/api/ws/chat": 58.80928278867102
+    },
+    "heartbeatP95Ms": 21.4,
+    "chatPostP95Ms": 7.2,
+    "handshakeRejected": {
+      "disabled": 11.762196078431373
+    },
+    "wsClosed": {
+      "normal": 210.09871180492712
+    },
+    "heapMaxPodMiB": {
+      "max": 83.3,
+      "mean": 79.1
+    },
+    "cpuCoresTotal": {
+      "max": 1.35,
+      "mean": 0.99
+    },
+    "cpuCoresPerPod": {
+      "max": 0.253,
+      "mean": 0.189
+    },
+    "threadsMaxPod": {
+      "max": 36.0,
+      "mean": 35.0
+    },
+    "apiPods": {
+      "start": 2.0,
+      "max": 6.0
+    }
+  }
+]

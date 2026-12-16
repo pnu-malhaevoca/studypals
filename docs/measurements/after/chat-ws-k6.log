@@ -1,0 +1,45 @@
+time="2026-12-16T21:20:52Z" level=info msg="가상 학생 200명, 방 25개, 늘리기 60초, 유지 180초, 채팅 평균 10초 간격, 대상 http://studyroom-web:8080" source=console
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 14080   58.545504/s
+    checks_succeeded...: 100.00% 14080 out of 14080
+    checks_failed......: 0.00%   0 out of 14080
+
+    ✓ 하트비트 200
+
+    CUSTOM
+    chat_delivery_websocket_ms.....: avg=4.27ms  p(50)=3ms     p(95)=6ms    max=126ms   
+    chat_errors....................: 0      0/s
+    chat_rate_limited..............: 0      0/s
+    chat_sent......................: 4130   17.172793/s
+    heartbeat_gap_ms...............: avg=3s      p(50)=3s      p(95)=3.01s  max=3.6s    
+    heartbeat_gap_over_15s.........: 0      0/s
+
+    HTTP
+    http_req_duration..............: avg=19.66ms p(50)=14.48ms p(95)=41ms   max=616.98ms
+      { expected_response:true }...: avg=19.66ms p(50)=14.48ms p(95)=41ms   max=616.98ms
+    http_req_failed................: 0.00%  0 out of 14306
+    http_reqs......................: 14306  59.485226/s
+
+    EXECUTION
+    iteration_duration.............: avg=3m29s   p(50)=3m29s   p(95)=3m56s  max=3m59s   
+    iterations.....................: 200    0.831612/s
+    vus............................: 200    min=1          max=200
+    vus_max........................: 200    min=200        max=200
+
+    NETWORK
+    data_received..................: 34 MB  140 kB/s
+    data_sent......................: 6.8 MB 28 kB/s
+
+    WEBSOCKET
+    ws_connecting..................: avg=4.36ms  p(50)=3.93ms  p(95)=6.99ms max=20.74ms 
+    ws_msgs_received...............: 38944  161.931541/s
+    ws_msgs_sent...................: 5912   24.582459/s
+    ws_session_duration............: avg=3m29s   p(50)=3m29s   p(95)=3m56s  max=3m59s   
+    ws_sessions....................: 200    0.831612/s
+    ws_unexpected_close............: 0      0/s
+
+
+
