@@ -365,6 +365,10 @@
 - [ ] **Feature Flag (OpenFeature + flagd, `M2`):** 채팅 폴링/웹소켓 서버 스위치(2.3)처럼 배포와 기능 공개를 분리하는 방식을 일반화한다. flagd를 네임스페이스에 띄우고 플래그는 ConfigMap으로 관리한다
 - [ ] **의존성 자동 업데이트 (Renovate 또는 Dependabot):** Gradle · pip · 베이스 이미지 업데이트 PR을 자동으로 만든다
   - `pr-rules.yml`의 브랜치 이름 · PR 제목 규칙(`Feature/#...`)에 걸리므로 봇 브랜치(`renovate/*` · `dependabot/*`) 예외를 추가해야 한다
+- [ ] **대시보드 GitOps (Argo CD Application, `team1`):** Grafana 대시보드(`k8s/monitoring/dashboards`)도 머지하면 Argo CD가 적용하게 한다. 지금은 `oc -n team1 apply -k`로 직접 적용해서, 머지 전 내용이 먼저 올라가거나 머지 뒤 적용을 잊으면 클러스터와 저장소가 어긋난다
+  - AppProject `team1`(대상 `team1`만, 클러스터 범위 리소스 제외)로 Application을 만든다. dev · prod 앱처럼 Argo CD UI에서 만들고 매니페스트는 `argocd/`에 둔다. 팀 계정으로 만들 수 있는지, 동기화되는지는 아직 확인하지 않았다 (1.1)
+  - 대시보드 ConfigMap 하나로 시작한다. Prometheus · Grafana가 dev · prod를 읽는 Role · RoleBinding은 다른 네임스페이스에 있어 `team1` 프로젝트로 배포할 수 없고, Secret(`studypals-grafana-admin` 등)은 손으로 관리한다 ([SECRETS.md](SECRETS.md))
+  - 옮길 때 첫 동기화에서 기존 ConfigMap을 Argo CD가 그대로 넘겨받는지 확인하고, `k8s/monitoring/README.md`의 적용 절차를 고친다
 
 ### 7.2 클러스터 설치가 필요한 후보 — 강사님께 요청
 
