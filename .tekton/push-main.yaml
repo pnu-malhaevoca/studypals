@@ -1,5 +1,6 @@
-# main 머지 파이프라인 (S2-5): main에 앱 코드가 머지되면 이미지를 커밋 SHA 태그로 빌드 · push하고,
+# main 머지 파이프라인 (S2-5 · S3-8): main에 앱 코드가 머지되면 이미지를 커밋 SHA 태그로 빌드 · push하고,
 # values-dev.yaml 태그를 바꾸는 deploy 커밋을 main에 바로 올린다. Argo CD가 그 커밋을 보고 dev에 반영한다.
+# dev 스모크 테스트를 통과하면 prod 승격 PR(Release/prod-<태그>)을 연다. prod는 그 PR을 사람이 머지해야 바뀐다.
 # 연결 방법 · 직접 실행은 .tekton/README.md 참고.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
@@ -36,6 +37,13 @@ spec:
     - name: deploy-key
       secret:
         secretName: studypals-deploy-key
+    # prod 승격 PR을 여는 GitHub 토큰. PaC가 쓰는 토큰(Pull requests 쓰기)이고, webhook secret은 넣지 않는다.
+    - name: github-token
+      secret:
+        secretName: studypals-pac
+        items:
+          - key: provider.token
+            path: token
   pipelineSpec:
     params:
       - name: repo_url
@@ -43,6 +51,7 @@ spec:
     workspaces:
       - name: source
       - name: deploy-key
+      - name: github-token
     tasks:
       - name: fetch-repository
         taskRef:
@@ -272,3 +281,239 @@ spec:
                   sleep 5
                 done
                 exit 1
+
+      # dev 스모크 테스트 (S3-8): deploy 커밋을 Argo CD가 반영해 dev api가 새 태그로 응답하는지 클러스터 안에서 확인한다.
+      # /api/version은 Route에서 막혀 있어 Service로 부른다. NetworkPolicy가 team1의 Tekton 파드 → api:8080을 연다 (#98).
+      # pipeline SA는 team1-dev의 Deployment를 읽을 수 없어서 롤아웃 상태 대신 응답을 본다.
+      # 30번 연속(1초 간격) 새 태그가 나오면 옛 파드가 빠진 것으로 본다. 롤링 중에는 옛 파드도 요청을 받아 연속이 끊긴다.
+      - name: smoke-test-dev
+        runAfter: ["update-dev-values"]
+        params:
+          - name: tag
+            value: $(tasks.version.results.tag)
+        taskSpec:
+          params:
+            - name: tag
+          results:
+            - name: summary
+          steps:
+            - name: check-api
+              image: registry.access.redhat.com/ubi9/python-312
+              computeResources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+              env:
+                - name: TAG
+                  value: $(params.tag)
+                - name: API_URL
+                  value: http://studyroom-api.team1-dev.svc:8080
+                - name: SUMMARY_PATH
+                  value: $(results.summary.path)
+              script: |
+                #!/usr/bin/env python3
+                import datetime, json, os, time, urllib.error, urllib.request
+
+                tag, base = os.environ["TAG"], os.environ["API_URL"]
+                deadline = time.monotonic() + 15 * 60
+                needed = 30
+
+                def get(path):
+                    try:
+                        with urllib.request.urlopen(base + path, timeout=5) as response:
+                            return response.status, response.read().decode()
+                    except urllib.error.HTTPError as error:
+                        return error.code, error.read().decode(errors="replace")
+                    except OSError as error:
+                        return None, repr(error)
+
+                streak, last = 0, ""
+                while streak < needed:
+                    if time.monotonic() > deadline:
+                        raise SystemExit(f"15분 안에 dev api가 {tag}로 바뀌지 않았습니다. 마지막 응답: {last}")
+                    status, body = get("/api/version")
+                    last = f"{status} {body.strip()[:200]}"
+                    try:
+                        version = json.loads(body) if status == 200 else {}
+                    except ValueError:
+                        version = {}
+                    if version.get("appVersion") == tag and version.get("gitSha") == tag:
+                        streak += 1
+                    else:
+                        if streak:
+                            print(f"연속 {streak}번 뒤 다른 응답: {last}")
+                        streak = 0
+                    time.sleep(1)
+                print(f"/api/version {needed}번 연속 {tag}")
+
+                status, body = get("/api/healthz")
+                if status != 200:
+                    raise SystemExit(f"/api/healthz 실패: {status} {body.strip()[:200]}")
+                checked_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
+                summary = f"`/api/version` {needed}번 연속 `{tag}`, `/api/healthz` 200 ({checked_at})"
+                print(summary)
+                with open(os.environ["SUMMARY_PATH"], "w", encoding="utf-8") as result:
+                    result.write(summary)
+
+      # prod 승격 PR (S3-8): dev 스모크 테스트를 통과한 태그로 Release/prod-<태그> PR을 연다. 머지는 사람이 approve한 뒤에 한다.
+      # 이 파이프라인이 연 이전 승격 PR(본문 표시로 구분)은 "대체됨"으로 닫고 브랜치를 지운다. 사람이 연 PR은 건드리지 않는다.
+      # 옛 PR이 남아 있다가 나중에 머지되면 prod가 이전 버전으로 내려가기 때문이다.
+      - name: open-prod-pr
+        runAfter: ["smoke-test-dev"]
+        params:
+          - name: tag
+            value: $(tasks.version.results.tag)
+          - name: revision
+            value: $(params.revision)
+          - name: smoke
+            value: $(tasks.smoke-test-dev.results.summary)
+        workspaces:
+          - name: deploy-key
+            workspace: deploy-key
+          - name: github-token
+            workspace: github-token
+        taskSpec:
+          params:
+            - name: tag
+            - name: revision
+            - name: smoke
+          workspaces:
+            - name: deploy-key
+              readOnly: true
+            - name: github-token
+              readOnly: true
+          steps:
+            - name: push-and-open
+              image: registry.access.redhat.com/ubi9/python-312
+              computeResources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              env:
+                - name: TAG
+                  value: $(params.tag)
+                - name: REVISION
+                  value: $(params.revision)
+                - name: SMOKE
+                  value: $(params.smoke)
+                - name: KEY_DIR
+                  value: $(workspaces.deploy-key.path)
+                - name: TOKEN_FILE
+                  value: $(workspaces.github-token.path)/token
+              script: |
+                #!/usr/bin/env bash
+                set -euo pipefail
+                REPO=git@github.com:pnu-malhaevoca/studypals.git
+                VALUES=charts/studypals/values-prod.yaml
+                BRANCH="Release/prod-$TAG"
+
+                # ssh 준비는 update-dev-values와 같다 (임의 UID용 nss_wrapper, 키 권한 600).
+                export HOME=/tmp/ci-home
+                mkdir -p "$HOME/.ssh"
+                cp /etc/passwd /tmp/passwd
+                echo "studypals-ci:x:$(id -u):0:studypals-ci:$HOME:/bin/bash" >> /tmp/passwd
+                export LD_PRELOAD=libnss_wrapper.so NSS_WRAPPER_PASSWD=/tmp/passwd NSS_WRAPPER_GROUP=/etc/group
+                install -m 600 "$KEY_DIR/id_ed25519" "$HOME/.ssh/id_ed25519"
+                install -m 644 "$KEY_DIR/known_hosts" "$HOME/.ssh/known_hosts"
+                export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes"
+                git config --global user.name studypals-ci
+                git config --global user.email ci@studypals.invalid
+
+                git clone --quiet --depth 1 --branch main "$REPO" /tmp/repo
+                cd /tmp/repo
+                # 지금 prod 태그 (web · api · vision이 같은 태그라는 전제, 첫 번째 것을 쓴다)
+                OLD_TAG=$(sed -n -E 's/^    tag: "([^"]*)"$/\1/p' "$VALUES" | head -n 1)
+                export OLD_TAG BRANCH
+                sed -i -E "s/^(    tag: )\"[^\"]*\"$/\1\"$TAG\"/" "$VALUES"
+                sed -i -E "s/(verified in dev from source commit )[0-9a-f]+/\1$TAG/" "$VALUES"
+                count=$(grep -c "^    tag: \"$TAG\"$" "$VALUES" || true)
+                if [ "$count" -lt 3 ]; then
+                  echo "$VALUES에서 web · api · vision 이미지 태그를 찾지 못했습니다 (${count}개)"
+                  git diff
+                  exit 1
+                fi
+
+                if git diff --quiet; then
+                  echo "prod는 이미 $TAG 입니다. 새 승격 PR 없음"
+                  export PR_MODE=none
+                elif git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+                  # 같은 태그로 다시 돌린 경우: 브랜치는 그대로 두고 PR만 찾거나 연다
+                  echo "$BRANCH 브랜치가 이미 있습니다"
+                  export PR_MODE=open
+                else
+                  git diff
+                  printf 'deploy : prod 이미지 태그 %s\n\nSource-Commit: %s\n' "$TAG" "$REVISION" > /tmp/commit-msg
+                  git checkout --quiet -b "$BRANCH"
+                  git commit --quiet -a -F /tmp/commit-msg
+                  git push --quiet origin "HEAD:refs/heads/$BRANCH"
+                  echo "$BRANCH push: $(git rev-parse --short HEAD)"
+                  export PR_MODE=open
+                fi
+
+                # GitHub API: 승격 PR을 열고(또는 찾고), 이전 자동 승격 PR을 닫는다. 지울 브랜치 이름을 파일로 남긴다.
+                python3 - <<'PY'
+                import json, os, urllib.request
+
+                API = "https://api.github.com/repos/pnu-malhaevoca/studypals"
+                MARK = "<!-- studypals-auto-promote -->"
+                tag, old, branch, mode = os.environ["TAG"], os.environ["OLD_TAG"], os.environ["BRANCH"], os.environ["PR_MODE"]
+                token = open(os.environ["TOKEN_FILE"], encoding="utf-8").read().strip()
+
+                def call(method, path, body=None):
+                    request = urllib.request.Request(
+                        API + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                                 "X-GitHub-Api-Version": "2022-11-28"})
+                    with urllib.request.urlopen(request, timeout=30) as response:
+                        return json.load(response)
+
+                opened = [pr for pr in call("GET", "/pulls?state=open&base=main&per_page=100")
+                          if pr["head"]["ref"].startswith("Release/prod-") and MARK in (pr["body"] or "")]
+                current = None
+                if mode == "open":
+                    current = next((pr for pr in opened if pr["head"]["ref"] == branch), None)
+                    if current is None:
+                        body = "\n".join([
+                            MARK,
+                            "## 🔥 연관된 이슈",
+                            "",
+                            "없음 (main 머지 파이프라인이 연 prod 승격 PR, `S3-8`)",
+                            "",
+                            "## 📜 작업 내용",
+                            "",
+                            f"dev 스모크 테스트를 통과한 이미지 태그 `{tag}`를 prod(`values-prod.yaml`)에 올립니다.",
+                            "",
+                            f"- prod: `{old}` → `{tag}` ([바뀐 커밋](https://github.com/pnu-malhaevoca/studypals/compare/{old}...{tag}))",
+                            f"- 원본 커밋: {os.environ['REVISION']}",
+                            f"- dev 스모크 테스트: {os.environ['SMOKE']}",
+                            "",
+                            "## 💬 리뷰 요구사항",
+                            "",
+                            "- dev 화면과 Grafana에서 이 버전이 괜찮은지 본 뒤 approve해 주세요. 머지하면 Argo CD가 prod에 바로 반영합니다.",
+                            "- 이 PR이 열린 채로 앱 코드가 또 머지되면, 새 승격 PR이 열리고 이 PR은 닫힙니다.",
+                        ])
+                        current = call("POST", "/pulls", {"title": branch.replace("-", " ").replace("_", " "),
+                                                          "head": branch, "base": "main", "body": body})
+                        print(f"승격 PR 열림: #{current['number']} {current['html_url']}")
+                    else:
+                        print(f"승격 PR이 이미 열려 있음: #{current['number']}")
+
+                stale = []
+                for pr in opened:
+                    if current is not None and pr["number"] == current["number"]:
+                        continue
+                    note = f"> #{current['number']}(`{tag}`)으로 대체되어 닫았습니다." if current else f"> prod가 이미 `{tag}` 버전이라 닫았습니다."
+                    call("PATCH", f"/pulls/{pr['number']}", {"state": "closed", "body": note + "\n\n" + (pr["body"] or "")})
+                    stale.append(pr["head"]["ref"])
+                    print(f"이전 승격 PR 닫음: #{pr['number']} ({pr['head']['ref']})")
+                with open("/tmp/stale-branches", "w", encoding="utf-8") as out:
+                    out.write("".join(name + "\n" for name in stale))
+                PY
+
+                while read -r stale; do
+                  [ -n "$stale" ] && git push --quiet origin --delete "$stale" && echo "브랜치 지움: $stale"
+                done < /tmp/stale-branches

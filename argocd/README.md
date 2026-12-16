@@ -22,7 +22,7 @@ AppProject 규칙 (Argo CD UI → Settings → Projects, 2026-12-01 확인):
 | `studypals-prod` | 자동 (`prune` · `selfHeal`) | `85f3b7e` (#23) |
 
 - `team1-dev`는 기존 Helm 리소스를 그대로 인수했고 Helm 릴리스 기록 Secret은 삭제했다.
-- dev 태그는 이제 Tekton main 머지 파이프라인이 `deploy` 커밋으로 바꾼다 ([.tekton/README.md](../.tekton/README.md) 6장). prod는 지금처럼 `Release/prod-<SHA>` PR로 올린다.
+- dev 태그는 이제 Tekton main 머지 파이프라인이 `deploy` 커밋으로 바꾼다 ([.tekton/README.md](../.tekton/README.md) 6장). prod는 `Release/prod-<SHA>` PR로 올린다. dev 스모크 테스트를 통과하면 main 머지 파이프라인이 이 PR을 열어 주고, 사람이 approve해 머지한다 (S3-8).
 - GitHub 저장소에 push webhook을 연결했다: `<Argo CD 주소>/api/webhook`, JSON, push 이벤트, secret 없음.
   Argo CD 쪽에 webhook secret이 설정돼 있지 않아 서명 없이 받는다.
   주소는 웹 콘솔 점 9개 메뉴 → **Cluster Argo CD**와 같은 호스트다. 공개 저장소라 여기에 적지 않는다.
@@ -74,7 +74,7 @@ oc policy add-role-to-group system:image-puller system:serviceaccounts:team1-pro
 ## 배포 · 승격 · 롤백
 
 - **dev 배포:** `values-dev.yaml`의 이미지 태그를 바꾸는 `deploy : dev 이미지 태그 <SHA>` 커밋을 PR로 머지한다.
-- **prod 승격:** dev에서 확인한 같은 태그를 `values-prod.yaml`에 쓰는 PR을 머지한다.
+- **prod 승격:** dev에서 확인한 같은 태그를 `values-prod.yaml`에 쓰는 PR을 머지한다. 앱 코드가 머지되면 파이프라인이 이 PR을 자동으로 연다([.tekton/README.md](../.tekton/README.md) 6장). 직접 열 때도 형식은 같다.
 - **롤백:** 해당 deploy 커밋(이미지 태그 변경)을 `git revert`해 PR로 머지한다. 원인 코드의 머지를 revert하면 이미지를 다시 빌드해 복구가 몇 분 늦어진다(아래 7단계). 원인을 고친 코드는 롤백 뒤 따로 머지한다. Argo CD UI의 ROLLBACK은 자동 동기화를 끄므로 쓰지 않는다.
 
 webhook으로 머지 즉시 변경을 감지한다. webhook이 실패하면(GitHub Settings → Webhooks → Recent Deliveries)

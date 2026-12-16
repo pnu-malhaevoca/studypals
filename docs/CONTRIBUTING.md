@@ -119,7 +119,7 @@ flowchart LR
    - `deploy` 커밋은 코드 변경이 아니므로 CI 트리거에서 제외해 무한 빌드를 막는다. `api/` · `vision/` · `web/` · `admin/`이 바뀐 push에만 돌게 해서, `charts/`만 바꾸는 `deploy` 커밋과 `Release/` 머지는 걸리지 않는다.
    - CI는 `main` 보호 규칙을 우회해 push해야 하므로 Ruleset Bypass에 등록된 **Deploy key**(쓰기 권한 SSH 키)를 쓴다 (5장 참고). 개인 토큰(PAT)은 Bypass 대상이 아니라서 push가 막힌다. 머지가 겹쳐 push 거절당하면 `git pull --rebase` 후 다시 올리고 `--force`는 안 쓴다.
    - 파이프라인이 실패하거나 멈췄을 때는 예전처럼 `oc start-build`로 빌드한 뒤 같은 `deploy` 커밋을 `Release/dev-<SHA>` 브랜치 PR로 올린다.
-3. **prod 승격:** Sprint 2에는 `Release/prod-<SHA>` 브랜치에서 `deploy : prod 이미지 태그 <SHA>` 커밋을 PR로 올려 approve 받아 머지한다. Sprint 3부터는 dev 스모크 테스트(`/api/healthz`, `/api/version`) 통과 시 CI가 자동으로 올린다.
+3. **prod 승격:** Sprint 2에는 `Release/prod-<SHA>` 브랜치에서 `deploy : prod 이미지 태그 <SHA>` 커밋을 PR로 올려 approve 받아 머지한다. Sprint 3부터는 dev 스모크 테스트(`/api/healthz`, `/api/version`)를 통과하면 main 머지 파이프라인이 이 PR을 자동으로 연다. 머지는 그대로 approve를 받아 사람이 한다. 파이프라인이 연 이전 승격 PR은 새 PR이 열릴 때 닫힌다 ([.tekton/README.md](../.tekton/README.md) 6장).
 4. **롤백:** 문제 된 `deploy` 커밋을 `git revert`해서 `Release/{dev|prod}-<돌아갈 SHA>` 브랜치로 PR 올린다. ArgoCD가 이전 태그로 되돌린다.
    - ArgoCD 기본 Git 폴링 주기는 약 3분(+ jitter)이라 변경 감지에만 최대 4분 가까이 걸린다 (2026-12-01 폴링 실측: dev 머지 → 반영 완료 2분 25초 ~ 3분 6초, prod 승격 #23은 감지에만 4분 22초). M6(3분 내 복구)를 맞추려고 GitHub push webhook을 Argo CD에 연결했다 (2026-12-01). webhook이 실패하면 Argo CD UI에서 앱 **REFRESH**를 눌러 바로 감지시킨다.
    - **한계:** `main` 보호 규칙상 롤백용 `Release/` PR도 `PR 규칙 검사` 액션 실행, Tekton PR 파이프라인(`charts/`만 바뀌어 검사를 건너뛰는 경로, 2026-12-02 실측 31초), 리뷰어 1명 approve를 거쳐야 머지된다. 시연 때는 리뷰어가 바로 대기해서 3분 안에 맞출 수 있지만, GitHub Actions 큐 지연이나 리뷰어 부재가 겹치면 3분을 넘길 수 있는 어쩔 수 없는 한계가 있다.

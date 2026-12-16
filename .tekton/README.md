@@ -5,7 +5,7 @@ Pipelines as Code(PaC)가 이 폴더의 PipelineRun을 `team1`에서 실행한�
 | 파일 | 언제 | 하는 일 |
 | --- | --- | --- |
 | [pull-request.yaml](pull-request.yaml) (#8) | `main` 대상 PR을 열거나 커밋을 올릴 때 | 테스트와 이미지 빌드만 확인하고 push하지 않는다. 결과는 PR의 commit status로 올라간다 (1 ~ 5장) |
-| [push-main.yaml](push-main.yaml) | `main`에 앱 코드(`api/` · `vision/` · `web/` · `admin/`)가 머지될 때 | 이미지를 커밋 SHA 태그로 빌드 · push하고 `values-dev.yaml` 태그를 바꾸는 `deploy` 커밋을 `main`에 올린다 (6장) |
+| [push-main.yaml](push-main.yaml) | `main`에 앱 코드(`api/` · `vision/` · `web/` · `admin/`)가 머지될 때 | 이미지를 커밋 SHA 태그로 빌드 · push하고 `values-dev.yaml` 태그를 바꾸는 `deploy` 커밋을 `main`에 올린다. dev 스모크 테스트를 통과하면 prod 승격 PR을 연다 (6장) |
 
 PaC는 이 폴더의 `.yaml` · `.yml`만 읽으므로 이 문서는 실행에 영향을 주지 않는다.
 
@@ -177,6 +177,10 @@ flowchart LR
     V --> B
     B --> U["update-dev-values<br/>deploy 커밋 → main"]
     U -->|"Argo CD webhook"| D["team1-dev 반영"]
+    U --> T["smoke-test-dev<br/>/api/version · /api/healthz"]
+    D -.-> T
+    T --> P["open-prod-pr<br/>Release/prod-&lt;태그&gt; PR"]
+    P -->|"approve · 머지"| R["team1-prod 반영"]
 ```
 
 - **언제 도나:** `main` push 중 `api/` · `vision/` · `web/` · `admin/`이 바뀐 것만 (`on-path-change`). 이 파이프라인이 올리는 `deploy` 커밋과 `Release/` 머지는 `charts/`만 바꾸므로 다시 돌지 않는다. 문서 머지도 돌지 않는다.
@@ -192,7 +196,17 @@ flowchart LR
 
   - `main`이 그 사이 바뀌어 push가 거절되면 최신 `main`을 다시 받아 3번까지 다시 시도한다. `--force`는 쓰지 않는다.
   - 머지가 연달아 오면 앞선 실행은 취소된다(`cancel-in-progress`). 옛 실행이 늦게 끝나 새 태그를 덮어쓰는 일을 막는다.
-  - prod 승격은 이 파이프라인이 하지 않는다. 지금처럼 `Release/prod-<SHA>` PR로 한다 (CONTRIBUTING 4장).
+- **dev 스모크 테스트 (`smoke-test-dev`, S3-8):** deploy 커밋 뒤 클러스터 안에서 `studyroom-api.team1-dev.svc:8080`을 1초마다 부른다.
+  `/api/version`의 `appVersion` · `gitSha`가 새 태그로 **30번 연속** 나오면 `/api/healthz` 200을 확인하고 통과한다. 15분 안에 안 되면 실패하고 승격 PR을 열지 않는다.
+  - `pipeline` SA는 `team1-dev`의 Deployment를 읽을 권한이 없어서 롤아웃 상태 대신 응답을 본다. 롤링 중에는 옛 파드도 요청을 받아 연속이 끊기므로, 30번 연속이면 옛 파드가 빠진 것으로 본다.
+  - `/api/version`은 Route에서 막혀 있다. NetworkPolicy(#98)가 `team1`의 Tekton 파드(`tekton.dev/pipelineRun` 라벨) → api:8080을 연다.
+  - healthz · version만 보므로 "뜨는지"만 확인한다. 기능 버그(예: M6의 방 목록 500)는 통과하므로 prod 승격은 사람이 PR에서 판단한다.
+- **prod 승격 PR (`open-prod-pr`, S3-8):** 스모크 테스트를 통과한 태그로 `values-prod.yaml`의 web · api · vision 태그를 바꾼 `deploy : prod 이미지 태그 <태그>` 커밋을 `Release/prod-<태그>` 브랜치에 Deploy key로 push하고 PR을 연다.
+  - 머지는 approve를 받아 사람이 한다. 머지하면 Argo CD가 prod에 반영한다 (약 1분, [argocd/README.md](../argocd/README.md)).
+  - **최신 PR 하나만 남긴다:** 이 파이프라인이 연 이전 승격 PR(본문 첫 줄의 `<!-- studypals-auto-promote -->` 표시로 구분)은 "#N으로 대체" 문구를 붙여 닫고 브랜치를 지운다. 옛 PR이 나중에 머지되면 prod가 이전 버전으로 내려가기 때문이다. 사람이 직접 연 `Release/prod-*` PR은 건드리지 않는다.
+  - prod가 이미 그 태그면 새 PR을 열지 않고 이전 자동 승격 PR만 닫는다. 같은 태그로 다시 돌리면 이미 있는 브랜치 · PR을 그대로 쓴다.
+  - PR은 Pipelines as Code 토큰(`studypals-pac`의 `provider.token`, 2장)으로 연다. 그래서 **PR 작성자가 토큰 주인(팀원A)으로 나오고, 팀원A는 approve할 수 없다.** 다른 팀원이 approve한다.
+  - 브랜치 · 제목 규칙은 손으로 열던 승격 PR(#23)과 같아 `rules` 검사를 통과한다. PR 파이프라인은 `chart-test`만 돈다.
 
 ### Deploy key 준비 (처음 한 번)
 
