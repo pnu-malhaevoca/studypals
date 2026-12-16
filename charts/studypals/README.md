@@ -197,7 +197,7 @@ Secret을 만드는 방법은 `sealedSecret.enabled`로 고른다.
   prod에는 아직 이 키가 없다. prod에서 admin을 켤 때 같은 절차로 `values-prod.yaml`에 넣는다.
   `oc set data`처럼 클러스터에서 Secret을 직접 고치지 않는다. 컨트롤러가 1분 안에 Git 값으로 되돌린다.
 - **시연 버튼:** `admin.actionsEnabled`(기본 `false`). dev는 B2 측정 후 켜 두었다(`values-dev.yaml`, 부하는 dev 네임스페이스에만 걸린다). prod는 끈다.
-- **부하 버튼 k6 스크립트:** `files/k6/`(students.js · vision.js · frame.jpg)를 ConfigMap `studyroom-k6-scripts`로 만든다. 이미지는 `admin.k6Image`(`team1/k6:2.4.0`, `k8s/k6-imagestream.yaml`로 미러링).
+- **부하 버튼 k6 스크립트:** `files/k6/`(students.js · vision.js · chat.js · frame.jpg)를 ConfigMap `studyroom-k6-scripts`로 만든다. `chat.js`(채팅 부하)는 스크립트만 실려 있고 관리자 버튼은 아직 없다(#118). 스크립트는 이름으로 하나씩 넣으므로 새 스크립트는 `templates/admin-k6-configmap.yaml`에도 추가한다. 이미지는 `admin.k6Image`(`team1/k6:2.4.0`, `k8s/k6-imagestream.yaml`로 미러링).
 - **prod:** dev에서 검증한 admin 이미지 태그가 생기면 `values-prod.yaml`에 태그를 넣고 `admin.enabled: true`로 승격한다. 이때 `studyroom-secret`에 `INTERNAL_API_TOKEN`도 넣는다(위 채팅 전송 방식 스위치).
 
 ### 네트워크 격리 (`networkPolicy`, #98)
