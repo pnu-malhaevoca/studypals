@@ -20,7 +20,7 @@
 - **왜**: 중간 과제 버전은 배포가 개인 환경의 수작업이고 API가 Python 단일 파드(`replicas: 1`)·Redis 단독 구조였다. 배포하는 순간 모든 사용자의 요청이 실패하고, 부하 상태도 보이지 않는다.
 - **어떻게**:
   1. **스택 전환 (완료)**: API를 Spring Boot 3.5(Java 21)로 재작성하고, 저장소를 PostgreSQL 16 + Redis 7로 분리했으며, 자리 감지를 `vision` 서비스(FastAPI + YuNet)로 분리하고 방 안 채팅을 추가했다.
-  2. **DevOps 고도화 (진행)**: Helm + ArgoCD(GitOps, **필수**)로 배포하고, CI(Tekton 기반 OpenShift Pipelines, **가산점**)로 테스트·이미지 빌드를 자동화한다. `api` HPA·Prometheus/Grafana·LokiStack·관리자 대시보드로 부하와 배포를 관측·검증한다.
+  2. **DevOps 고도화 (M1~M6 목표 달성, 시연 준비 중)**: Helm + ArgoCD(GitOps, **필수**)로 배포하고, CI(Tekton 기반 OpenShift Pipelines, **가산점**)로 테스트·이미지 빌드를 자동화한다. `api` HPA·Prometheus/Grafana·LokiStack·관리자 대시보드로 부하와 배포를 관측·검증한다.
 - **어떻게 보여주나**: 관리자 대시보드의 [접속 폭증] · [배포] · [방 죽이기] · [비전 폭증] · [무작위] 버튼으로 "기말 전날 밤 11시"를 재현하고, 같은 시나리오를 중간 과제 기준선(Before)과 고도화 후(After)로 비교한다.
 - **목표 수치**: 배포 리드타임 10분 이내, **하루 10회 이상 무중단 배포**, 부하 중 배포 실패율 1% 미만, 공부시간 끊김 0명.
 
@@ -77,16 +77,16 @@ oc rollout restart deploy/studyroom-web deploy/studyroom-api
 
 ### 1.4 중간 과제 구조의 한계와 스택 전환(1단계) 현황
 
-중간 과제 구조는 사람이 몰린 상태에서 자주 고쳐 배포할 때 아래 한계가 있었다. 1단계 스택 전환으로 코드·DB·컨테이너 구조의 병목은 해소했고, 이제 **CI/CD·GitOps·관측성·오토스케일링(API)·부하/장애 시연**을 붙인다.
+중간 과제 구조는 사람이 몰린 상태에서 자주 고쳐 배포할 때 아래 한계가 있었다. 1단계 스택 전환으로 코드·DB·컨테이너 구조의 병목은 해소했고, 이어서 **CI/CD·GitOps·관측성·오토스케일링(API)·부하/장애 시연**을 붙였다.
 
 | 영역 | 중간 과제 기준 (Before) | 시험 기간에 생기는 일 | 현재 현황 (`studypals/`) |
 | --- | --- | --- | --- |
-| 배포 | ConfigMap 코드 주입 + 수동 `oc apply` · `restart` | 개인 환경 의존, 단계 누락 시 옛 코드 실행, ConfigMap 1MiB 제한 | **전환 완료**: `Containerfile` 3종 + `BuildConfig` (ArgoCD GitOps · Helm · Tekton CI 전환 예정) |
+| 배포 | ConfigMap 코드 주입 + 수동 `oc apply` · `restart` | 개인 환경 의존, 단계 누락 시 옛 코드 실행, ConfigMap 1MiB 제한 | **전환 완료**: `Containerfile` 4종(`admin` 포함), Tekton CI 빌드 → `deploy` 커밋 → Argo CD GitOps(Helm)로 dev 자동 반영, prod는 승격 PR 머지 (S2-4 · S2-5 · S2-6 · S3-8) |
 | API 확장 | Python `replicas: 1`, 프로세스 전역 `threading.Lock` | 파드를 늘리면 좌석 중복 배정, 모든 방 하트비트가 Lock 1개에 대기 | **전환 완료**: Spring Boot `replicas: 2` + Redis 방 단위 분산 락(`LockRedisUtil`) |
 | 배포 중 가용성 | `api` 파드 1개, `SIGTERM` 즉시 종료 | 재시작 중 요청 실패, 15초 이상 공백 시 공부시간 유실 · 20초 이상 시 좌석 해제 | **전환 완료**: `maxUnavailable: 0`, `preStop`, `graceful shutdown`, `:8081` 프로브 |
 | 저장소 · 쓰기 | Redis 단독 + 플래너 JSON 통째 저장 (`planner.lock`) | 단일 장애점, 파드 확장 시 플래너 동시 수정 락 불가 | **전환 완료**: PostgreSQL 16(영구·트랜잭션) + Redis 7(실시간) + 1분 Flush |
 | 로그인 · 인증 | PBKDF2-SHA256 20만 회, 서명 쿠키 | 정각 로그인 집중 시 CPU 고갈 위험 | **전환 완료**: bcrypt + HttpOnly JWT 쿠키 |
-| 관측 | 평문 접근 로그만 존재, 메트릭 없음 | 병목 구간(`web → api → db/redis`)과 동시 접속자 파악 불가 | **일부 완료**: `/actuator/prometheus`, `vision /metrics` 노출, `api` · `vision` JSON 한 줄 로그, Prometheus · Grafana 대시보드 · 5xx 메일 알림 (LokiStack 5xx · 느린 요청 필터 · Grafana 로그 대시보드, S3-5) |
+| 관측 | 평문 접근 로그만 존재, 메트릭 없음 | 병목 구간(`web → api → db/redis`)과 동시 접속자 파악 불가 | **완료**: `/actuator/prometheus`, `vision /metrics` 노출, `api` · `vision` JSON 한 줄 로그, Prometheus · Grafana 대시보드 · 5xx 메일 알림(S3-4), LokiStack 5xx · 느린 요청 필터 · Grafana 로그 대시보드(S3-5) |
 
 ---
 
@@ -208,7 +208,7 @@ oc rollout restart deploy/studyroom-web deploy/studyroom-api
 
 - **HPA는 하트비트보다 가입 · 로그인 때문에 늘어난다.** 비밀번호 해시(bcrypt)가 CPU를 많이 써서, 650명을 채우는 동안 api가 8개까지 늘고, 인원을 다 채운 뒤에는 CPU가 내려갔다. 230명일 때도 채우는 구간에서 6개까지 늘었다.
 - **dev api는 하나씩 교체한다** (`maxSurge: 1`, `maxUnavailable: 0`). 새 파드가 준비된 뒤 옛 파드를 내려서, [배포] 동안 준비된 파드 수가 줄지 않았다. 8개 교체에 약 2분 30초 걸렸다.
-- **M3는 두 번 쟀다.** 처음엔 바로 앞 M5 때문에 api가 8개인 상태라, HPA가 2개로 돌아온 뒤 다시 쟀다(위 표). 다시 잰 결과도 채우는 구간에서 HPA가 6개로 늘린 뒤에 [배포]가 일어났다. 첫 측정(8개)도 실패 0건, 15초 끊김 0이었다.
+- **M3는 두 번 쟀다.** 처음엔 바로 앞 M5 때문에 api가 8개인 상태라, HPA가 2개로 돌아온 뒤 다시 쟀다(위 표). 다시 잰 결과도 채우는 구간에서 HPA가 6개로 늘린 뒤에 [배포]가 일어났다. 첫 측정(8개)도 실패 0건, 15초 끊김 0이었다. 2차의 실패 2건은 HTTP 응답이 아니라 k6와 `studyroom-web` 사이 연결이 끊긴 것(`EOF` · `connection reset by peer`)이라, web → api 구간의 502는 없었다 (TODO 2.2).
 - **M4(파드 장애)는 B4와 조건이 다르다.** B4는 하나뿐인 api 파드를 지웠고, After는 230명에서 HPA가 유지한 6개 중 1개를 지웠다. "파드가 여러 개라 하나가 죽어도 다른 파드가 받는다"는 것이 개선 내용이고, 같은 인원에서 원본은 파드를 늘릴 수 없다(2.4절 B2 상세).
 - **M1(배포 리드타임)은 #77 머지로 쟀다.** 15초마다 클러스터 안에서 `studyroom-api:8080/api/version`을 불러 커밋이 바뀐 시각을 기록했다 (오차 최대 약 17초). 사람이 한 일은 PR 머지 하나다.
 
@@ -400,9 +400,9 @@ flowchart LR
 | 무중단 종료 · 프로브 | **완료** | `server.shutdown=graceful`, `preStop` sleep, `:8081` startup/readiness/liveness | 배포 중 요청 유실 방지 |
 | 메트릭 엔드포인트 | **완료** | `api`(`/actuator/prometheus`), `vision`(`/metrics`) 노출 | 07 모니터링, M3 · M5 |
 | 방 안 채팅 | **완료** | 3초 하트비트 + Redis Stream(`chat:{roomId}`), 분당 속도 제한. 웹소켓 전달(Redis Pub/Sub)과 전환 스위치는 #46 | 소통 기능 추가 (DB 미경유) |
-| `/api/version` | **진행** | 이미지 태그와 커밋 SHA 반환 엔드포인트 추가 완료(외부 Route는 차단, 클러스터 내부 호출). k8s 환경변수 주입은 Helm 전환 시(#5) | M1 측정, 대시보드 표시 |
+| `/api/version` | **완료** | 이미지 태그와 커밋 SHA 반환(외부 Route는 차단, 클러스터 내부 호출). Helm이 `APP_VERSION` · `GIT_SHA` 주입(#5), dev 스모크 테스트가 새 태그 응답을 확인(S3-8) | M1 측정, 대시보드 표시 |
 | JSON 구조화 로그 | **완료** | `api`(Spring Boot 구조화 로그 + Micrometer Tracing trace id) · `vision`(uvicorn 로그 포함) JSON 한 줄 로그(경로, 상태, `latency_ms`, `trace_id`). LokiStack 조회 · 필터 · 로그 대시보드는 S3-5 **완료** | 08 로깅, M6 |
-| 방 목록 캐시 · keepalive | **예정** | 방 목록 조회 짧은 Redis 캐시, `nginx` `upstream keepalive` | 정각 동시 입실 부하 완화 |
+| 방 목록 캐시 · keepalive | **완료** | 방 목록 Redis 캐시(`cache:room:list`, TTL 3초, #15), `nginx` `upstream keepalive`(#16). 부하 중 [배포] 5회에서 web → api 502 0건 | 정각 동시 입실 부하 완화 |
 | 정적 파일 해시 캐시 | **P3** | 파일명 해시 + 장기 캐시, `html`만 재검증 | 디자인 배포 직후 다운로드 완화 |
 
 ### 7.4 관리자 대시보드
@@ -452,17 +452,17 @@ flowchart LR
 | 번호 | 항목 | 구분 | StudyPals 적용 내용 | 연결 지표 | 우선순위 |
 | --- | --- | --- | --- | --- | --- |
 | 01 | 컨테이너 & 도커 | 필수 | `web`(nginx) · `api`(ubi9/openjdk-21) · `vision`(python-312) · `admin`(python-312) Containerfile **완료**. 비루트 · 임의 UID 동작 | M1 · M2 | P1 |
-| 02 | 오픈시프트 클러스터 | 선택 | ROSA `dev`/`prod` 네임스페이스 구성, `ResourceQuota` · `LimitRange` · `restricted-v2` SCC 정합성 검증 | — | P1 |
-| 03 | 파드 배포 & 구성 | 필수 | `api` · `vision` · `web` · `postgres` · `redis` 매니페스트 17개(프로브·`preStop`·`maxUnavailable: 0`) **완료**, `PodDisruptionBudget` 추가 | M3 · M4 | P1 |
-| 04 | CI/CD | CD 필수 · CI 가산점 | CD는 06(ArgoCD)으로 충족. CI는 Tekton(OpenShift Pipelines)으로 PR마다 테스트·빌드, main 머지 시 이미지 빌드·푸시와 태그 커밋 | M1 · M2 | P1 (06 다음) |
-| 05 | Operator / Helm | 선택 | `k8s/` 매니페스트 17개를 Helm 차트로 묶고 `values-dev.yaml` · `values-prod.yaml`로 환경 분리 | M1 | P1 |
-| 06 | GitOps (ArgoCD) | **필수 (공지)** | 차트와 이미지 태그 변경을 감지해 자동 동기화(`selfHeal`). 롤백은 `git revert`. CI 없이도 동작해야 한다 | M1 · M2 · M6 | P1 (최우선) |
+| 02 | 오픈시프트 클러스터 | 선택 | ROSA `dev`/`prod` 네임스페이스 구성, `ResourceQuota` · `LimitRange` · `restricted-v2` SCC 정합성 검증 **완료** (S2-1) | — | P1 |
+| 03 | 파드 배포 & 구성 | 필수 | `api` · `vision` · `web` · `postgres` · `redis` 매니페스트 17개(프로브·`preStop`·`maxUnavailable: 0`) **완료**, `api` `PodDisruptionBudget`(`minAvailable: 1`) **완료** | M3 · M4 | P1 |
+| 04 | CI/CD | CD 필수 · CI 가산점 | CD는 06(ArgoCD)으로 충족. CI는 Tekton(OpenShift Pipelines)으로 PR마다 테스트·빌드, main 머지 시 이미지 빌드·푸시와 태그 커밋 **완료** | M1 · M2 | P1 (06 다음) |
+| 05 | Operator / Helm | 선택 | `k8s/` 매니페스트 17개를 Helm 차트로 묶고 `values-dev.yaml` · `values-prod.yaml`로 환경 분리 **완료** | M1 | P1 |
+| 06 | GitOps (ArgoCD) | **필수 (공지)** | 차트와 이미지 태그 변경을 감지해 자동 동기화(`selfHeal`). 롤백은 `git revert`. CI 없이도 동작해야 한다 **완료** | M1 · M2 · M6 | P1 (최우선) |
 | 07 | 모니터링 | 선택 | `/actuator/prometheus` · `/metrics` **완료**, COO Prometheus 수집 · Grafana 대시보드(RPS·p95·에러율·HPA·DB 커넥션) · 5xx 메일 알림 **완료** ([k8s/monitoring](../k8s/monitoring/README.md)) | M3 · M5 · M6 | P2 |
-| 08 | 로깅 | 선택 | JSON 한 줄 로그(경로·상태·`latency_ms`·trace id) **완료**, LokiStack에서 에러·느린 요청 필터 | M6 | P2 |
+| 08 | 로깅 | 선택 | JSON 한 줄 로그(경로·상태·`latency_ms`·trace id) **완료**, LokiStack에서 에러·느린 요청 필터 · 로그 대시보드 **완료** | M6 | P2 |
 | 09 | 트레이싱 | 선택 | **제외**: 클러스터에 Tempo가 없다 (S2-1). Micrometer Tracing은 JSON 로그 `trace_id`를 만드는 데만 쓴다 | — | 제외 |
 | 10 | 네트워크 심화 | 선택 | Route edge TLS 유지, `NetworkPolicy`로 들어오는 트래픽을 기본 차단하고 `web → api:8080`, `web → vision:8000`, `api → postgres:5432`, `api → redis:6379`와 Router · admin · 스모크 테스트 · Prometheus 경로만 허용 (#98, 2026-12-17 dev 확인 후 prod 적용) | — | P3 |
 | 11 | 고가용성 & 백업 | 선택 | 좌석 Redis 분산 락 · `api` 다중 레플리카 **완료**. PostgreSQL(`pg_dump`) · Redis(RDB 스냅샷) 백업 CronJob, 매일 04:00 KST · 7개 보존 (#100, 2026-12-17 dev 백업 · 복원 확인 후 prod 적용) | M3 · M4 | P2 (백업은 P3) |
-| 12 | 클라우드 Native | 선택 | 무상태 API · 12-Factor 환경변수 분리 **완료**. `vision` HPA **완료**, `api` HPA(2~8) 추가 | M3 · M5 | P2 |
+| 12 | 클라우드 Native | 선택 | 무상태 API · 12-Factor 환경변수 분리 **완료**. `vision` HPA **완료**, `api` HPA(2~8) **완료** | M3 · M5 | P2 |
 
 ---
 
@@ -477,17 +477,17 @@ flowchart LR
 | ID | 항목 | 상태 | 인수 조건 | 기술 | 스프린트 |
 | --- | --- | --- | --- | --- | --- |
 | S2-0 | 스택 전환 (Spring Boot · PostgreSQL · Redis · vision · 채팅) | **완료** | API 포팅, 통합·단위 테스트 통과, `k8s/` 17개 매니페스트 및 BuildConfig 준비 | 01 · 03 · 11 | 2 |
-| S2-1 | ROSA 권한 · 도구 · 쿼터 확인 | **진행** | 네임스페이스 생성, `ResourceQuota`·`LimitRange`·`restricted-v2` SCC, OpenShift GitOps·Pipelines·모니터링·LokiStack 설치 여부 표로 정리. 결과는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md), dev · prod 프로젝트(`team1-dev` · `team1-prod`) 구성 완료, 남은 확인은 같은 문서 7장 | 02 | 2 |
-| S2-2 | 중간 과제 기준선 측정 | 예정 | 중간 과제(`students/202355536/k8s/`)를 ROSA에 배포, k6 시나리오 작성, B1~B4 결과 기입 | 측정 | 2 |
+| S2-1 | ROSA 권한 · 도구 · 쿼터 확인 | **완료** (2026-11-30 #9, 7장 남은 확인은 12/17 부하 상한 답변까지 끝) | 네임스페이스 생성, `ResourceQuota`·`LimitRange`·`restricted-v2` SCC, OpenShift GitOps·Pipelines·모니터링·LokiStack 설치 여부 표로 정리. 결과는 [ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md), dev · prod 프로젝트(`team1-dev` · `team1-prod`) 구성 완료 | 02 | 2 |
+| S2-2 | 중간 과제 기준선 측정 | **완료** (2026-12-09, 2.4절) | 중간 과제(`students/202355536/k8s/`)를 ROSA에 배포, k6 시나리오 작성, B1~B4 결과 기입 | 측정 | 2 |
 | S2-3 | Containerfile (`web` · `api` · `vision`) | **완료** | 임의 UID(`1000680000:0`)에서 빌드·실행 확인, ConfigMap 코드 주입 제거 | 01 | 2 |
-| S2-4 | Helm 차트 | dev 검증 완료 | `charts/studypals/` 패키징, dev/prod values 분리, `team1-dev` 배포·health·기능 smoke test 성공. 검증 내역은 차트 README 참고 | 05 | 2 |
-| S2-5 | CI 파이프라인 (Tekton, 가산점) | **진행** (2026-12-02 PR 파이프라인 · main 머지 파이프라인 동작 확인, webhook 연결. #33 머지 후 실제 머지로 자동 실행 확인 남음) | main 머지 시 테스트·이미지 푸시와 dev 태그 커밋이 자동으로 이어진다. S2-6 이후 진행 | 04 | 2 |
-| S2-6 | ArgoCD 연결 (필수) | 완료 (2026-12-01, dev · prod 등록, CI 없이 태그 커밋 배포 확인) | 태그 커밋 후 사람 손 없이 dev에 반영. Git과 클러스터가 다르면 자동으로 맞춘다. CI 없이 수동 태그 커밋으로도 동작 | 06 | 2 |
-| S2-7 | `/api/version` | **진행** (k8s 주입 #5 확인 2026-12-02, CI가 `deploy` 커밋에 머지 시각 기록. 반영 시각 기록 남음) | 엔드포인트 반영 완료. 응답에 이미지 태그와 커밋이 있고(k8s 주입 #5), CI가 머지 시각과 반영 시각을 기록한다 | M1 | 2 |
+| S2-4 | Helm 차트 | **완료** (dev 검증 후 Argo CD로 dev · prod 배포) | `charts/studypals/` 패키징, dev/prod values 분리, `team1-dev` 배포·health·기능 smoke test 성공. 검증 내역은 차트 README 참고 | 05 | 2 |
+| S2-5 | CI 파이프라인 (Tekton, 가산점) | **완료** (2026-12-02 PR 파이프라인 · main 머지 파이프라인 동작 확인, webhook 연결. 12/9 · 12/10 앱 코드 머지마다 `deploy` 커밋 자동, M1 3분 36초) | main 머지 시 테스트·이미지 푸시와 dev 태그 커밋이 자동으로 이어진다. S2-6 이후 진행 | 04 | 2 |
+| S2-6 | ArgoCD 연결 (필수) | **완료** (2026-12-01, dev · prod 등록, CI 없이 태그 커밋 배포 확인) | 태그 커밋 후 사람 손 없이 dev에 반영. Git과 클러스터가 다르면 자동으로 맞춘다. CI 없이 수동 태그 커밋으로도 동작 | 06 | 2 |
+| S2-7 | `/api/version` | **완료** (k8s 주입 #5 확인 2026-12-02. 머지 시각은 `deploy` 커밋 `Source-Committed-At`, dev 반영 확인 시각은 스모크 테스트가 승격 PR 본문에 남긴다, #111) | 엔드포인트 반영 완료. 응답에 이미지 태그와 커밋이 있고(k8s 주입 #5), CI가 머지 시각과 반영 시각을 기록한다 | M1 | 2 |
 | S2-8 | 관리자 대시보드 최소판 | **완료** (#54~#57, 12/9) | 버전 · 파드 수 표시. [접속 폭증]이 k6 Job을 실행하고 상한을 지킨다 | 대시보드 | 2 |
 | S3-1 | 좌석 처리 Redis 분산 락 · 무상태 API | **완료** | 전역 Lock 제거. 동시 입실 테스트에서 중복 좌석 0건, `api` 2개 이상으로 동작 | 11 · 12 | 3 |
-| S3-2 | 무중단 종료 검증 | **진행** | 코드/프로브(`graceful shutdown`, `preStop`) 반영 완료. 부하 중 롤링 업데이트 실패율 1% 미만(M3), 공백 0명(M4) 실측 | 03 · 11 | 3 |
-| S3-3 | `api` HPA (`2~8`) | **진행** (차트 반영 #35, 클러스터 확인 남음) | 접속 폭증 때 `api`가 최대 8파드까지 늘고, 부하가 끝나면 줄어든다 | 12 | 3 |
+| S3-2 | 무중단 종료 검증 | **완료** (2026-12-09 M3 0.008% · M4 0회) | 코드/프로브(`graceful shutdown`, `preStop`) 반영 완료. 부하 중 롤링 업데이트 실패율 1% 미만(M3), 공백 0명(M4) 실측 | 03 · 11 | 3 |
+| S3-3 | `api` HPA (`2~8`) | **완료** (#35. 12/9 650명에서 2 → 8 → 2, DB 커넥션 최대 90 · 대기 0. 12/12 dev · prod 지표 확인) | 접속 폭증 때 `api`가 최대 8파드까지 늘고, 부하가 끝나면 줄어든다 | 12 | 3 |
 | S3-4 | 메트릭 · 대시보드 · 알림 | **완료** (#38) | `team1` COO Prometheus · Grafana에서 M3 · M5 · DB 커넥션 · HPA 실시간 확인, 5xx 알림 메일 1분 내 도착(Alertmanager → 메일 구간 확인, 2026-12-10 M6에서 5xx 기준 초과 30초 뒤 알림 · 같은 분 메일 확인). Redis 연결 수는 범위 밖 | 07 | 3 |
 | S3-5 | 구조화된 로그 | **완료** (#48, 2026-12-17 실제 로그로 패널 확인) | `api` · `vision` JSON 한 줄 로그 적용 완료. LokiStack에서 5xx와 느린 요청 필터 | 08 | 3 |
 | S3-6 | 나머지 버튼 | **완료** (#58 · #59, 12/9) | [배포] · [방 죽이기] · [무작위] 동작, 이벤트 기록 | 대시보드 | 3 |
