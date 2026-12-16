@@ -2,10 +2,13 @@
 
 [PRD.md](PRD.md)를 기준으로 **이미 완료된 1단계 스택 전환 이후** 실제로 수행해야 할 작업과 세부 체크리스트를 정리한 문서입니다.
 
-> **현재 완료 상태 요약 (2026-12-02):**
+> **현재 완료 상태 요약 (2026-12-12):**
 > - 스택 전환(S2-0 · S2-3 · S3-1): Spring Boot 3.5 `api` 전환, PostgreSQL 16 + Redis 7 이원화, Redis 분산 락(`LockRedisUtil`), `graceful shutdown` + `preStop` + `:8081` 프로브, `vision` 서비스(FastAPI + YuNet, `vision-hpa.yaml`), 방 안 채팅(3초 하트비트 + Redis Stream), `Containerfile` 3종, `k8s/` 매니페스트 17개 작성 완료.
-> - 배포 자동화: Helm 차트(S2-4, dev 검증), Argo CD GitOps(S2-6, dev · prod 자동 동기화 + webhook), Tekton CI(S2-5: PR 파이프라인과 main 머지 파이프라인 동작 확인, Pipelines as Code webhook 연결). main에 앱 코드가 머지되면 이미지 빌드 → `deploy` 커밋 → dev 반영까지 사람 손 없이 이어진다 (#33 머지 후).
-> - 모니터링(S3-4, #38): `team1`에 COO Prometheus · Alertmanager · Grafana. dev · prod `api` · `vision` 수집, 서비스 현황 대시보드(플랫폼 메트릭 포함), 5xx 메일 알림. [k8s/monitoring/README.md](../k8s/monitoring/README.md)
+> - 배포 자동화: Helm 차트(S2-4), Argo CD GitOps(S2-6, dev · prod 자동 동기화 + webhook), Tekton CI(S2-5, Pipelines as Code webhook: PR 파이프라인 · main 머지 파이프라인). main에 앱 코드가 머지되면 이미지 빌드 → `deploy` 커밋 → dev 반영까지 사람 손 없이 이어진다 (12/9 · 12/10 `deploy` 커밋 10개 모두 자동, M1 3분 36초). 앱 Secret(`studyroom-secret`)은 Sealed Secrets로 Git에서 관리한다 (#32, dev · prod. 목록은 [SECRETS.md](SECRETS.md)).
+> - 확장 · 모니터링: `api` HPA 2~8(S3-3, #35). 12/9 650명 부하에서 8개까지 늘고 끝나면 2개로 돌아왔다. `team1`에 COO Prometheus · Alertmanager · Grafana(S3-4, #38): dev · prod `api` · `vision` 수집, 서비스 현황 · 채팅 웹소켓 · 로그 대시보드, 5xx 메일 알림. [k8s/monitoring/README.md](../k8s/monitoring/README.md)
+> - 관리자 대시보드(S2-8 · S3-6, #54~#59): dev `/admin/`에서 버전 · 지표 · 파드를 보고 시연 버튼 5개를 누른다. 방 채팅은 스위치로 웹소켓 전환 (#46, 12/9 dev 전환).
+> - After 측정(6장): M1~M5 목표 달성 (`PRD.md` 3장). M6는 12/10에 쟀다 (기록은 #82).
+> - 남은 일: 자동 승격(S3-8), 롤백 검증의 Flyway 실패 시나리오, DoD 점검, 시연 리허설 · 발표 자료.
 
 ---
 
@@ -68,10 +71,11 @@
   - `api`에 이미지 태그(`APP_VERSION`)와 Git 커밋 SHA(`GIT_SHA`)를 반환하는 엔드포인트 구현 (환경변수로 주입)
   - M1(배포 리드타임) 측정 및 관리자 대시보드 현재 버전 표시에 사용
   - 외부 Route에서는 nginx가 404로 막으므로, 클러스터 안에서 `studyroom-api:8080/api/version`으로 호출
-- [ ] **k8s 환경변수 주입 (`S2-7` 후속, #5):** 3.1 Helm 차트 작업과 함께 진행
+- [x] **k8s 환경변수 주입 (`S2-7` 후속, #5):** 3.1 Helm 차트 작업과 함께 진행
   - Helm `api` Deployment `env`에 `APP_VERSION`(`.Values.api.image.tag`)과 `GIT_SHA` 주입 (`app-configmap.yaml`에는 넣지 않음: 이미지와 무관한 고정값이 되고 이미지 `ENV`를 덮어씀)
   - `GIT_SHA`는 이미지 태그가 커밋 SHA면 같은 값, 아니면 빌드 인자(`ARG GIT_SHA`)나 OpenShift `OPENSHIFT_BUILD_COMMIT` 사용
   - 배포 후 `/api/version`이 `dev` / `unknown`이 아닌 실제 태그·SHA를 반환하는지 확인
+    - 2026-12-02 `team1-dev`(이미지 `85f3b7e`) 클러스터 안에서 `{"appVersion":"85f3b7e","gitSha":"85f3b7e"}` 응답 확인
 - [x] **JSON 구조화 로그 적용 (`S3-5`, #4):**
   - `api`: Spring Boot 내장 구조화 로그(`logging.structured.format.console: logstash`, 의존성 추가 없음) + 요청 로그 필터(`RequestLoggingFilter`). `trace_id` · `span_id`는 Micrometer Tracing(OTel bridge)이 요청마다 만든다 (exporter 없음). Actuator(`:8081`) 프로브는 남기지 않음
   - `vision`: `log_config.json`으로 uvicorn 로그까지 JSON 한 줄, 접근 로그는 `AccessLogMiddleware`가 남긴다. `/vision/healthz` · `/metrics`는 제외, 요청 본문 · 이미지 바이트 · 쿠키 · 쿼리 문자열은 남기지 않음
@@ -145,7 +149,7 @@
 - [x] **실제 클러스터 배포:** `team1`에서 소스 SHA `2a08326`의 web/api/vision 빌드·태깅, `team1-dev` 이미지 pull 권한·외부 Secret 준비 후 Helm 설치 성공. Deployment 5개 가용, PVC 2개 Bound, 전체 Pod `restricted-v2`, Route 및 API/vision health 200 확인
 - [x] **기능 smoke test:** 테스트 계정 2개의 가입·로그인·방 생성·동시 입장·채팅 전달·퇴장 및 API 발급 JWT로 vision JPEG 추론 성공 (테스트 계정 2개·비활성 방 1개 잔존)
 - [x] **web 저부하 롤링 검증:** 동일 digest의 시험 태그로 업데이트 후 SHA 태그 복원. 종료 보완 후 90초 동안 `/` 및 `/api/healthz` 각 145건, 총 290건 실패 0. 고부하·기존 사용자 세션 유지 검증은 별도
-- [ ] **#5 API 응답 검증:** PR #6이 포함된 실제 API 이미지 배포 후 내부 `/api/version` 응답과 태그·SHA 일치 확인
+- [x] **#5 API 응답 검증:** PR #6이 포함된 실제 API 이미지 배포 후 내부 `/api/version` 응답과 태그·SHA 일치 확인 (2026-12-02, 2.1 참고)
 - [x] **Secret 관리 개선 (#32):** Sealed Secrets(강사님 설치, 2026-12-02)로 Secret을 Git에서 관리. 목록 · 절차는 [SECRETS.md](SECRETS.md)
   - [x] 차트 `sealedSecret` 추가, api가 Secret 키를 하나씩 받도록 변경(키가 빠지면 기본값으로 뜨지 않음), `JWT_SECRET`이 바뀌면 `checksum/secret`으로 api · vision 자동 롤링, dev 전환 (현재 값 유지, 2026-12-11 #94)
   - [x] PR 파이프라인에 `chart-test` 추가 (helm lint + `tests/helm`, Argo CD와 같은 Helm v4.2.1, #94)
@@ -163,6 +167,7 @@
 - [x] **CI 없이 동작 확인:** BuildConfig(`oc start-build`)로 이미지를 빌드하고 `values-dev.yaml` 태그를 직접 커밋 → ArgoCD가 `dev`에 자동 반영되는지 확인 (필수 요건 단독 충족). 2026-12-01 #20 `85f3b7e` 배포, `/api/version` 응답 확인. prod 수동 승격(#23)도 확인
 - [ ] **자동 승격 파이프라인 (`S3-8`):** `dev` 배포 후 `/api/healthz`, `/api/version` 스모크 테스트 통과 시 `values-prod.yaml` 태그를 자동 승격
 - [ ] **롤백 검증 (`M6`):** 의도적 에러 버전 배포 → `git revert` 커밋 → 3분 이내 원복 확인 (Flyway 마이그레이션 실패 시 PostgreSQL 트랜잭션 롤백 동작 포함)
+  - 2026-12-10 에러 버전(#84, 방 목록 500) → 알림 → revert(#86): revert 머지부터 복구까지 3분 58초, 알림부터 7분 33초로 3분 넘음(이미지 재빌드). 같은 날 이미지 태그만 되돌린 재측정(#89 → #91)은 알림부터 복구 2분 4초, revert 머지부터 58초 ✅. Flyway 실패 시나리오는 남음 (`PRD.md` 3장 M6)
   - 2026-12-01 정상 버전 간 `git revert` 롤백 절차는 #21로 확인 (머지 → 완료 약 2분 25초, webhook 연결 전). webhook 연결 후 #25 롤백은 머지 → 완료 1분 0초 ([argocd/README.md](../argocd/README.md)). 에러 버전 · 알림 포함 시나리오는 남음
 
 ### 3.3 CI 파이프라인 구축 (`S2-5`) — 팀원B · 가산점
@@ -182,33 +187,41 @@
   - 2026-12-02 `team1`에 ImageStream `k6`([k8s/k6-imagestream.yaml](../k8s/k6-imagestream.yaml))로 `grafana/k6:2.4.0`을 가져옴. 레이어는 처음 받을 때 내부 레지스트리가 보관하고(`referencePolicy: Local`), 주기적 재가져오기는 끔
   - 쓸 때는 `image-registry.openshift-image-registry.svc:5000/team1/k6:2.4.0` (`team1`에서는 `k6:2.4.0`). `team1-dev` · `team1-prod`도 image-puller 권한으로 받을 수 있다
   - 확인: `team1`에서 이 이미지로 `k6 version` 파드 실행 → `k6 v2.4.0`, `restricted-v2` · 임의 UID로 정상 종료. 버전을 올릴 때는 파일의 태그를 바꿔 `oc -n team1 apply -f k8s/k6-imagestream.yaml`
-- [ ] **PR 파이프라인 (#8):** `./gradlew test`, `vision` `pytest`, `web`/`api`/`vision` Containerfile 빌드 검증
+- [x] **PR 파이프라인 (#8):** `./gradlew test`, `vision` `pytest`, `web`/`api`/`vision` Containerfile 빌드 검증
   - [x] 정의 작성: [.tekton/pull-request.yaml](../.tekton/pull-request.yaml) (Pipelines as Code, 연결 방법은 [.tekton/README.md](../.tekton/README.md))
-  - 바뀐 경로(`api/` · `vision/` · `web/` · `.tekton/`)에 해당하는 작업만 돌고, 문서 · `Release/` PR은 바로 통과한다. 필수 체크로 걸어도 롤백 PR이 테스트 · 빌드를 기다리지 않는다
+  - 바뀐 경로(`api/` · `vision/` · `web/` · `.tekton/`, 이후 `admin/` · `charts/` 추가)에 해당하는 작업만 돌고, 문서 · `Release/` PR은 바로 통과한다. 필수 체크로 걸어도 롤백 PR이 테스트 · 빌드를 기다리지 않는다. 지금 작업 목록과 건너뛰기 규칙은 [.tekton/README.md](../.tekton/README.md) 1장
   - `api` 통합 테스트는 Testcontainers 대신 postgres · redis sidecar에 붙는다 (`TEST_DB_URL`이 있으면 sidecar, 없으면 로컬처럼 Testcontainers)
-  - [ ] 클러스터에서 직접 실행해 `git-clone` · `buildah` 공용 Task 파라미터(`SKIP_PUSH`)와 sidecar 기동 확인 (README 3장)
+  - [x] 클러스터에서 직접 실행해 `git-clone` · `buildah` 공용 Task 파라미터(`SKIP_PUSH`)와 sidecar 기동 확인 (README 3장)
+    - 2026-12-02 `team1`, `c3be8db`: 다섯 작업 전부 성공, 약 3분 30초 (`api-test` 2분 51초가 가장 김, sidecar DB로 통과, 이미지 push 없음). 공용 Task 버전 `git-clone` 0.4.1 · `buildah` 0.8.0
+    - 같은 커밋을 `main` 기준으로 돌리면 다섯 작업 모두 건너뛰고 31초에 성공 (문서 · `Release/` PR 경로)
+    - 두 실행은 검증 기록으로 `team1`에 남겨 둔다: `studypals-pr-manual-t7nzh`(전체 실행) · `studypals-pr-manual-qmmvr`(건너뛰기). 수동 실행이라 `max-keep-runs` 정리 대상이 아니고 PVC를 1Gi씩 잡고 있다. 지울 때는 `oc -n team1 delete pipelinerun <이름>` (PVC도 같이 지워짐)
   - [x] 트리거 연결 후 PR status 확인 → `main` Ruleset 필수 체크에 등록 (2026-12-02, 위 Branch Protection · 트리거 연결 참고)
-- [ ] **`main` 머지 파이프라인:**
+- [x] **`main` 머지 파이프라인:**
   - `web` · `api` · `vision` · `admin` 이미지 빌드 및 커밋 SHA 태그 푸시
   - `values-dev.yaml`의 이미지 태그를 새 SHA로 자동 업데이트 및 커밋
   - 머지 시각 기록 (M1 리드타임 측정용)
-  - 정의: [.tekton/push-main.yaml](../.tekton/push-main.yaml) (#33). `api/` · `vision/` · `web/`이 바뀐 push에만 돌고, 세 이미지를 SHA 7자리 태그로 빌드 · push한 뒤 `deploy` 커밋을 Deploy key로 `main`에 push. 머지 시각은 `deploy` 커밋 본문 `Source-Committed-At`에 남긴다
+  - 정의: [.tekton/push-main.yaml](../.tekton/push-main.yaml) (#33). `api/` · `vision/` · `web/` · `admin/`이 바뀐 push에만 돌고, 네 이미지(#55부터 `admin` 포함)를 SHA 7자리 태그로 빌드 · push한 뒤 `deploy` 커밋을 Deploy key로 `main`에 push. 머지 시각은 `deploy` 커밋 본문 `Source-Committed-At`에 남긴다
   - Deploy key: 2026-12-02 등록 (쓰기, 개인키는 `team1` Secret `studypals-deploy-key`에만 있음). 조직 설정에서 Deploy key가 꺼져 있어 켰다 (`deploy_keys_enabled_for_repositories`)
   - [x] 빌드 · push 부분 직접 실행: 2026-12-02 `c3be8db` 세 이미지 push 성공, 약 2분 20초
   - [x] 전체 실행: `deploy` 커밋 → Argo CD dev 반영 확인
     - 2026-12-02 webhook 없이 `c3be8db`로 직접 실행: 2분 37초 만에 `main`에 `f420036 deploy : dev 이미지 태그 c3be8db` push (Deploy key로 보호 규칙 우회, GitHub 로그 `Bypassed rule violations`). Argo CD가 바로 받아 dev 세 Deployment가 `c3be8db`로 롤링, `APP_VERSION` · `GIT_SHA` = `c3be8db`. 파이프라인 시작부터 새 api 파드 기동까지 약 3분 15초
     - 이 실행으로 #15(방 목록 캐시) · #16(nginx 연결 재사용)이 dev에 처음 반영됐다
-  - [ ] #33 머지 후 실제 앱 코드 머지로 자동 실행되는지, `deploy` 커밋에는 다시 돌지 않는지 확인
+  - [x] #33 머지 후 실제 앱 코드 머지로 자동 실행되는지, `deploy` 커밋에는 다시 돌지 않는지 확인
+    - 12/9 · 12/10 앱 코드 머지마다 `deploy` 커밋이 자동으로 붙었다 (12/9 8개, 12/10 2개). #77 머지 → dev 반영 3분 36초 (6장 M1)
+    - 2026-12-12 `team1`에 남은 push PipelineRun 6개(12/9~12/10)는 모두 앱 코드 머지 커밋에서 돌았다. `deploy` 커밋과 문서 · 차트만 바꾼 머지(#94 · #96 등)에는 실행이 없다
 
 ---
 
 ## 4. 오토스케일링 · 모니터링 · 로깅 (Sprint 3) — 팀원C
 
 ### 4.1 `api` HPA 및 DB 커넥션 보호 (`S3-3`) — 팀원C
-- [ ] **`api` HPA 추가 (#35):** Helm 차트에 `studyroom-api` HPA 작성 (`minReplicas: 2`, `maxReplicas: 8`, CPU 평균 사용률 기준)
+- [x] **`api` HPA 추가 (#35):** Helm 차트에 `studyroom-api` HPA 작성 (`minReplicas: 2`, `maxReplicas: 8`, CPU 평균 사용률 기준)
   - [x] 차트 작성: `templates/api-hpa.yaml` (CPU 70%, vision과 같은 기준). HPA를 켜면 Deployment에 `replicas`를 쓰지 않고, PDB `minAvailable` 검증은 `minReplicas` 기준으로 한다
   - [x] 커넥션 한도 테스트: `(maxReplicas 8 + maxSurge 1) × HikariCP 10 = 90 ≤ 97`(`max_connections` 100 − 관리자 예약 3)을 Helm 테스트로 막는다. 실측은 #36
-  - [ ] 머지 후 dev · prod에서 `oc get hpa`로 지표(TARGETS)가 잡히는지, 부하 때 늘고 끝나면 줄어드는지, 8파드일 때 DB 커넥션이 80개인지(#36) 확인
+  - [x] 머지 후 dev · prod에서 `oc get hpa`로 지표(TARGETS)가 잡히는지, 부하 때 늘고 끝나면 줄어드는지, 8파드일 때 DB 커넥션이 80개인지(#36) 확인
+    - 2026-12-12 dev · prod 모두 `cpu: 0%/70%`, 최소 2 · 최대 8, 현재 2. prod에는 부하를 걸지 않아 늘고 줄어드는 것은 dev에서만 봤다
+    - dev 12/9 M5(650명): 19:40 2개 → 19:43 8개, 부하가 끝나고 20:06 2개 (KST, 1분 단위 조회. `PRD.md` 3장). M2(230명 부하 중 [배포] 반복, 21:57~22:13) 때도 8개까지 늘었다가 22:20 2개
+    - DB 커넥션은 파드 수 × 10을 넘지 않았다. 8파드 80개, 부하 중 배포로 9파드일 때 90개가 최대(한도 97). 커넥션 대기(`hikaricp_connections_pending`) 최대 0, 획득 타임아웃 0 (`team1` Prometheus, 보존 기간인 12/9 03시~12/12 03시 조회)
   - 처음 반영될 때 Deployment에서 `replicas`가 빠지며 api가 한 번 1개로 줄었다가 HPA가 2개로 되돌린다. 부하 시연 중에는 머지하지 않는다
 - [x] **커넥션 한도 검증 (#36):** 최대 8파드 × HikariCP 풀 10개 = 80 커넥션으로 PostgreSQL `max_connections`(100) 이내 유지 확인
   - 결과 (2026-12-02, dev 실측): `max_connections` 100, `superuser_reserved_connections` 3 → 앱 한도 97. 풀이 최소 = 최대 = 10이라 파드마다 요청이 없어도 정확히 10개를 잡는다 (2파드 20개). 8파드면 80개, 8파드에서 배포하면 90개
@@ -237,6 +250,7 @@
 - [x] **알림 설정 (`M6`):** `5xx` 에러율 임계치 초과 시 1분 이내 알림 발송 (Slack/웹훅 등) 확인
   - api 5xx 비율 1% 초과가 30초 이어지면 알림(규칙 평가 15초 간격). Alertmanager → Gmail SMTP 메일, 본문에 Grafana 알림 · 대시보드 · 무음 링크
   - 2026-12-02 테스트 알림: Alertmanager 발송 후 같은 분 안에 메일 도착. 5xx 발생부터 메일 도착까지 전체 구간은 6장 After 측정 때 잰다
+  - 2026-12-10 M6: 5xx 기준 초과 30초 뒤 firing, 메일 같은 분 도착. 고장 시작부터 1분 26초
 
 ### 4.3 LokiStack 로그 연동 (`S3-5`) — 팀원C
 - [ ] **로그 수집 확인:** LokiStack에서 `studyroom-api`, `studyroom-vision` JSON 로그 조회 확인
@@ -252,22 +266,23 @@
 
 ## 5. 관리자 대시보드 (`admin`) 구현 (`S2-8`, `S3-6`) — 팀원A
 
-- [ ] **`admin/` 서비스 구현 및 컨테이너화:**
+- [x] **`admin/` 서비스 구현 및 컨테이너화:**
   - 프론트 + 경량 API 서버 작성, `Containerfile` 생성, Helm 차트에 포함 (`requests`/`limits` 및 `restricted-v2` SCC: `runAsNonRoot`, `drop: ["ALL"]`, `RuntimeDefault` 적용)
   - #54: FastAPI 서버 + 정적 화면, `Containerfile`(`ubi9/python-312`, `USER 1001`), 관리자 로그인, 버튼 플래그(`ADMIN_ACTIONS_ENABLED`), PR 파이프라인 `admin-test` · `admin-build` 추가. [admin/README.md](../admin/README.md)
   - #55: Helm `admin`(dev만 켬, Service는 항상), 전용 Secret `studyroom-admin-secret`, nginx `/admin/` 프록시, main 머지 파이프라인이 admin 이미지도 같은 SHA로 빌드 · 태그 갱신
   - `web/nginx/api-proxy.conf`에 `/admin/` 프록시 경로 추가 (`studyroom-admin` 연결)
   - 일반 사용자와 분리된 관리자 인증 적용
   - 부하·장애 버튼 활성화 플래그(환경변수)로 평소 비활성화 가능하게 구성
-- [ ] **RBAC 최소 권한 설정:** `admin` 전용 ServiceAccount에 자기 네임스페이스 내 Pod 조회·삭제, Job 생성·조회, Deployment 조회, (CI 구축 시) `PipelineRun` 생성 권한만 부여
+- [x] **RBAC 최소 권한 설정:** `admin` 전용 ServiceAccount에 자기 네임스페이스 내 Pod 조회·삭제, Job 생성·조회, Deployment 조회, (CI 구축 시) `PipelineRun` 생성 권한만 부여
   - #55: Role `studyroom-admin`(Pod 조회 · 삭제, Job 생성 · 조회 · 삭제, Deployment · HPA 조회). #58에서 Deployment patch 추가, `team1` PipelineRun · TaskRun 조회는 `k8s/admin-pipeline-viewer.yaml`로 따로
-- [ ] **대시보드 화면 구현:**
+- [x] **대시보드 화면 구현:**
   - 상단: 환경(`dev`/`prod`), 현재 버전(`/api/version`), 마지막 배포 시각
   - 지표: 동시 접속자, RPS, p95, 에러율, 파드 수(`api`·`web`·`vision`)·HPA 목표치, 배포 진행 상태
   - 하단: 이벤트 기록(누른 버튼, 시각, 실행 중 에러율·p95)
   - #56: 상단(환경 · 버전 · 마지막 배포 · 배포 상태)과 지표(동시 접속자 · RPS · 하트비트 p95 · 5xx 에러율 · 웹소켓 연결 · 비정상 끊김), 서비스별 파드 · HPA · CPU · 이미지 · 배포 진행. 지표는 `team1` Prometheus(Grafana와 같은 쿼리), 파드 · HPA는 Kubernetes API. 이벤트 기록은 #59
-- [ ] **Sprint 2 MVP 최소판 (`S2-8`, ~12/4):** 현재 버전·파드 수 표시 + **`[접속 폭증]`** 버튼 우선 구현
-- [ ] **5개 시연 버튼 구현 (`S3-6`):**
+- [x] **Sprint 2 MVP 최소판 (`S2-8`, ~12/4):** 현재 버전·파드 수 표시 + **`[접속 폭증]`** 버튼 우선 구현
+  - 2026-12-09 #56 · #57 머지로 완료 (일정보다 늦음). dev Route `/admin/`, prod는 `admin.enabled: false`
+- [x] **5개 시연 버튼 구현 (`S3-6`):** 2026-12-09 #58 · #59 머지로 완료. M1~M6 측정에 그대로 썼다 ([MEASUREMENTS.md](MEASUREMENTS.md))
   1. **`[접속 폭증]`**: k6 Job 실행 (가상 학생 수·시간 상한 적용, 공용 Router 우회해 `studyroom-web` Service 직접 요청)
      - #57: `charts/studypals/files/k6/students.js`. 상한 700명(#66, B2 약 325명의 2배) · 유지 900초, 한 번에 부하 하나, 결과 요약을 화면에서 본다. 2026-12-09 dev에서 4명 40초 실행: 하트비트 46회 모두 200, 간격 3초, 15초 끊김 0
   2. **`[배포]`**: Tekton `PipelineRun` 트리거 (짧은 시연용 롤링 업데이트 재시작 모드 포함. CI 미구축 시 재시작 모드만 사용)
@@ -285,16 +300,17 @@
 
 ## 6. 검증 · After 측정 · Showcase 준비 (`S3-9`, DoD) — 팀원C (공동)
 
-- [ ] **After 지표 실측 (`M1~M6`):** B1~B4와 동일한 시나리오로 고도화 환경 측정
+- [x] **After 지표 실측 (`M1~M6`):** B1~B4와 동일한 시나리오로 고도화 환경 측정
   - `M1` 배포 리드타임: 10분 이내, 수동 0회 → 2026-12-09 #77 머지 → dev 반영 약 3분 36초, 머지 외 수동 0회 ✅ (prod는 승격 PR 1회 추가)
   - `M2` 배포 빈도: 부하 중 하루 10회 이상 무중단 배포 가능 검증 → 230명 부하 중 약 9분에 롤링 배포 3회, 실패 0% · 15초 끊김 0, 12/9 자동 배포 8회 ✅
   - `M3` 부하 중 배포 실패율: 1% 미만 → 2026-12-09 dev 230명 [배포] 중 0.008% ✅
   - `M4` 공부시간 끊김: 15초 공백 0명 → [배포] · [방 죽이기] 모두 0회 ✅
   - `M5` 피크 p95 응답 시간: B2 한계 2배 접속자에서 500ms 이하 → 650명에서 12~26ms ✅ (상세는 `PRD.md` 3장)
-  - `M6` 복구 시간(MTTR): 알림 1분 이내, `git revert` 복구 3분 이내
-- [ ] **Before / After 비교표 작성:** `PRD.md` 및 발표 자료에 실측 수치 반영 (`PRD.md` 3장 M1 · M2 · M3 · M4 · M5 반영, M6와 발표 자료 남음)
+  - `M6` 복구 시간(MTTR): 알림 1분 이내, `git revert` 복구 3분 이내 → 2026-12-10 이미지 태그 롤백으로 고장부터 알림 25초, 알림부터 복구 2분 4초 ✅ (코드 revert는 이미지를 다시 빌드해 7분 33초)
+- [ ] **Before / After 비교표 작성:** `PRD.md` 및 발표 자료에 실측 수치 반영 (`PRD.md` 3장 M1~M6 반영, 요약은 [MEASUREMENTS.md](MEASUREMENTS.md). 발표 자료 남음)
 - [ ] **DoD 최종 점검:** 모든 컨테이너 `requests`/`limits`, `restricted-v2` SCC, ConfigMap/Secret 분리, `README.md`·`PRD.md` 최신화 확인
 - [ ] **Showcase 시연 리허설:** `PRD.md` 11장의 "기말 전날 밤 11시" 7단계 시나리오 리허설
+  - 리허설이 끝나면 시연 전에 dev의 `부하 <실행 id> <번호>` 방을 정리한다. 부하 방은 3일 뒤에야 자동으로 지워져, 리허설 때 생긴 방이 시연 화면 방 목록에 남는다 (2026-12-10 기준 206개)
 
 ---
 
@@ -303,7 +319,11 @@
 - ~~**트레이싱 (`09`)**~~ **제외 (S2-1):** 클러스터에 Tempo가 없다([ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 1장). Micrometer Tracing(OTel bridge)은 2.1에서 로그 `trace_id`를 만드는 데만 쓰고 OTLP exporter는 붙이지 않는다
 - [ ] **네트워크 격리 (`10`):** `NetworkPolicy` 적용 (`web → api:8080`, `web → vision:8000`, `api → postgres:5432`, `api → redis:6379`만 허용)
   - `/api/version`은 외부에서 막혀 클러스터 안에서만 호출하므로 `admin → api:8080`, 스모크 테스트(Tekton `PipelineRun` 파드) `→ api:8080`도 허용해야 함
-- [ ] **백업 (`11`):** PostgreSQL `pg_dump` · Redis AOF 백업 `CronJob` 구성
+  - #98: 차트 `networkPolicy`로 추가하고 dev에서 켬. 기본 차단 후 위 경로와 Router → web, k6 Job → web, `team1` Prometheus → api:8081 · vision:8000만 연다. dev 확인 후 prod (절차는 [차트 README](../charts/studypals/README.md) "네트워크 격리")
+- [ ] **백업 (`11`):** PostgreSQL `pg_dump` · Redis 백업 `CronJob` 구성
+  - #100: 차트 `backup`으로 추가하고 dev에서 켬. 매일 04:00 KST에 `pg_dump`와 Redis RDB 스냅샷(`redis-cli --rdb`)을 PVC `studyroom-backup`에 남기고 7개씩 보존한다. Redis는 AOF 파일 대신 RDB로 받는다(AOF 복사는 같은 노드 마운트와 재작성 중지가 필요)
+  - NetworkPolicy(#98)의 `studyroom-postgres` · `studyroom-redis`에 백업 파드(`component=backup`) 경로를 더함
+  - 백업 · 복원 절차는 로컬 컨테이너로 확인함(2026-12-11). dev 수동 실행 · 복원 연습 후 prod에서 켬 (절차는 [차트 README](../charts/studypals/README.md) "백업")
 - [ ] **졸음(`DROWSY`) 감지:** 눈 감김 점수 기반 모델(MediaPipe Face Landmarker 등) 전환 및 1~2초 주기 부하 대응
 - [ ] **정적 파일 해시 캐시 · WebRTC P2P 캠:** 정적 에셋 해시 캐시 및 WebSocket 기반 실시간 시그널링 (채팅 이관은 2.3)
 

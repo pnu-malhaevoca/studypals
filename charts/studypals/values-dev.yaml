@@ -24,6 +24,12 @@ admin:
   actionsEnabled: true  # 부하 · 장애 버튼. 부하는 team1-dev에만 걸린다 (prod는 끔)
 route:
   host: ""
+# Ingress isolation (#98). Enable in prod after it has been verified here.
+networkPolicy:
+  enabled: true
+# PostgreSQL and Redis backup CronJob (#100). Enable in prod after a backup and restore have been verified here.
+backup:
+  enabled: true
 # studyroom-secret for team1-dev, sealed for this namespace and name only (docs/SECRETS.md).
 sealedSecret:
   enabled: true

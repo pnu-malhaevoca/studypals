@@ -66,6 +66,44 @@ def secret_checksum(objects, name):
     return annotations.get("checksum/secret")
 
 
+# Pods of the team1 MonitoringStack Prometheus (k8s/monitoring/monitoringstack.yaml).
+PROMETHEUS_LABELS = {"app.kubernetes.io/name": "prometheus", "app.kubernetes.io/instance": "studypals"}
+
+
+def peer_name(peer):
+    """Name a NetworkPolicy peer. Any peer the chart is not meant to allow fails the test."""
+    namespace = peer.get("namespaceSelector")
+    pods = peer.get("podSelector")
+    if namespace is None:
+        labels = pods["matchLabels"]
+        if labels == {"app": "studyroom-loadtest"}:
+            return "k6"
+        assert set(labels) == {"app", "component"} and labels["app"] == "studyroom", peer
+        return labels["component"]
+    if namespace == {"matchLabels": {"policy-group.network.openshift.io/ingress": ""}} and pods is None:
+        return "router"
+    assert namespace == {"matchLabels": {"kubernetes.io/metadata.name": "team1"}}, peer
+    if pods == {"matchLabels": PROMETHEUS_LABELS}:
+        return "prometheus"
+    assert pods == {"matchExpressions": [{"key": "tekton.dev/pipelineRun", "operator": "Exists"}]}, peer
+    return "tekton"
+
+
+def network_paths(objects):
+    """(receiving component, container port, sender) for every path the NetworkPolicies open."""
+    paths = set()
+    for (kind, name), policy in objects.items():
+        if kind != "NetworkPolicy" or name == "studyroom-default-deny":
+            continue
+        component = policy["spec"]["podSelector"]["matchLabels"]["component"]
+        ports = {port["name"]: port["containerPort"] for port in container(objects, component)["ports"]}
+        for rule in policy["spec"]["ingress"]:
+            for port in rule["ports"]:
+                for peer in rule["from"]:
+                    paths.add((component, ports[port["port"]], peer_name(peer)))
+    return paths
+
+
 class ChartTest(unittest.TestCase):
     def test_environment_resources_and_external_ownership(self):
         # Both environments' Secrets are sealed in Git (docs/SECRETS.md).
@@ -92,6 +130,11 @@ class ChartTest(unittest.TestCase):
                         (kind, "studyroom-admin")
                         for kind in ("Deployment", "ServiceAccount", "Role", "RoleBinding")
                     } | {("ConfigMap", "studyroom-k6-scripts")}
+                    # NetworkPolicy (#98) and backups (#100) are verified in dev before prod turns them on.
+                    expected |= {
+                        ("NetworkPolicy", f"studyroom-{name}")
+                        for name in ("default-deny", "web", "api", "vision", "admin", "postgres", "redis")
+                    } | {("CronJob", "studyroom-backup"), ("PersistentVolumeClaim", "studyroom-backup")}
                 self.assertEqual(set(objects), expected)
                 # Namespace comes from Helm/ArgoCD's destination, never hardcoded.
                 self.assertTrue(all("namespace" not in item["metadata"] for item in objects.values()))
@@ -341,6 +384,128 @@ class ChartTest(unittest.TestCase):
             self.assertEqual(security["capabilities"]["drop"], ["ALL"])
             self.assertEqual(security["seccompProfile"]["type"], "RuntimeDefault")
             self.assertNotIn("runAsUser", security)
+
+    def test_network_policy_opens_only_the_paths_the_app_uses(self):
+        objects = render("dev")
+        policies = {name: item for (kind, name), item in objects.items() if kind == "NetworkPolicy"}
+        # NetworkPolicies add up, so everything is denied first and each path is opened on the receiving side.
+        self.assertEqual(policies.pop("studyroom-default-deny")["spec"], {"podSelector": {}, "policyTypes": ["Ingress"]})
+        for name, policy in policies.items():
+            with self.subTest(policy=name):
+                # Egress stays open: DNS, and admin's calls to the Kubernetes API and Prometheus.
+                self.assertEqual(policy["spec"]["policyTypes"], ["Ingress"])
+                labels = objects[("Deployment", name)]["spec"]["template"]["metadata"]["labels"]
+                self.assertEqual(policy["spec"]["podSelector"], {"matchLabels": labels})
+        self.assertEqual(network_paths(objects), {
+            ("web", 8080, "router"), ("web", 8080, "k6"),
+            # admin and the smoke test call /api/version in the cluster because the Route hides it.
+            ("api", 8080, "web"), ("api", 8080, "admin"), ("api", 8080, "tekton"), ("api", 8081, "prometheus"),
+            ("vision", 8000, "web"), ("vision", 8000, "prometheus"),
+            ("admin", 8000, "web"),
+            # The backup CronJob (#100) reads both databases over the network.
+            ("postgres", 5432, "api"), ("postgres", 5432, "backup"),
+            ("redis", 6379, "api"), ("redis", 6379, "backup"),
+        })
+        # The k6 peer is the label admin puts on its load test pods.
+        self.assertIn('"app": "studyroom-loadtest"', (ROOT / "admin/loadtest.py").read_text(encoding="utf-8"))
+
+    def test_network_policy_follows_admin_and_smoke_test_settings(self):
+        # prod runs no admin, so neither admin nor its k6 Jobs get a path.
+        # Tekton keeps its path in prod: CI checks /api/version there for M1 (docs/PRD.md).
+        objects = render("prod", "networkPolicy.enabled=true")
+        self.assertNotIn(("NetworkPolicy", "studyroom-admin"), objects)
+        self.assertEqual({sender for _, _, sender in network_paths(objects)}, {"router", "web", "api", "tekton", "prometheus"})
+        no_smoke_test = render("dev", "networkPolicy.pipelineNamespace=")
+        self.assertNotIn("tekton", {sender for _, _, sender in network_paths(no_smoke_test)})
+        with tempfile.TemporaryDirectory() as directory:
+            no_prometheus = Path(directory) / "no-prometheus.yaml"
+            no_prometheus.write_text("networkPolicy:\n  prometheus: null\n")
+            for case in ({"overrides": ["networkPolicy.prometheus.namespace="]}, {"values_files": [no_prometheus]}):
+                with self.subTest(case=case), self.assertRaises(subprocess.CalledProcessError) as caught:
+                    render("dev", *case.get("overrides", []), values_files=case.get("values_files", ()))
+                self.assertIn("networkPolicy.prometheus.namespace is required", caught.exception.stderr)
+
+    def test_network_policy_lets_prometheus_scrape_every_service_monitor(self):
+        stack = yaml.safe_load((ROOT / "k8s/monitoring/monitoringstack.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(stack["metadata"]["namespace"], "team1")
+        self.assertEqual(PROMETHEUS_LABELS["app.kubernetes.io/instance"], stack["metadata"]["name"])
+        objects = render("dev")
+        scraped = set()
+        monitors = (ROOT / "k8s/monitoring/servicemonitors.yaml").read_text(encoding="utf-8")
+        for monitor in yaml.safe_load_all(monitors):
+            component = monitor["spec"]["selector"]["matchLabels"]["component"]
+            service_ports = {port["name"]: port["targetPort"] for port in objects[("Service", f"studyroom-{component}")]["spec"]["ports"]}
+            container_ports = {port["name"]: port["containerPort"] for port in container(objects, component)["ports"]}
+            for endpoint in monitor["spec"]["endpoints"]:
+                scraped.add((component, container_ports[service_ports[endpoint["port"]]]))
+        opened = {(component, port) for component, port, sender in network_paths(objects) if sender == "prometheus"}
+        self.assertEqual(opened, scraped)
+
+    def test_backup_dumps_both_databases_with_the_server_images(self):
+        objects = render("dev")
+        cronjob = objects[("CronJob", "studyroom-backup")]["spec"]
+        self.assertEqual((cronjob["schedule"], cronjob["timeZone"]), ("0 4 * * *", "Asia/Seoul"))
+        # A slow backup never overlaps the next one on the single-node (EBS) volume.
+        self.assertEqual(cronjob["concurrencyPolicy"], "Forbid")
+        pod = cronjob["jobTemplate"]["spec"]["template"]
+        # The NetworkPolicies of postgres and redis let exactly these labels in.
+        self.assertEqual(pod["metadata"]["labels"], {"app": "studyroom", "component": "backup"})
+        self.assertEqual(pod["spec"]["restartPolicy"], "Never")
+        self.assertEqual(pod["spec"]["volumes"], [{"name": "backup", "persistentVolumeClaim": {"claimName": "studyroom-backup"}}])
+        annotations = objects[("PersistentVolumeClaim", "studyroom-backup")]["metadata"]["annotations"]
+        # Argo CD ignores Helm's keep policy: Prune=false keeps the backups when backup.enabled is turned off.
+        self.assertEqual(annotations["argocd.argoproj.io/sync-options"], "Prune=false")
+        config = objects[("ConfigMap", "studyroom-config")]["data"]
+        expected_env = {
+            "postgres": {"PGHOST": config["DB_HOST"], "PGPORT": config["DB_PORT"], "BACKUP_KEEP": "7"},
+            "redis": {"REDIS_HOST": config["REDIS_HOST"], "REDIS_PORT": config["REDIS_PORT"], "BACKUP_KEEP": "7"},
+        }
+        expected_secret_keys = {
+            "postgres": {"PGUSER": "POSTGRESQL_USER", "PGPASSWORD": "POSTGRESQL_PASSWORD", "PGDATABASE": "POSTGRESQL_DATABASE"},
+            "redis": {"REDISCLI_AUTH": "REDIS_PASSWORD"},
+        }
+        # The chart does not run the Redis restore script, so nothing else would catch a syntax error in it.
+        subprocess.run(["bash", "-n", str(CHART / "files/backup/redis-restore.sh")], check=True)
+        containers = {item["name"]: item for item in pod["spec"]["containers"]}
+        self.assertEqual(set(containers), {"postgres", "redis"})
+        for name, backup in containers.items():
+            with self.subTest(container=name):
+                # The server's own image, so pg_dump and redis-cli match the server version.
+                self.assertEqual(backup["image"], container(objects, name)["image"])
+                script = CHART / f"files/backup/{name}.sh"
+                subprocess.run(["bash", "-n", str(script)], check=True)
+                self.assertEqual(backup["command"], ["/bin/bash", "-c"])
+                self.assertEqual([arg.strip() for arg in backup["args"]], [script.read_text(encoding="utf-8").strip()])
+                self.assertEqual(plain_env(backup), expected_env[name])
+                references = {entry["name"]: entry["valueFrom"]["secretKeyRef"] for entry in backup["env"] if "valueFrom" in entry}
+                self.assertEqual({env: ref["key"] for env, ref in references.items()}, expected_secret_keys[name])
+                self.assertEqual({ref["name"] for ref in references.values()}, {"studyroom-secret"})
+                self.assertEqual(backup["volumeMounts"], [{"name": "backup", "mountPath": "/backup"}])
+                self.assertTrue(backup["resources"]["requests"])
+                self.assertTrue(backup["resources"]["limits"])
+                security = backup["securityContext"]
+                self.assertTrue(security["runAsNonRoot"])
+                self.assertFalse(security["allowPrivilegeEscalation"])
+                self.assertEqual(security["capabilities"]["drop"], ["ALL"])
+                self.assertEqual(security["seccompProfile"]["type"], "RuntimeDefault")
+                self.assertNotIn("runAsUser", security)
+
+    def test_backup_is_opt_in_and_validates_settings(self):
+        # prod turns backups on after a backup and restore have been verified in dev (#100).
+        no_backup = render("dev", "backup.enabled=false")
+        for objects in (render("prod"), no_backup):
+            self.assertFalse({key for key in objects if key[1] == "studyroom-backup"})
+        self.assertNotIn("backup", {sender for _, _, sender in network_paths(no_backup)})
+        objects = render("dev", "backup.keep=14", "backup.timeZone=", "backup.persistence.storageClass=gp3")
+        cronjob = objects[("CronJob", "studyroom-backup")]["spec"]
+        self.assertNotIn("timeZone", cronjob)
+        for backup in cronjob["jobTemplate"]["spec"]["template"]["spec"]["containers"]:
+            self.assertEqual(plain_env(backup)["BACKUP_KEEP"], "14")
+        self.assertEqual(objects[("PersistentVolumeClaim", "studyroom-backup")]["spec"]["storageClassName"], "gp3")
+        for value in ("0", "-1", "2.5", "abc"):
+            with self.subTest(keep=value), self.assertRaises(subprocess.CalledProcessError) as caught:
+                render("dev", f"backup.keep={value}")
+            self.assertIn("backup.keep must be a positive integer", caught.exception.stderr)
 
     def test_admin_uses_its_own_secret_and_safe_defaults(self):
         objects = render("dev", "existingSecret=custom-secret")

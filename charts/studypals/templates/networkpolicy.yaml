@@ -1,0 +1,194 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $pipelineNamespace := .Values.networkPolicy.pipelineNamespace }}
+# 네트워크 격리 (#98): 이 네임스페이스 파드로 들어오는 트래픽을 모두 막고, 아래 정책이 연 경로만 허용한다.
+# NetworkPolicy는 합집합이라, 경로를 열 때는 받는 쪽 정책에 보내는 쪽을 더한다.
+# kubelet probe는 OVN-Kubernetes가 노드 트래픽으로 허용하므로 따로 열지 않는다.
+# 나가는 트래픽은 막지 않는다: DNS, admin의 Kubernetes API(호스트 네트워크) · team1 Prometheus 호출.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: studyroom-default-deny
+  labels:
+    app: studyroom
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# web 8080: Route(공용 Router), 관리자 부하 버튼의 k6 Job(LOADTEST_TARGET)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: studyroom-web
+  labels:
+    app: studyroom
+    component: web
+spec:
+  podSelector:
+    matchLabels:
+      app: studyroom
+      component: web
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              policy-group.network.openshift.io/ingress: ""
+        {{- if .Values.admin.enabled }}
+        - podSelector:
+            matchLabels:
+              app: studyroom-loadtest
+        {{- end }}
+      ports:
+        - port: http
+---
+# api 8080: web(nginx /api/), admin(/api/version · /api/internal/), team1 Tekton 스모크 테스트
+# api 8081: team1 Prometheus(/actuator/prometheus)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: studyroom-api
+  labels:
+    app: studyroom
+    component: api
+spec:
+  podSelector:
+    matchLabels:
+      app: studyroom
+      component: api
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: studyroom
+              component: web
+        {{- if .Values.admin.enabled }}
+        - podSelector:
+            matchLabels:
+              app: studyroom
+              component: admin
+        {{- end }}
+        {{- with $pipelineNamespace }}
+        # /api/version은 Route에서 404라 스모크 테스트는 Service를 직접 부른다.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . | quote }}
+          podSelector:
+            matchExpressions:
+              - key: tekton.dev/pipelineRun
+                operator: Exists
+        {{- end }}
+      ports:
+        - port: http
+    - from:
+        {{- include "studypals.prometheusPeer" . | nindent 8 }}
+      ports:
+        - port: actuator
+---
+# vision 8000: web(nginx /vision/), team1 Prometheus(/metrics, 같은 포트)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: studyroom-vision
+  labels:
+    app: studyroom
+    component: vision
+spec:
+  podSelector:
+    matchLabels:
+      app: studyroom
+      component: vision
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: studyroom
+              component: web
+        {{- include "studypals.prometheusPeer" . | nindent 8 }}
+      ports:
+        - port: http
+{{- if .Values.admin.enabled }}
+---
+# admin 8000: web(nginx /admin/)만. 로그인은 admin이 확인한다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: studyroom-admin
+  labels:
+    app: studyroom
+    component: admin
+spec:
+  podSelector:
+    matchLabels:
+      app: studyroom
+      component: admin
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: studyroom
+              component: web
+      ports:
+        - port: http
+{{- end }}
+---
+# postgres 5432: api, 백업 CronJob(pg_dump, 켠 환경만)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: studyroom-postgres
+  labels:
+    app: studyroom
+    component: postgres
+spec:
+  podSelector:
+    matchLabels:
+      app: studyroom
+      component: postgres
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: studyroom
+              component: api
+        {{- if .Values.backup.enabled }}
+        - podSelector:
+            matchLabels:
+              app: studyroom
+              component: backup
+        {{- end }}
+      ports:
+        - port: postgres
+---
+# redis 6379: api, 백업 CronJob(redis-cli --rdb, 켠 환경만). vision은 Redis를 쓰지 않는다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: studyroom-redis
+  labels:
+    app: studyroom
+    component: redis
+spec:
+  podSelector:
+    matchLabels:
+      app: studyroom
+      component: redis
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: studyroom
+              component: api
+        {{- if .Values.backup.enabled }}
+        - podSelector:
+            matchLabels:
+              app: studyroom
+              component: backup
+        {{- end }}
+      ports:
+        - port: redis
+{{- end }}
