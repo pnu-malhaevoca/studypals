@@ -8,8 +8,8 @@
 > - 확장 · 모니터링: `api` HPA 2~8(S3-3, #35). 12/9 650명 부하에서 8개까지 늘고 끝나면 2개로 돌아왔다. `team1`에 COO Prometheus · Alertmanager · Grafana(S3-4, #38): dev · prod `api` · `vision` 수집, 서비스 현황 · 채팅 웹소켓 · 로그 대시보드, 5xx 메일 알림. [k8s/monitoring/README.md](../k8s/monitoring/README.md)
 > - 관리자 대시보드(S2-8 · S3-6, #54~#59): dev `/admin/`에서 버전 · 지표 · 파드를 보고 시연 버튼 5개를 누른다. 방 채팅은 스위치로 웹소켓 전환 (#46, 12/9 dev 전환).
 > - After 측정(6장): M1~M5 목표 달성 (`PRD.md` 3장). M6는 12/10에 쟀다 (기록은 #82).
-> - 12/17: dev 스모크 테스트 통과 시 prod 승격 PR 자동 생성(S3-8, #111). 첫 승격 #112로 prod도 `54af3e0`. NetworkPolicy · 백업은 dev · prod 모두 켬(#107). Loki 로그 패널 확인(S3-5, #109).
-> - 남은 일: 롤백 검증의 Flyway 실패 시나리오, 시연용 디자인 변경(2.2), 웹소켓 남은 작업(2.3), DoD 점검, 시연 리허설 · 발표 자료.
+> - 12/17: dev 스모크 테스트 통과 시 prod 승격 PR 자동 생성(S3-8, #111). 첫 승격 #112로 prod도 `54af3e0`. NetworkPolicy · 백업은 dev · prod 모두 켬(#107). Loki 로그 패널 확인(S3-5, #109). 웹소켓 후속(#121 · #123 · #124 · #125)과 정적 파일 해시 캐시(#122) 머지로 승격 PR 자동 흐름을 끝까지 확인(#128 · #129), #129로 prod `1a74861`. 채팅 폴링 / 웹소켓 비교 측정(#119).
+> - 남은 일: 롤백 검증의 Flyway 실패 시나리오, 시연용 디자인 변경(2.2), DoD 점검, 시연 리허설 · 발표 자료.
 
 ---
 
@@ -178,7 +178,10 @@
   - 결정(2026-12-17): 스모크 테스트는 기능 버그를 거르지 못해서 prod에 바로 올리지 않고 **승격 PR을 자동으로 연다**. 머지는 approve 받아 사람이 한다. 파이프라인이 연 이전 승격 PR은 새 PR이 열릴 때 닫아 최신 하나만 남긴다 (#111, [.tekton/README.md](../.tekton/README.md) 6장)
   - 2026-12-17 새 두 단계(`smoke-test-dev` · `open-prod-pr`)만 수동으로 돌려 확인: 59초, dev `/api/version` 30번 연속 `54af3e0` · healthz 200 → 승격 PR #112. 같은 태그로 다시 돌리면 #112를 그대로 씀
   - #112 머지(19:32:54Z) → prod Deployment 이미지 변경 15초 → web · api · vision 롤아웃 완료 1분 5초. prod `/api/version` `54af3e0`, 재시작 · 5xx · 경고 로그 0. prod는 12/1 `85f3b7e` 이후 처음 올라감
-  - 남은 확인: 앱 코드 머지로 빌드부터 승격 PR까지 전체가 도는지, 이전 승격 PR을 실제로 닫는지 (가짜 API로만 확인)
+  - 앱 코드 머지로 전체 흐름 확인 (날짜는 KST 2026-12-17, 시각은 UTC):
+    - #121 · #123 · #124 · #125를 1분 안에 연달아 머지(20:46:13Z~20:47:10Z) → 앞선 main 실행 3개는 `cancel-in-progress`로 취소되고 마지막 실행만 끝까지 돌았다. 마지막 머지부터 4분 48초 뒤 dev `373ae05` · 승격 PR #128 (20:51:58Z)
+    - #122 머지(20:53:21Z) → 5분 42초 뒤 dev `1a74861` · 승격 PR #129 (20:59:03Z). 1초 뒤 파이프라인이 #128을 닫았다 (이전 승격 PR 닫기 확인)
+    - #129 머지(08:18:34Z, 12/17 17:18 KST) → Argo CD가 14초 뒤 새 파드를 만들고 web · api · vision 새 파드 모두 Ready까지 1분 15초. prod `/api/version` `1a74861`, `/` · `/api/healthz` · `/vision/healthz` 200, 재시작 0
 - [ ] **롤백 검증 (`M6`):** 의도적 에러 버전 배포 → `git revert` 커밋 → 3분 이내 원복 확인 (Flyway 마이그레이션 실패 시 PostgreSQL 트랜잭션 롤백 동작 포함)
   - 강사님 답변(2026-12-17 기록): 알림 후 자동 revert는 유스케이스에 있으면 권장하지만, 시간이 부족하고 목표에 없으면 하지 않아도 된다 (다음 개발 사항으로 가능)
   - 2026-12-10 에러 버전(#84, 방 목록 500) → 알림 → revert(#86): revert 머지부터 복구까지 3분 58초, 알림부터 7분 33초로 3분 넘음(이미지 재빌드). 같은 날 이미지 태그만 되돌린 재측정(#89 → #91)은 알림부터 복구 2분 4초, revert 머지부터 58초 ✅. Flyway 실패 시나리오는 남음 (`PRD.md` 3장 M6)
@@ -353,62 +356,7 @@
   - #120: `web/Containerfile` 빌드 단계(`web/build/hash_assets.py`)가 `*.js · *.css`를 `이름.<해시 10자>.확장자`로 한 벌 더 복사하고, `index.html`의 CSS 링크 · 진입 스크립트를 해시 이름으로, importmap에 `"/scene.js": "/scene.<해시>.js"` 대응표를 넣는다. JS 안의 import 경로는 그대로라 파일 하나를 고치면 그 파일 이름만 바뀐다. 원본 폴더의 `web/`는 바뀌지 않는다
   - nginx: 해시 이름은 `public, max-age=31536000, immutable`, `html`과 원래 이름은 지금처럼 `no-cache`. 롤링 배포 중 다른 버전의 `index.html`이 가리킨 해시 이름이 없으면 원래 이름 파일로 대신 응답한다(그 응답은 `no-cache`). Route가 고정 세션 쿠키를 줘서 한 브라우저는 보통 같은 파드로 간다
   - 2026-12-17 로컬 확인(실제 nginx 설정 + 헤드리스 Chrome): 첫 방문 JS · CSS 33건 모두 해시 이름 · 원래 이름 요청 0건, importmap 모듈 28개 모두 불러짐. 두 번째 방문 27건 모두 캐시에서(서버 요청 0건). `ui.js`만 바꿔 다시 빌드하면 그 파일 1건만 새로 받음. `/admin/` 요청은 그대로 admin으로 감
-  - 남은 확인: dev 배포 뒤 같은 확인, 이후 prod 승격
+  - 2026-12-17 클러스터 확인 (`1a74861`, dev는 #122 머지 파이프라인 · prod는 승격 PR #129): `index.html`이 해시 이름(예: `api.ee77821cbc.js`)을 가리키고, 해시 이름은 `public, max-age=31536000, immutable`, `/`는 `no-cache`로 나간다. dev · prod 같다
+    - 쿠키 없이 받은 첫 응답에는 Router가 `cache-control: private`을 하나 더 붙인다 (고정 세션 쿠키를 새로 줄 때). 쿠키가 있는 요청에는 nginx 헤더만 나가므로, `index.html`에서 쿠키를 받은 브라우저는 그대로 캐시한다
+    - 두 번째 방문 캐시 적중과 바뀐 파일만 새로 받는 것은 로컬에서만 확인했다 (위)
 - [ ] **WebRTC P2P 캠:** WebSocket 기반 실시간 시그널링 (채팅 이관은 2.3)
-
-### 7.1 기술 범위(01~12) 밖 추가 후보 — 지금 권한으로 가능
-
-팀 권한(네임스페이스 `admin`)으로 바로 할 수 있는 항목이다. 괄호 안 지표는 [PRD.md](PRD.md) 3장 M1~M6.
-
-- [ ] **점진적 배포 (Argo Rollouts 카나리, `M3` · `M6`):** `api`를 `Rollout`으로 바꿔 10% → 50% → 100% 순서로 배포한다. 단계마다 `AnalysisTemplate`이 `team1` Prometheus의 5xx 비율을 조회하고, 기준을 넘으면 자동으로 중단 · 롤백한다
-  - 먼저 확인: `oc api-resources | grep -iE 'rollout|analysistemplate'`, `oc auth can-i create rolloutmanagers.argoproj.io -n team1-dev`. OpenShift GitOps는 `RolloutManager`로 Argo Rollouts를 지원하지만 이 클러스터에서 쓸 수 있는지는 아직 모른다. 없으면 7.2로 요청한다
-  - Route 트래픽 플러그인 없이 레플리카 비율 카나리로 시작한다. `api` HPA의 `scaleTargetRef`는 `Rollout`으로 바꾼다
-  - CRD를 못 쓰면 대안: OpenShift Route `alternateBackends` 가중치로 직접 카나리 · 블루그린
-  - 시연 효과: "에러 버전 배포 → 알림 → `git revert`로 3분 안에 복구"를 "10% 단계에서 자동 중단"으로 바꿀 수 있다
-- [ ] **이미지 취약점 스캔 · SBOM (Trivy, CI 가산점):** `push-main` 파이프라인에서 이미지 빌드 직후 Trivy로 스캔하고, CRITICAL이 있으면 `update-dev-values`(deploy 커밋)를 막는다. SBOM(CycloneDX)은 결과물로 남긴다
-  - Trivy 이미지는 k6처럼 `ImageStream`으로 내부 레지스트리에 미러링한다 (#30). 취약점 DB를 받으려면 외부 접속이 필요하다
-  - Tekton Chains(이미지 서명 · 출처 증명)가 OpenShift Pipelines에서 켜져 있는지 확인: `oc -n team1 get taskrun -o yaml | grep chains.tekton.dev`. 켜져 있으면 서명까지 같이 내세운다
-- [ ] **Policy as Code (conftest/OPA · kube-linter · hadolint):** PR 파이프라인 `chart-test`에서 Helm 렌더 결과를 정책으로 검사한다
-  - 규칙 예: 모든 컨테이너에 `resources` · probe · `securityContext` 필수, `latest` 태그 금지, `api` `maxUnavailable: 0` 유지. 기존 `tests/helm` pytest 검사와 겹치는 것은 한쪽으로 정리한다
-  - `hadolint`로 `Containerfile` 3종을 검사한다
-  - 배포 시점에 강제하는 클러스터 정책 엔진(Kyverno · Gatekeeper)은 7.2. 그 전까지는 CI에서 대신 막는다
-- [ ] **SLO · 에러 버짓 · burn-rate 알림 (`M5` · `M6`):** 가용성(5xx)과 하트비트 p95 500ms 이하를 SLO로 정의하고, 다중 윈도우 burn-rate 알림 규칙을 추가한다
-  - Sloth CLI로 `PrometheusRule`을 생성해 커밋한다 (컨트롤러 설치 불필요). 생성물의 `apiVersion`은 COO에 맞게 `monitoring.rhobs/v1`로 바꾼다
-  - Grafana에 에러 버짓 잔량 패널을 추가한다
-  - M6(알림 1분 이내)용 기존 "5xx 1% 초과 30초" 알림은 그대로 둔다
-- [ ] **외부 합성 모니터링 (blackbox_exporter, `M3` · `M4`):** `team1`에 blackbox_exporter를 띄워 dev · prod Route 외부 주소(`/api/healthz`)를 5초마다 호출하고, 성공률 · 응답 시간을 Grafana에 그린다
-  - "배포 · 부하 중에도 외부에서 끊김이 없었다"는 근거로 6장 After 측정에 쓴다
-  - COO `Probe`(`monitoring.rhobs`)를 쓸 수 있는지 확인하고, 안 되면 `ServiceMonitor` + `params`로 붙인다
-- [ ] **k6 성능 회귀 게이트 (`M5`):** dev 스모크 테스트 뒤에 짧은 k6(1분 이내, `http_req_duration` `p(95)<500`)를 돌려 실패하면 prod 승격을 막는다
-  - k6 이미지는 #30 미러를 쓴다. 공용 노드를 같이 쓰므로([ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 7장) 가상 사용자 수를 작게 잡는다
-- [ ] **무중단 DB 마이그레이션 (expand/contract, `M3`):** 롤링 중에는 구버전 · 신버전 파드가 같은 스키마를 쓴다. 그래서 컬럼 삭제 · 이름 변경은 "추가 → 코드 전환 → 삭제"처럼 두 번 이상의 배포로 나누는 규칙을 [CONTRIBUTING.md](CONTRIBUTING.md)에 적는다
-  - 지금은 앱이 뜰 때 Flyway가 돈다 (`spring.flyway.enabled: true`). Argo CD `PreSync` Hook Job으로 분리할지 검토한다 (마이그레이션이 실패하면 롤링 자체가 시작되지 않는다)
-  - CI에서 "직전 버전 이미지 + 새 스키마"로 테스트를 돌려 호환성을 확인하는 방법을 검토한다
-- [ ] **알림 기반 자동 복구 (`M6`):** Alertmanager webhook → Tekton `EventListener` → 마지막 deploy 커밋을 되돌리는 revert PR을 자동으로 만든다 (머지는 사람이)
-  - `EventListener` 생성 권한은 확인됨 ([ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 3장). 카나리 자동 롤백이 안 될 때의 대안
-- [ ] **Feature Flag (OpenFeature + flagd, `M2`):** 채팅 폴링/웹소켓 서버 스위치(2.3)처럼 배포와 기능 공개를 분리하는 방식을 일반화한다. flagd를 네임스페이스에 띄우고 플래그는 ConfigMap으로 관리한다
-- [ ] **의존성 자동 업데이트 (Renovate 또는 Dependabot):** Gradle · pip · 베이스 이미지 업데이트 PR을 자동으로 만든다
-  - `pr-rules.yml`의 브랜치 이름 · PR 제목 규칙(`Feature/#...`)에 걸리므로 봇 브랜치(`renovate/*` · `dependabot/*`) 예외를 추가해야 한다
-- [ ] **대시보드 GitOps (Argo CD Application, `team1`):** Grafana 대시보드(`k8s/monitoring/dashboards`)도 머지하면 Argo CD가 적용하게 한다. 지금은 `oc -n team1 apply -k`로 직접 적용해서, 머지 전 내용이 먼저 올라가거나 머지 뒤 적용을 잊으면 클러스터와 저장소가 어긋난다
-  - AppProject `team1`(대상 `team1`만, 클러스터 범위 리소스 제외)로 Application을 만든다. dev · prod 앱처럼 Argo CD UI에서 만들고 매니페스트는 `argocd/`에 둔다. 팀 계정으로 만들 수 있는지, 동기화되는지는 아직 확인하지 않았다 (1.1)
-  - 대시보드 ConfigMap 하나로 시작한다. Prometheus · Grafana가 dev · prod를 읽는 Role · RoleBinding은 다른 네임스페이스에 있어 `team1` 프로젝트로 배포할 수 없고, Secret(`studypals-grafana-admin` 등)은 손으로 관리한다 ([SECRETS.md](SECRETS.md))
-  - 옮길 때 첫 동기화에서 기존 ConfigMap을 Argo CD가 그대로 넘겨받는지 확인하고, `k8s/monitoring/README.md`의 적용 절차를 고친다
-
-### 7.2 클러스터 설치가 필요한 후보 — 강사님께 요청
-
-팀 권한으로는 클러스터 범위 리소스(CRD · ClusterRole · Operator)를 만들 수 없다 ([ROSA_ENV_CHECK.md](ROSA_ENV_CHECK.md) 3 · 4장). Sealed Secrets(#32)처럼 강사님께 설치를 요청한 뒤 진행한다.
-
-- [ ] **Argo Rollouts (7.1 확인 결과 못 쓸 때):** 요청: OpenShift GitOps `RolloutManager`(네임스페이스 범위)를 `team1-dev` · `team1-prod`에서 쓸 수 있게 해 달라고 하거나 Argo Rollouts 설치
-- [ ] **이벤트 기반 오토스케일링 (KEDA / Custom Metrics Autoscaler):** CPU 대신 하트비트 RPS · `vision` 요청 수 같은 앱 지표로 `api` · `vision`을 확장한다. 시험 기간 피크에 CPU보다 먼저 반응한다
-  - 요청: Custom Metrics Autoscaler Operator 설치. `ScaledObject`가 `team1` Prometheus를 조회하도록 `TriggerAuthentication`으로 연결한다
-- [ ] **VPA (Vertical Pod Autoscaler):** 실측 사용량으로 `requests`/`limits` 추천값을 받아 차트 값을 조정한다
-  - 요청: VPA Operator 설치. HPA(CPU)와 같은 리소스를 자동으로 바꾸면 충돌하므로 `updateMode: "Off"`(추천만)로 쓴다
-- [ ] **클러스터 정책 엔진 (Kyverno 또는 Gatekeeper):** 7.1 Policy as Code 규칙을 배포 시점(admission)에도 강제한다. Tekton Chains · cosign과 묶으면 서명 안 된 이미지 거부까지 할 수 있다
-- [ ] **Service Mesh (OpenShift Service Mesh / Istio):** 서비스 간 mTLS, 트래픽 가중치 카나리, 재시도 · 타임아웃 · 서킷 브레이커를 설정으로 처리한다
-  - 사이드카 때문에 파드마다 메모리가 늘어나므로 공용 노드 부하 상한과 같이 검토한다
-- [ ] **PR별 프리뷰 환경 (Argo CD ApplicationSet PR generator):** PR마다 임시 네임스페이스에 차트를 띄우고, PR이 닫히면 지운다
-  - 요청: `openshift-gitops`에 ApplicationSet 생성 권한, 임시 네임스페이스의 `managed-by` 라벨 · AppProject 허용 (지금은 팀 계정으로 못 한다)
-- [ ] **Argo CD Notifications:** 동기화 성공 · 실패 · Degraded를 메일이나 Discord로 받는다
-  - 요청: `openshift-gitops`의 notifications 설정(템플릿 · 트리거 · 서비스 시크릿) 추가
-- [ ] **카오스 엔지니어링 (Chaos Mesh 또는 Litmus):** 파드 삭제(5장 `[방 죽이기]`) 말고도 네트워크 지연 · 패킷 손실 · Redis/PostgreSQL 장애를 주입해 공부시간 끊김(`M4`)을 검증한다
-  - 요청: 오퍼레이터 설치와 팀 네임스페이스 한정 권한. 설치가 안 되면 Toxiproxy 사이드카로 Redis · PostgreSQL 지연만 주입하는 방법도 있다
