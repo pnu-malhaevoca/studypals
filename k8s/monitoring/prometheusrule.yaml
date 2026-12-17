@@ -1,6 +1,8 @@
 # 알림 규칙 (#38, M6: 잘못된 배포를 알림 1분 이내에 알아채기)
 # api 5xx 비율이 1%를 넘는 상태가 30초 이어지면 알림을 낸다
 #   수집 15초 + 규칙 평가 15초 간격 + for 30초 + Alertmanager group_wait 10초 → 1분 안에 발송
+# api 파드가 2분 넘게 수집되지 않으면 알림을 낸다 (#135)
+#   새 버전이 뜨지 못하는 배포(예: Flyway 마이그레이션 실패)는 기존 파드가 계속 응답해 5xx가 나지 않는다
 # 받는 곳은 alertmanager-email.yaml.example 참고
 #
 # 적용: oc -n team1 apply -f k8s/monitoring/prometheusrule.yaml
@@ -32,3 +34,14 @@ spec:
           annotations:
             summary: "{{ $labels.namespace }} api 5xx 에러율 {{ $value | humanizePercentage }}"
             description: "최근 1분 동안 api 응답 중 5xx 비율이 1%(M3 목표)를 넘었습니다. 방금 배포한 버전이 원인이면 Argo CD 이력에서 되돌리세요."
+        - alert: StudypalsApiTargetDown
+          # ServiceMonitor는 준비되지 않은 파드도 수집 대상에 넣는다. 뜨지 못한 파드는 :8081이 열리지 않아 up이 0이다.
+          # 정상 기동은 약 25초, startupProbe 한도는 90초라 2분이면 정상 배포 · HPA 확장에서는 울리지 않는다.
+          expr: up{job="studyroom-api"} == 0
+          for: 2m
+          labels:
+            severity: warning
+            team: studypals
+          annotations:
+            summary: "{{ $labels.namespace }} api 파드 {{ $labels.pod }}가 2분 넘게 뜨지 못함"
+            description: "새 api 파드가 2분 넘게 메트릭에 응답하지 않습니다. 기존 파드가 서비스 중이면 사용자 영향은 없지만 배포가 멈춘 상태입니다. 파드 로그(예: Flyway 마이그레이션 실패)를 보고, 방금 바꾼 이미지 태그가 원인이면 그 커밋을 git revert하세요."
