@@ -403,7 +403,7 @@ flowchart LR
 | `/api/version` | **완료** | 이미지 태그와 커밋 SHA 반환(외부 Route는 차단, 클러스터 내부 호출). Helm이 `APP_VERSION` · `GIT_SHA` 주입(#5), dev 스모크 테스트가 새 태그 응답을 확인(S3-8) | M1 측정, 대시보드 표시 |
 | JSON 구조화 로그 | **완료** | `api`(Spring Boot 구조화 로그 + Micrometer Tracing trace id) · `vision`(uvicorn 로그 포함) JSON 한 줄 로그(경로, 상태, `latency_ms`, `trace_id`). LokiStack 조회 · 필터 · 로그 대시보드는 S3-5 **완료** | 08 로깅, M6 |
 | 방 목록 캐시 · keepalive | **완료** | 방 목록 Redis 캐시(`cache:room:list`, TTL 3초, #15), `nginx` `upstream keepalive`(#16). 부하 중 [배포] 5회에서 web → api 502 0건 | 정각 동시 입실 부하 완화 |
-| 정적 파일 해시 캐시 | **완료** (#120, dev 확인 남음) | 이미지 빌드 때 파일명 해시 + importmap 대응표, 해시 이름은 1년 `immutable` 캐시, `html`만 재검증 | 디자인 배포 직후 다운로드 완화 |
+| 정적 파일 해시 캐시 | **완료** (#120, 2026-12-17 dev · prod 확인) | 이미지 빌드 때 파일명 해시 + importmap 대응표, 해시 이름은 1년 `immutable` 캐시, `html`만 재검증 | 디자인 배포 직후 다운로드 완화 |
 
 ### 7.4 관리자 대시보드
 
@@ -493,7 +493,7 @@ flowchart LR
 | S3-5 | 구조화된 로그 | **완료** (#48, 2026-12-17 실제 로그로 패널 확인) | `api` · `vision` JSON 한 줄 로그 적용 완료. LokiStack에서 5xx와 느린 요청 필터 | 08 | 3 |
 | S3-6 | 나머지 버튼 | **완료** (#58 · #59, 12/9) | [배포] · [방 죽이기] · [무작위] 동작, 이벤트 기록 | 대시보드 | 3 |
 | S3-7 | `vision` 컨테이너 · HPA · 버튼 | **진행** | `vision` 서비스 및 HPA(1~4) 완료. [비전 폭증] 버튼 연동 및 부하 시연 | 01 · 12 | 3 |
-| S3-8 | prod 자동 승격 · 롤백 | **완료** (수동 승격 #23 · revert 롤백 #21 확인, 에러 버전 태그 롤백 #91로 알림부터 2분 4초 복구. 2026-12-17 dev 스모크 테스트 통과 시 승격 PR 자동 생성 #111, 첫 승격 #112 머지 → prod 반영 1분 5초. Flyway 실패 시나리오는 TODO 3.2 롤백 검증에 남음) | dev 스모크 테스트 통과 시 prod 반영(M1 10분 이내), revert로 3분 안에 복구(M6) | 06 | 3 |
+| S3-8 | prod 자동 승격 · 롤백 | **완료** (수동 승격 #23 · revert 롤백 #21 확인, 에러 버전 태그 롤백 #91로 알림부터 2분 4초 복구. 2026-12-17 dev 스모크 테스트 통과 시 승격 PR 자동 생성 #111, 첫 승격 #112 머지 → prod 반영 1분 5초. 앱 코드 머지로 빌드부터 승격 PR까지 자동으로 돌고 이전 승격 PR을 닫는 것 확인(#128 · #129), #129 머지 → prod `1a74861` 1분 15초. Flyway 실패 시나리오는 TODO 3.2 롤백 검증에 남음) | dev 스모크 테스트 통과 시 prod 반영(M1 10분 이내), revert로 3분 안에 복구(M6) | 06 | 3 |
 | S3-9 | After 측정 · Showcase | 진행 중 (M1~M6 측정 · Before / After 표 완료 [MEASUREMENTS.md](MEASUREMENTS.md), 발표 자료 · 리허설 남음) | B1~B4와 같은 시나리오로 M1~M6 측정, Before / After 표 작성 | 측정 | 3 |
 | P3 | 여유가 있을 때 | — | `NetworkPolicy`, PostgreSQL·Redis 백업 CronJob, 졸음(`DROWSY`) 판정, WebRTC P2P 캠, 정적 파일 해시 캐시 | 10 · 11 | — |
 
