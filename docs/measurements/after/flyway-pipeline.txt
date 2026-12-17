@@ -1,0 +1,12 @@
+# PipelineRun studypals-main-rx48z (머지 커밋 979fd6b)
+2026-12-17T10:54:11Z ~ 2026-12-17T11:12:15Z	Failed	Tasks Completed: 8 (Failed: 1, Cancelled 0), Skipped: 1
+fetch-repository	2026-12-17T10:54:13Z	2026-12-17T10:54:32Z	Succeeded
+version	2026-12-17T10:54:13Z	2026-12-17T10:54:19Z	Succeeded
+admin-build	2026-12-17T10:54:32Z	2026-12-17T10:56:12Z	Succeeded
+api-build	2026-12-17T10:54:32Z	2026-12-17T10:56:56Z	Succeeded
+vision-build	2026-12-17T10:54:32Z	2026-12-17T10:56:23Z	Succeeded
+web-build	2026-12-17T10:54:32Z	2026-12-17T10:55:33Z	Succeeded
+update-dev-values	2026-12-17T10:56:56Z	2026-12-17T10:57:09Z	Succeeded
+smoke-test-dev	2026-12-17T10:57:09Z	2026-12-17T11:12:15Z	StepFailed
+# smoke-test-dev 로그 마지막 줄 (open-prod-pr는 건너뜀: Skipped 1)
+15분 안에 dev api가 979fd6b로 바뀌지 않았습니다. 마지막 응답: 200 {"appVersion":"0e63ab0","gitSha":"0e63ab0"}
