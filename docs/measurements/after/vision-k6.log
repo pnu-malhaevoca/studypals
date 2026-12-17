@@ -1,0 +1,28 @@
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 19770   54.869496/s
+    checks_succeeded...: 100.00% 19770 out of 19770
+    checks_failed......: 0.00%   0 out of 19770
+
+    ✓ 판정 200
+
+    HTTP
+    http_req_duration..............: avg=90.76ms p(50)=73.43ms p(95)=234ms max=575.72ms
+      { expected_response:true }...: avg=90.76ms p(50)=73.43ms p(95)=234ms max=575.72ms
+    http_req_failed................: 0.00%  0 out of 19830
+    http_reqs......................: 19830  55.036019/s
+
+    EXECUTION
+    iteration_duration.............: avg=1s      p(50)=1s      p(95)=1s    max=1.09s   
+    iterations.....................: 19770  54.869496/s
+    vus............................: 60     min=0          max=60
+    vus_max........................: 60     min=60         max=60
+
+    NETWORK
+    data_received..................: 3.7 MB 10 kB/s
+    data_sent......................: 198 MB 549 kB/s
+
+
+

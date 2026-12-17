@@ -1,6 +1,6 @@
 # 측정 원본 기록
 
-`PRD.md` 2.4절(Before)과 3장(After)에 적은 수치의 원본이다. 측정 당시 실행 결과를 그대로 옮겼다 (2026-12-09, M6는 2026-12-10). 요약은 [MEASUREMENTS.md](../MEASUREMENTS.md).
+`PRD.md` 2.4절(Before)과 3장(After)에 적은 수치의 원본이다. 측정 당시 실행 결과를 그대로 옮겼다 (2026-12-09, M6는 2026-12-10, 채팅 비교 · 비전 폭증은 2026-12-17 KST). 요약은 [MEASUREMENTS.md](../MEASUREMENTS.md).
 클러스터 주소 · 계정 · 세션 쿠키는 넣지 않았다. 로그의 `studyroom-web:8080`은 클러스터 안 Service 이름이다.
 
 ## before/ — 중간 과제 원본 스택 (`team1` 네임스페이스, 측정 후 삭제)
@@ -25,9 +25,12 @@
 | `m6b-timeline.tsv` | M6 복구 시간 2차 (PRD 표에 쓴 값) | 잘못된 이미지 태그(#89) 머지부터 알림 · 태그 revert(#91) · 복구까지 시각 (KST) |
 | `chat-poll-*`, `chat-ws-*`, `chat-switch-*` | 채팅 폴링 vs 웹소켓 (2026-12-17 KST, UTC 12-16 21:10~21:35) | 각 `-timeline.tsv`(15초마다 서버 지표), `-k6.log`(k6 결과), `-start.json`(시작 시 api 파드 · HPA · 버전) |
 | `chat-prom.json` | 채팅 비교의 구간별 서버 지표 | `chat-prom.py`가 Prometheus에서 읽은 카운터 증가분 · 힙 · CPU |
+| `vision-timeline.tsv`, `vision-pods.tsv`, `vision-k6.log`, `vision-start.json` | 비전 폭증 vision HPA (S3-7, 2026-12-17 KST, UTC 09:14:56~09:26:42) | 15초마다 vision 파드 수 · HPA · CPU(부하가 끝난 뒤 1파드로 돌아올 때까지), 파드가 가장 많을 때 파드별 생성 · Ready 시각, k6 결과, 시작 상태 |
+| `vision-prom.tsv` | 비전 폭증의 서버 지표 | `vision-prom.py`가 Prometheus에서 읽은 15초 간격 판정 처리량 · p95 · 메모리(RSS) · 파드별 처리량 |
 
 `*-timeline.tsv` 열: 시작부터 초, UTC 시각, api 준비/원하는 수, HPA 현재(최소-최대), HPA CPU %, 서버 하트비트 p95(ms), 5xx 비율(%), (M2만) 배포 진행 여부. 채팅 비교(`chat-*`)는 여기에 전송 방식, 동시 접속자, 웹소켓 연결 수, 비정상 끊김(건/분)이 더해진다. 값이 없으면(Prometheus에 아직 샘플이 없는 시작 구간) `None`이다.
 서버 하트비트 p95와 5xx 비율은 관리자 대시보드가 Prometheus에서 읽는 1분 값이다.
+`vision-timeline.tsv`만 열이 다르다: 시작부터 초, UTC 시각, 단계(`load` 부하 중 · `after` 부하가 끝난 뒤), vision 준비/원하는 수, HPA 현재(최소-최대), HPA CPU %.
 
 ## scripts/ — 측정에 쓴 스크립트
 
@@ -40,5 +43,7 @@
 | `m2-run.sh` | M2: [접속 폭증] 후 [무작위]([배포]만) |
 | `chat-run.sh` | 채팅 비교: 관리자 API로 전송 방식(폴링 · 웹소켓 · 전환)을 정하고 [채팅 폭증]을 시작해 15초마다 서버 지표를 기록 |
 | `chat-prom.py` | 채팅 비교: 측정 구간의 서버 지표(웹소켓 메시지 · 바이트, 전달 건수, 힙, CPU, 하트비트 p95)를 Prometheus에서 읽음 (읽기 전용, `oc port-forward svc/studypals-prometheus`로 연결) |
+| `vision-run.sh` | 비전 폭증: vision이 최소 파드 수일 때 관리자 API로 [비전 폭증]을 시작해 15초마다 파드 수 · HPA · CPU를 기록하고, 부하가 끝난 뒤 최소 파드 수로 돌아올 때까지 이어서 기록 |
+| `vision-prom.py` | 비전 폭증: 측정 구간의 판정 처리량 · p95 · 메모리 · 파드별 처리량을 Prometheus에서 읽음 (읽기 전용, 연결은 `chat-prom.py`와 같음) |
 
 실행하려면 `oc` 로그인, `ADMIN_URL`(관리자 화면이 있는 Route 주소)이 필요하다. 결과는 `OUT_DIR`(기본 현재 폴더)에 쓴다.
