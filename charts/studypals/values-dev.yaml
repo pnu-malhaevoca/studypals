@@ -1,7 +1,7 @@
 # Deploy to team1-dev. Images built from source commit 36e72b8 in team1.
 web:
   image:
-    tag: "36e72b8"
+    tag: "a7d097e"
   replicas: 2
 api:
   image:
@@ -12,14 +12,14 @@ api:
     maxReplicas: 8
 vision:
   image:
-    tag: "36e72b8"
+    tag: "a7d097e"
   autoscaling:
     minReplicas: 1
     maxReplicas: 4
 admin:
   enabled: true
   image:
-    tag: "36e72b8"
+    tag: "a7d097e"
   environment: dev
   actionsEnabled: true  # 부하 · 장애 버튼. 부하는 team1-dev에만 걸린다 (prod는 끔)
 route:
