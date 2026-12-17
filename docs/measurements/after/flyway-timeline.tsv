@@ -1,0 +1,114 @@
+t	utc	phase	api_ready/desired	hpa	version	pods(tag:ready/all:restarts)	p95ms	err%	users	alerts	pipeline	db
+0	10:52:27	load	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	-	v1,failed=0,probe=false
+15	10:52:44	load	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	-	v1,failed=0,probe=false
+31	10:53:00	load	2/3	2(2-8)	0e63ab0	0e63ab0:2/3:r0	80	0.0	22	-	-	v1,failed=0,probe=false
+47	10:53:16	load	2/6	3(2-8)	0e63ab0	0e63ab0:2/6:r0	62	0.0	53	TargetDown:pending	-	v1,failed=0,probe=false
+63	10:53:32	load	4/6	6(2-8)	0e63ab0	0e63ab0:3/6:r0	59	0.0	102	TargetDown:pending	-	v1,failed=0,probe=false
+79	10:53:48	load	6/6	6(2-8)	0e63ab0	0e63ab0:6/6:r0	42	0.0	136	TargetDown:pending	-	v1,failed=0,probe=false
+95	10:54:09	load	6/8	8(2-8)	0e63ab0	0e63ab0:6/8:r0	22	0.0	186	TargetDown:pending	-	v1,failed=0,probe=false
+116	10:54:25	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0	22	0.0	209	TargetDown:pending	Running	v1,failed=0,probe=false
+132	10:54:41	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0	16	0.0	207	-	Running(admin-build api-build vision-build web-build)	v1,failed=0,probe=false
+148	10:54:57	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0	23	0.0	225	-	Running(admin-build api-build vision-build web-build)	v1,failed=0,probe=false
+165	10:55:14	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0	22	0.0	218	-	Running(admin-build api-build vision-build web-build)	v1,failed=0,probe=false
+181	10:55:30	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0	22	0.0	235	-	Running(admin-build api-build vision-build web-build)	v1,failed=0,probe=false
+197	10:55:46	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0	21	0.0	230	-	Running(admin-build api-build vision-build)	v1,failed=0,probe=false
+213	10:56:03	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0	21	0.0	232	-	Running(admin-build api-build vision-build)	v1,failed=0,probe=false
+230	10:56:19	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0	21	0.0	230	-	Running(api-build vision-build)	v1,failed=0,probe=false
+246	10:56:35	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0	20	0.0	235	-	Running(api-build)	v1,failed=0,probe=false
+262	10:56:51	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0	16	0.0	228	-	Running(api-build)	v1,failed=0,probe=false
+278	10:57:07	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0	14	0.0	237	-	Running(update-dev-values)	v1,failed=0,probe=false
+294	10:57:24	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0 979fd6b:0/1:r0	13	0.0	231	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+311	10:57:40	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0 979fd6b:0/1:r1	14	0.0	233	TargetDown:pending	Running(smoke-test-dev)	v1,failed=0,probe=false
+327	10:57:56	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0 979fd6b:0/1:r1	14	0.0	225	TargetDown:pending	Running(smoke-test-dev)	v1,failed=0,probe=false
+343	10:58:12	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0 979fd6b:0/1:r2	14	0.0	229	TargetDown:pending	Running(smoke-test-dev)	v1,failed=0,probe=false
+360	10:58:29	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0 979fd6b:0/1:r2	13	0.0	231	TargetDown:pending	Running(smoke-test-dev)	v1,failed=0,probe=false
+376	10:58:45	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0 979fd6b:0/1:r3	13	0.0	238	TargetDown:pending	Running(smoke-test-dev)	v1,failed=0,probe=false
+392	10:59:01	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0 979fd6b:0/1:r3	13	0.0	233	TargetDown:pending	Running(smoke-test-dev)	v1,failed=0,probe=false
+408	10:59:17	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0 979fd6b:0/1:r3	12	0.0	231	TargetDown:pending	Running(smoke-test-dev)	v1,failed=0,probe=false
+424	10:59:33	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0 979fd6b:0/1:r3	12	0.0	226	TargetDown:pending	Running(smoke-test-dev)	v1,failed=0,probe=false
+440	10:59:49	load	8/8	8(2-8)	0e63ab0	0e63ab0:8/8:r0 979fd6b:0/1:r4	12	0.0	232	TargetDown:firing	Running(smoke-test-dev)	v1,failed=0,probe=false
+456	11:00:05	load	7/7	8(2-8)	0e63ab0	0e63ab0:7/7:r0 979fd6b:0/1:r4	13	0.0	225	TargetDown:firing	Running(smoke-test-dev)	v1,failed=0,probe=false
+472	11:00:21	load	7/7	7(2-8)	0e63ab0	0e63ab0:7/7:r0 979fd6b:0/1:r4	13	0.0	231	TargetDown:firing	Running(smoke-test-dev)	v1,failed=0,probe=false
+489	11:00:38	load	6/6	7(2-8)	0e63ab0	0e63ab0:6/6:r0 979fd6b:0/1:r4	13	0.0	227	TargetDown:firing	Running(smoke-test-dev)	v1,failed=0,probe=false
+505	11:00:54	load	6/6	6(2-8)	0e63ab0	0e63ab0:6/6:r0 979fd6b:0/1:r4	13	0.0	229	TargetDown:firing	Running(smoke-test-dev)	v1,failed=0,probe=false
+521	11:01:10	load	5/5	6(2-8)	0e63ab0	0e63ab0:5/5:r0 979fd6b:0/1:r4	13	0.0	232	TargetDown:firing	Running(smoke-test-dev)	v1,failed=0,probe=false
+537	11:01:26	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0 979fd6b:0/1:r5	12	0.0	226	TargetDown:firing	Running(smoke-test-dev)	v1,failed=0,probe=false
+553	11:01:42	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0 979fd6b:0/1:r5	12	0.0	233	TargetDown:firing	Running(smoke-test-dev)	v1,failed=0,probe=false
+569	11:01:58	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	12	0.0	221	TargetDown:firing	Running(smoke-test-dev)	v1,failed=0,probe=false
+585	11:02:14	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	12	0.0	230	TargetDown:firing	Running(smoke-test-dev)	v1,failed=0,probe=false
+601	11:02:30	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	12	0.0	232	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+618	11:02:47	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	12	0.0	235	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+634	11:03:03	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	11	0.0	234	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+650	11:03:19	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	11	0.0	228	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+666	11:03:35	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	11	0.0	230	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+682	11:03:51	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	11	0.0	227	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+698	11:04:07	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	11	0.0	229	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+714	11:04:23	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	12	0.0	236	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+730	11:04:39	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	13	0.0	232	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+746	11:04:55	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	16	0.0	233	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+763	11:05:12	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	22	0.0	230	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+779	11:05:28	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	24	0.0	225	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+795	11:05:44	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	20	0.0	234	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+811	11:06:00	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	14	0.0	228	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+827	11:06:16	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	13	0.0	235	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+843	11:06:32	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	13	0.0	226	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+859	11:06:48	load	5/5	5(2-8)	0e63ab0	0e63ab0:5/5:r0	13	0.0	229	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+876	11:07:05	load	3/3	5(2-8)	0e63ab0	0e63ab0:3/3:r0	12	0.0	227	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+892	11:07:21	load	3/3	3(2-8)	0e63ab0	0e63ab0:3/3:r0	12	0.0	230	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+908	11:07:37	load	3/3	3(2-8)	0e63ab0	0e63ab0:3/3:r0	12	0.0	211	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+924	11:07:53	load	3/3	3(2-8)	0e63ab0	0e63ab0:3/3:r0	12	0.0	233	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+940	11:08:09	load	3/3	3(2-8)	0e63ab0	0e63ab0:3/3:r0	13	0.0	230	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+956	11:08:25	load	3/3	3(2-8)	0e63ab0	0e63ab0:3/3:r0	13	0.0	234	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+972	11:08:41	load	3/3	3(2-8)	0e63ab0	0e63ab0:3/3:r0	13	0.0	209	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+989	11:08:57	after	3/3	3(2-8)	0e63ab0	0e63ab0:3/3:r0	12	0.0	113	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+1004	11:09:13	after	3/3	3(2-8)	0e63ab0	0e63ab0:3/3:r0	12	0.0	35	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+1020	11:09:29	after	3/3	3(2-8)	0e63ab0	0e63ab0:3/3:r0	-	0.0	0	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+1036	11:09:45	after	3/3	3(2-8)	0e63ab0	0e63ab0:3/3:r0	-	0.0	0	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+1052	11:10:01	after	3/3	3(2-8)	0e63ab0	0e63ab0:3/3:r0	-	0.0	0	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+1068	11:10:17	after	3/3	3(2-8)	0e63ab0	0e63ab0:3/3:r0	-	0.0	0	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+1084	11:10:33	after	3/3	3(2-8)	0e63ab0	0e63ab0:3/3:r0	-	0.0	0	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+1100	11:10:49	after	3/3	3(2-8)	0e63ab0	0e63ab0:3/3:r0	-	0.0	0	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+1116	11:11:05	after	2/2	3(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+1132	11:11:21	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+1148	11:11:37	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+1164	11:11:53	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+1180	11:12:09	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Running(smoke-test-dev)	v1,failed=0,probe=false
+1196	11:12:25	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1212	11:12:41	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1228	11:12:57	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1244	11:13:13	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1260	11:13:29	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1276	11:13:45	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1292	11:14:01	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1308	11:14:17	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1324	11:14:33	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1340	11:14:49	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1356	11:15:05	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1372	11:15:21	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1388	11:15:37	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1404	11:15:54	after	2/2	2(2-8)	0e63ab0	0e63ab0:2/2:r0 2f431db:0/1:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1421	11:16:10	after	2/2	2(2-8)	0e63ab0	0e63ab0:1/1:r0 2f431db:1/2:r0	-	0.0	0	TargetDown:pending	Failed	v1,failed=0,probe=false
+1437	11:16:26	after	2/2	2(2-8)	0e63ab0	0e63ab0:1/1:r0 2f431db:1/2:r0	-	0.0	0	TargetDown:pending	Failed	v1,failed=0,probe=false
+1453	11:16:42	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1469	11:16:58	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1485	11:17:14	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1501	11:17:30	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1517	11:17:46	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1533	11:18:02	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1549	11:18:18	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1565	11:18:34	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1581	11:18:50	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1597	11:19:06	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1613	11:19:22	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1629	11:19:38	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1645	11:19:54	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1661	11:20:10	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1677	11:20:26	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1693	11:20:42	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1709	11:20:58	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1725	11:21:14	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1741	11:21:30	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1757	11:21:46	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1773	11:22:02	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1789	11:22:18	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
+1805	11:22:34	after	2/2	2(2-8)	2f431db	2f431db:2/2:r0	-	0.0	0	-	Failed	v1,failed=0,probe=false
