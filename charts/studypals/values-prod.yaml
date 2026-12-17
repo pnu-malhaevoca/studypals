@@ -1,19 +1,19 @@
 # Deploy to team1-prod. Promote the exact image tags verified in dev.
-# Images below were verified in dev from source commit 1a74861.
+# Images below were verified in dev from source commit 2f431db.
 web:
   image:
-    tag: "1a74861"
+    tag: "2f431db"
   replicas: 2
 api:
   image:
-    tag: "1a74861"
+    tag: "2f431db"
   gitSha: ""
   autoscaling:
     minReplicas: 2
     maxReplicas: 8
 vision:
   image:
-    tag: "1a74861"
+    tag: "2f431db"
   autoscaling:
     minReplicas: 1
     maxReplicas: 4
