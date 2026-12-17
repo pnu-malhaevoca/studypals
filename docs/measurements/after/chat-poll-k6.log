@@ -1,0 +1,40 @@
+time="2026-12-16T21:10:42Z" level=info msg="가상 학생 200명, 방 25개, 늘리기 60초, 유지 180초, 채팅 평균 10초 간격, 대상 http://studyroom-web:8080" source=console
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 14077   58.282869/s
+    checks_succeeded...: 100.00% 14077 out of 14077
+    checks_failed......: 0.00%   0 out of 14077
+
+    ✓ 하트비트 200
+
+    CUSTOM
+    chat_delivery_polling_ms.......: avg=1.5s    p(50)=1.51s   p(95)=2.85s   max=3.82s
+    chat_errors....................: 0      0/s
+    chat_rate_limited..............: 0      0/s
+    chat_sent......................: 4104   16.991752/s
+    heartbeat_gap_ms...............: avg=3s      p(50)=3s      p(95)=3.03s   max=3.76s
+    heartbeat_gap_over_15s.........: 0      0/s
+
+    HTTP
+    http_req_duration..............: avg=19.81ms p(50)=13.12ms p(95)=75.07ms max=1.27s
+      { expected_response:true }...: avg=19.81ms p(50)=13.12ms p(95)=75.07ms max=1.27s
+    http_req_failed................: 0.00%  0 out of 18407
+    http_reqs......................: 18407  76.210327/s
+
+    EXECUTION
+    iteration_duration.............: avg=3m6s    p(50)=3m26s   p(95)=3m56s   max=3m59s
+    iterations.....................: 225    0.931565/s
+    vus............................: 25     min=1          max=200
+    vus_max........................: 200    min=200        max=200
+
+    NETWORK
+    data_received..................: 35 MB  144 kB/s
+    data_sent......................: 8.0 MB 33 kB/s
+
+    WEBSOCKET
+    ws_unexpected_close............: 0      0/s
+
+
+

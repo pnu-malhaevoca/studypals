@@ -127,8 +127,10 @@
 - [x] **남은 확인 (머지 후 dev):** OpenShift Route의 웹소켓 유휴 타임아웃. 스위치를 켠 채 방에 5~10분 앉아 연결이 유지되는지, `studypals_room_chat_ws_closed_total{reason="abnormal"}`가 늘지 않는지 본다. 끊기면 `charts/studypals/templates/route.yaml`에 `haproxy.router.openshift.io/timeout-tunnel` annotation을 추가한다 (`oc annotate`로 바꾸면 Argo CD가 되돌린다)
   - 결과(2026-12-09, #59 스위치로 웹소켓 전환): 한 연결이 8분 15초 동안 끊기지 않았다(12:37:04~12:45:19, 방을 나가 `left_room`으로 정상 종료). 25초 ping이 연결을 살려 두어 Route 유휴 타임아웃 문제는 없고 annotation은 추가하지 않는다. 그날 비정상 종료(`abnormal` · `idle_timeout` · `error`) 0건, 채팅은 웹소켓으로만 오갔다(보냄 · 전달 각 2건 → 4건, HTTP 0건)
 - [x] **Grafana 패널 (#48):** 연결 · 메시지 · 네트워크 · 메모리 패널은 "studypals 채팅 · 웹소켓" 대시보드(`k8s/monitoring/dashboards/studypals-chat.json`)로 만들었다 (4.2)
-- [ ] **남은 작업:** 방 삭제 시 연결 닫기(#41 머지 후 `deleteRoom`에서 `closeRoom` 호출), k6 시나리오에 웹소켓 추가, 폴링 / 웹소켓 Before / After 측정(스위치를 바꿔 같은 코드로 비교)
-  - 2026-12-17 머지: 방 삭제 시 연결 닫기(#115, PR #121, 종료 코드 `4404 room_deleted`), 종료 사유 지표와 재연결 중단(#116, PR #123), k6 채팅 부하 `chat.js`(#117, PR #124), 관리자 [채팅 폭증] 버튼(#118, PR #125, PRD 7.4). 남은 것은 폴링 / 웹소켓 Before / After 측정(#119)
+- [x] **남은 작업:** 방 삭제 시 연결 닫기, k6 시나리오에 웹소켓 추가, 폴링 / 웹소켓 Before / After 측정(스위치를 바꿔 같은 코드로 비교)
+  - 2026-12-17 머지: 방 삭제 시 연결 닫기(#115, PR #121, 종료 코드 `4404 room_deleted`), 종료 사유 지표와 재연결 중단(#116, PR #123), k6 채팅 부하 `chat.js`(#117, PR #124), 관리자 [채팅 폭증] 버튼(#118, PR #125, PRD 7.4)
+  - 측정(#119, 2026-12-17 06:10~06:35 KST, dev): 결과는 [MEASUREMENTS.md](MEASUREMENTS.md) "채팅 전달 방식 비교". 200명, 채팅 전달 지연 평균 1.50초(폴링) → 4.3ms(웹소켓), 서버 하트비트 p95 26ms → 28ms(같음), 에러 · 하트비트 끊김 0, 정상 상태 api CPU 합계 평균 1.11 → 0.78코어(HPA 파드 수가 달라 참고값). 1회 측정
+  - 부하 중 전환에서 채팅은 끊기지 않았다. 폴링 → 웹소켓 전환 직후 약 1초 동안 파드별 전송 방식 캐시(1초) 때문에 핸드셰이크 거절 11건(200명 중 5.5%)이 났고 클라이언트가 재연결했다
 
 ---
 
